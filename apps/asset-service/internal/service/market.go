@@ -1,0 +1,194 @@
+package service
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"peak/apps/asset-service/internal/marketdata"
+	"peak/libs/domain"
+)
+
+// maxQuoteHistoryDays 懒加载最多回溯的交易日历天数（约两年）。
+const maxQuoteHistoryDays = 730
+
+// maxSeriesPoints 收益曲线最多返回的点数，超出后等距降采样。
+const maxSeriesPoints = 2000
+
+// EnsureQuotes 懒加载：只补齐 symbols 在 [from, to] 区间缺失的行情。
+//
+// 行情属公开数据，可全站复用；调用方遇到错误应降级为"最近可用价"，
+// 不应阻塞收益页渲染。
+func (s *Service) EnsureQuotes(ctx context.Context, symbols []string, from, to string) error {
+	symbols = dedupeSymbols(symbols)
+	if len(symbols) == 0 || s.quotes == nil {
+		return nil
+	}
+	fromAt, err := time.ParseInLocation(ledgerDateLayout, from, ledgerZone)
+	if err != nil {
+		return nil
+	}
+	toAt, err := time.ParseInLocation(ledgerDateLayout, to, ledgerZone)
+	if err != nil || toAt.Before(fromAt) {
+		return nil
+	}
+	if floor := toAt.AddDate(0, 0, -maxQuoteHistoryDays); fromAt.Before(floor) {
+		fromAt = floor
+	}
+	fromStr, toStr := fromAt.Format(ledgerDateLayout), toAt.Format(ledgerDateLayout)
+
+	existing, err := s.repo.ListQuotes(ctx, symbols, fromStr, toStr)
+	if err != nil {
+		return err
+	}
+	have := make(map[string]map[string]bool, len(symbols))
+	for _, quote := range existing {
+		if have[quote.Symbol] == nil {
+			have[quote.Symbol] = map[string]bool{}
+		}
+		have[quote.Symbol][quote.TradeDate] = true
+	}
+
+	now := s.nowUTC()
+	var rows []domain.MarketQuote
+	for _, symbol := range symbols {
+		missingSet := map[string]bool{}
+		var first, last time.Time
+		for _, day := range marketdata.TradingDays(fromAt, toAt) {
+			date := day.Format(ledgerDateLayout)
+			if have[symbol][date] {
+				continue
+			}
+			missingSet[date] = true
+			if first.IsZero() {
+				first = day
+			}
+			last = day
+		}
+		if len(missingSet) == 0 {
+			continue
+		}
+		quotes, err := s.quotes.FetchDaily(ctx, []string{symbol}, first, last)
+		if err != nil {
+			return err
+		}
+		for _, quote := range quotes {
+			if !missingSet[quote.TradeDate] {
+				continue
+			}
+			rows = append(rows, domain.MarketQuote{
+				Symbol: quote.Symbol, TradeDate: quote.TradeDate,
+				PriceScaled: quote.PriceScaled, Source: quote.Source, FetchedAt: now,
+			})
+		}
+	}
+	return s.repo.UpsertQuotes(ctx, rows)
+}
+
+// SyncQuotes 定时任务入口：抓取全站被跟踪标的最近一周行情。
+func (s *Service) SyncQuotes(ctx context.Context) (int, error) {
+	symbols, err := s.repo.ListPortfolioSymbols(ctx)
+	if err != nil || len(symbols) == 0 {
+		return 0, err
+	}
+	today := s.businessToday()
+	fromAt, _ := time.ParseInLocation(ledgerDateLayout, today, ledgerZone)
+	err = s.EnsureQuotes(ctx, symbols, fromAt.AddDate(0, 0, -7).Format(ledgerDateLayout), today)
+	return len(symbols), err
+}
+
+// RefreshQuotes 手动刷新：补齐该用户资产最近 30 天行情并返回标的数。
+func (s *Service) RefreshQuotes(ctx context.Context, owner string) (int, error) {
+	assets, err := s.listAssets(ctx, owner, false)
+	if err != nil {
+		return 0, err
+	}
+	symbols := make([]string, 0, len(assets))
+	for _, asset := range assets {
+		if domain.LedgerAssetNeedsQuote(asset.Kind) {
+			symbols = append(symbols, asset.Symbol)
+		}
+	}
+	if len(symbols) == 0 {
+		return 0, nil
+	}
+	today := s.businessToday()
+	fromAt, _ := time.ParseInLocation(ledgerDateLayout, today, ledgerZone)
+	return len(symbols), s.EnsureQuotes(ctx, symbols, fromAt.AddDate(0, 0, -30).Format(ledgerDateLayout), today)
+}
+
+// MarketStatusView 行情状态（收益页顶部状态条）。
+type MarketStatusView struct {
+	Provider        string   `json:"provider"`
+	LastQuoteDate   string   `json:"last_quote_date"`
+	TrackedSymbols  int      `json:"tracked_symbols"`
+	CoveragePercent float64  `json:"coverage_percent"`
+	MissingDates    []string `json:"missing_dates"`
+}
+
+// MarketStatus 汇总行情覆盖情况：最近 30 天有多少交易日取到了价格。
+func (s *Service) MarketStatus(ctx context.Context, owner string) (*MarketStatusView, error) {
+	assets, err := s.listAssets(ctx, owner, true)
+	if err != nil {
+		return nil, err
+	}
+	symbols := make([]string, 0, len(assets))
+	for _, asset := range assets {
+		if !asset.Archived && domain.LedgerAssetNeedsQuote(asset.Kind) {
+			symbols = append(symbols, asset.Symbol)
+		}
+	}
+	view := &MarketStatusView{Provider: s.QuoteProviderName(), TrackedSymbols: len(symbols), MissingDates: []string{}}
+	if len(symbols) == 0 {
+		view.CoveragePercent = 100
+		return view, nil
+	}
+	latest, err := s.repo.LatestQuoteDate(ctx, symbols)
+	if err != nil {
+		return nil, err
+	}
+	view.LastQuoteDate = latest
+
+	today := s.businessToday()
+	toAt, _ := time.ParseInLocation(ledgerDateLayout, today, ledgerZone)
+	fromAt := toAt.AddDate(0, 0, -30)
+	rows, err := s.repo.ListQuotes(ctx, symbols, fromAt.Format(ledgerDateLayout), today)
+	if err != nil {
+		return nil, err
+	}
+	present := map[string]bool{}
+	for _, row := range rows {
+		present[row.TradeDate] = true
+	}
+	expected, hit := 0, 0
+	for _, day := range marketdata.TradingDays(fromAt, toAt) {
+		date := day.Format(ledgerDateLayout)
+		expected++
+		if present[date] {
+			hit++
+			continue
+		}
+		if len(view.MissingDates) < 10 {
+			view.MissingDates = append(view.MissingDates, date)
+		}
+	}
+	if expected > 0 {
+		view.CoveragePercent = float64(hit) / float64(expected) * 100
+	}
+	return view, nil
+}
+
+// dedupeSymbols 去空、去重并统一大写。
+func dedupeSymbols(symbols []string) []string {
+	seen := make(map[string]bool, len(symbols))
+	out := make([]string, 0, len(symbols))
+	for _, symbol := range symbols {
+		symbol = strings.ToUpper(strings.TrimSpace(symbol))
+		if symbol == "" || seen[symbol] {
+			continue
+		}
+		seen[symbol] = true
+		out = append(out, symbol)
+	}
+	return out
+}

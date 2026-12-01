@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"peak/apps/asset-service/internal/marketdata"
 	"peak/apps/asset-service/internal/repository"
 	"peak/libs/domain"
 	bizerr "peak/libs/errors"
@@ -30,6 +31,18 @@ const (
 	MaxMembers = 20
 	// MaxListLimit 列表单页上限。
 	MaxListLimit = 100
+	// MaxAssets 资产库条目上限。
+	MaxAssets = 200
+	// MaxSharesScaled 单笔交易数量上限（1e4 定点，即 10 亿股/份）。
+	MaxSharesScaled int64 = 1_000_000_000 * 1_0000
+	// MaxPriceScaled 单笔价格上限（1e4 定点，即 100 万元）。
+	MaxPriceScaled int64 = 100_0000 * 1_0000
+	// sharesScale 数量定点倍数：1e4，支持场外基金 0.0001 份。
+	sharesScale int64 = 1_0000
+	// priceScale 价格定点倍数：1e4，支持 0.0001 元。
+	priceScale int64 = 1_0000
+	// amountDivisor 数量 × 价格 → 分 的除数（1e4 × 1e4 / 100）。
+	amountDivisor int64 = sharesScale * priceScale / 100
 )
 
 // Options 服务可调参数。
@@ -37,14 +50,17 @@ type Options struct {
 	ReauthWindow      time.Duration
 	MaxItems          int
 	DeletionGraceDays int
+	// MaxReturnRecords 收益页单类记录（市值 / 流水）条数上限。
+	MaxReturnRecords int
 }
 
 // Service 账本业务服务。
 type Service struct {
-	repo *repository.Repository
-	keys *security.Keys
-	opts Options
-	now  func() time.Time
+	repo   *repository.Repository
+	keys   *security.Keys
+	opts   Options
+	now    func() time.Time
+	quotes marketdata.Provider
 }
 
 // New 创建服务。
@@ -58,7 +74,33 @@ func New(repo *repository.Repository, keys *security.Keys, opts Options) *Servic
 	if opts.ReauthWindow <= 0 {
 		opts.ReauthWindow = 5 * time.Minute
 	}
-	return &Service{repo: repo, keys: keys, opts: opts, now: time.Now}
+	if opts.MaxReturnRecords <= 0 {
+		opts.MaxReturnRecords = 5000
+	}
+	return &Service{
+		repo:   repo,
+		keys:   keys,
+		opts:   opts,
+		now:    time.Now,
+		quotes: marketdata.NewMock(),
+	}
+}
+
+// SetQuoteProvider 替换行情来源（由 main 按配置注入）。
+func (s *Service) SetQuoteProvider(p marketdata.Provider) {
+	if p == nil {
+		s.quotes = marketdata.NewMock()
+		return
+	}
+	s.quotes = p
+}
+
+// QuoteProviderName 返回当前行情来源名（状态展示用）。
+func (s *Service) QuoteProviderName() string {
+	if s.quotes == nil {
+		return ""
+	}
+	return s.quotes.Name()
 }
 
 // nowUTC 返回规整到微秒精度的 UTC 时间。

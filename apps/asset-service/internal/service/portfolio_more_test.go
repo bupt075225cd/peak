@@ -1,0 +1,240 @@
+package service
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"peak/apps/asset-service/internal/marketdata"
+	"peak/libs/domain"
+	bizerr "peak/libs/errors"
+)
+
+// fixedProvider 用于验证行情来源可替换（Name 与内置 mock 不同）。
+type fixedProvider struct {
+	name string
+}
+
+func (p fixedProvider) Name() string { return p.name }
+
+func (p fixedProvider) FetchDaily(context.Context, []string, time.Time, time.Time) ([]marketdata.Quote, error) {
+	return nil, nil
+}
+
+func TestTradesAndCashAccount(t *testing.T) {
+	svc, owner := seedService(t)
+	ctx := t.Context()
+
+	// 无交易时返回空切片而非 nil，便于前端直接渲染。
+	if list, err := svc.ListTrades(ctx, owner); err != nil || len(list) != 0 {
+		t.Fatalf("empty trades = %+v, %v", list, err)
+	}
+
+	stock, err := svc.CreateAsset(ctx, owner, "t", AssetInput{Symbol: "600519"})
+	if err != nil {
+		t.Fatalf("asset: %v", err)
+	}
+	created, err := svc.CreateTrade(ctx, owner, "t", TradeInput{
+		AssetID: stock.ID, TradeDate: "2026-01-05", Direction: domain.LedgerTradeBuy,
+		SharesScaled: 1_000_000, PriceScaled: 500_000, FeeCents: 500, Note: "首笔",
+	})
+	if err != nil {
+		t.Fatalf("trade: %v", err)
+	}
+	list, err := svc.ListTrades(ctx, owner)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("trades = %+v, %v", list, err)
+	}
+	if list[0].ID != created.ID || list[0].Name != "贵州茅台" || list[0].Note != "首笔" {
+		t.Fatalf("trade view = %+v", list[0])
+	}
+
+	// 未设置期初现金时返回零值，币种仍为 CNY。
+	account, err := svc.GetCashAccount(ctx, owner)
+	if err != nil || account == nil || account.OpeningCents != 0 || account.Currency != domain.LedgerCurrencyCNY {
+		t.Fatalf("default cash account = %+v, %v", account, err)
+	}
+
+	today := svc.businessToday()
+	set, err := svc.SetCashAccount(ctx, owner, "t", CashAccountView{
+		Currency: domain.LedgerCurrencyCNY, OpeningDate: "2026-01-01", OpeningCents: 1_500_000,
+	})
+	if err != nil || set.OpeningCents != 1_500_000 || set.OpeningDate != "2026-01-01" {
+		t.Fatalf("set cash = %+v, %v", set, err)
+	}
+	account, err = svc.GetCashAccount(ctx, owner)
+	if err != nil || account == nil || account.OpeningCents != 1_500_000 || account.OpeningDate != "2026-01-01" {
+		t.Fatalf("cash account after set = %+v, %v", account, err)
+	}
+
+	// 再次写入覆盖期初余额，不新增记录；空日期取今天。
+	if _, err := svc.SetCashAccount(ctx, owner, "t", CashAccountView{OpeningDate: "2026-01-01", OpeningCents: 2_000_000}); err != nil {
+		t.Fatalf("overwrite cash: %v", err)
+	}
+	if account, _ = svc.GetCashAccount(ctx, owner); account.OpeningCents != 2_000_000 || account.OpeningDate != "2026-01-01" {
+		t.Fatalf("overwritten cash = %+v", account)
+	}
+	if _, err := svc.SetCashAccount(ctx, owner, "t", CashAccountView{OpeningCents: 2_000_000}); err != nil {
+		t.Fatalf("cash with default date: %v", err)
+	}
+	if account, _ = svc.GetCashAccount(ctx, owner); account.OpeningDate != today {
+		t.Fatalf("default date cash = %+v", account)
+	}
+	// 回到交易日之前的期初，验证现金扣减。
+	if _, err := svc.SetCashAccount(ctx, owner, "t", CashAccountView{OpeningDate: "2026-01-01", OpeningCents: 2_000_000}); err != nil {
+		t.Fatalf("restore cash date: %v", err)
+	}
+
+	// 期初现金进入收益页现金余额（买入金额 5000 元 + 费用 5 元）。
+	view, err := svc.Returns(ctx, owner)
+	if err != nil {
+		t.Fatalf("returns: %v", err)
+	}
+	if view.CashCents != 2_000_000-500_500 {
+		t.Fatalf("cash in returns = %d", view.CashCents)
+	}
+
+	invalid := []CashAccountView{
+		{OpeningCents: -1},
+		{OpeningCents: MaxAmountCents + 1},
+		{Currency: "XYZ"},
+		{OpeningDate: "2999-01-01"},
+		{OpeningDate: "1999-12-31"},
+		{OpeningDate: "2026-13-01"},
+	}
+	for _, in := range invalid {
+		if _, err := svc.SetCashAccount(ctx, owner, "t", in); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+			t.Fatalf("invalid cash %+v err = %v", in, err)
+		}
+	}
+
+	// 跨主体隔离：他人既看不到交易，也看不到期初现金。
+	other := svc.OwnerRef(2)
+	if _, err := svc.AcceptConsent(ctx, other, domain.LedgerConsentPolicyVersion, "127.0.0.1", "t"); err != nil {
+		t.Fatalf("consent other: %v", err)
+	}
+	if list, _ := svc.ListTrades(ctx, other); len(list) != 0 {
+		t.Fatalf("cross-owner trades = %d", len(list))
+	}
+	if account, _ := svc.GetCashAccount(ctx, other); account.OpeningCents != 0 {
+		t.Fatalf("cross-owner cash = %+v", account)
+	}
+	if list, err := svc.ListCashAdjustments(ctx, owner); err != nil || len(list) != 0 {
+		t.Fatalf("empty adjustments = %+v, %v", list, err)
+	}
+}
+
+func TestQuoteSyncRefreshAndStatus(t *testing.T) {
+	svc, owner := seedService(t)
+	ctx := t.Context()
+
+	// 没有资产时不触发抓取。
+	if n, err := svc.SyncQuotes(ctx); err != nil || n != 0 {
+		t.Fatalf("sync without assets = %d, %v", n, err)
+	}
+	if n, err := svc.RefreshQuotes(ctx, owner); err != nil || n != 0 {
+		t.Fatalf("refresh without assets = %d, %v", n, err)
+	}
+
+	// 现金类资产不需要行情，刷新应跳过。
+	if _, err := svc.CreateAsset(ctx, owner, "t", AssetInput{
+		Symbol: "MY-CASH", Kind: domain.LedgerAssetCash, Alias: "活钱",
+	}); err != nil {
+		t.Fatalf("cash asset: %v", err)
+	}
+	if n, err := svc.RefreshQuotes(ctx, owner); err != nil || n != 0 {
+		t.Fatalf("refresh cash only = %d, %v", n, err)
+	}
+	status, err := svc.MarketStatus(ctx, owner)
+	if err != nil || status.TrackedSymbols != 0 || status.CoveragePercent != 100 {
+		t.Fatalf("status without quote assets = %+v, %v", status, err)
+	}
+
+	if _, err := svc.CreateAsset(ctx, owner, "t", AssetInput{Symbol: "600519"}); err != nil {
+		t.Fatalf("stock asset: %v", err)
+	}
+	if n, err := svc.SyncQuotes(ctx); err != nil || n != 1 {
+		t.Fatalf("sync = %d, %v", n, err)
+	}
+	if n, err := svc.RefreshQuotes(ctx, owner); err != nil || n != 1 {
+		t.Fatalf("refresh = %d, %v", n, err)
+	}
+
+	status, err = svc.MarketStatus(ctx, owner)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	if status.Provider != "mock" || status.TrackedSymbols != 1 || status.LastQuoteDate == "" {
+		t.Fatalf("status = %+v", status)
+	}
+	if status.CoveragePercent <= 0 || len(status.MissingDates) > 10 {
+		t.Fatalf("coverage = %+v", status)
+	}
+
+	// 归档资产不参与跟踪。
+	archived := true
+	assets, err := svc.ListAssets(ctx, owner)
+	if err != nil {
+		t.Fatalf("list assets: %v", err)
+	}
+	for _, asset := range assets {
+		if asset.Symbol == "600519" {
+			if _, err := svc.UpdateAsset(ctx, owner, "t", asset.ID, AssetPatchInput{Archived: &archived}); err != nil {
+				t.Fatalf("archive: %v", err)
+			}
+		}
+	}
+	if status, _ = svc.MarketStatus(ctx, owner); status.TrackedSymbols != 0 {
+		t.Fatalf("archived status = %+v", status)
+	}
+}
+
+func TestQuoteProviderSwitchAndEnsureQuotesGuards(t *testing.T) {
+	svc, owner := seedService(t)
+	ctx := t.Context()
+
+	if name := svc.QuoteProviderName(); name != "mock" {
+		t.Fatalf("default provider = %q", name)
+	}
+	svc.SetQuoteProvider(fixedProvider{name: "custom"})
+	if name := svc.QuoteProviderName(); name != "custom" {
+		t.Fatalf("switched provider = %q", name)
+	}
+	svc.SetQuoteProvider(nil)
+	if name := svc.QuoteProviderName(); name != "mock" {
+		t.Fatalf("nil provider fallback = %q", name)
+	}
+
+	// 空标的、非法日期、倒序区间都应静默跳过。
+	if err := svc.EnsureQuotes(ctx, nil, "2026-01-01", "2026-01-10"); err != nil {
+		t.Fatalf("ensure empty: %v", err)
+	}
+	if err := svc.EnsureQuotes(ctx, []string{"600519"}, "bad", "2026-01-10"); err != nil {
+		t.Fatalf("ensure bad from: %v", err)
+	}
+	if err := svc.EnsureQuotes(ctx, []string{"600519"}, "2026-01-10", "2026-01-01"); err != nil {
+		t.Fatalf("ensure reversed: %v", err)
+	}
+
+	// 未注入来源时 EnsureQuotes 直接返回，不影响收益页。
+	svc.quotes = nil
+	if err := svc.EnsureQuotes(ctx, []string{"600519"}, "2026-01-01", "2026-01-10"); err != nil {
+		t.Fatalf("ensure without provider: %v", err)
+	}
+	if name := svc.QuoteProviderName(); name != "" {
+		t.Fatalf("provider name without provider = %q", name)
+	}
+
+	// 超出回溯窗口时只抓取最近 730 天，不报错。
+	svc.SetQuoteProvider(marketdata.NewMock())
+	if _, err := svc.CreateAsset(ctx, owner, "t", AssetInput{Symbol: "600519"}); err != nil {
+		t.Fatalf("asset: %v", err)
+	}
+	if err := svc.EnsureQuotes(ctx, []string{"600519"}, "2000-01-01", "2026-01-10"); err != nil {
+		t.Fatalf("ensure clamped: %v", err)
+	}
+	rows, err := svc.repo.ListQuotes(ctx, []string{"600519"}, "2000-01-01", "2026-01-10")
+	if err != nil || len(rows) == 0 {
+		t.Fatalf("clamped quotes = %d, %v", len(rows), err)
+	}
+}

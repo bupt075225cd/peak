@@ -342,3 +342,110 @@ func TestDeleteAllItems(t *testing.T) {
 		t.Fatalf("items left = %d", n)
 	}
 }
+
+func TestValuationCRUDAndUpsert(t *testing.T) {
+	r := newRepo(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	row := &domain.LedgerValuation{
+		OwnerRef: "owner-v", RowUID: "v1", ValueDate: "2020-01-01", ValueCipher: []byte("a"),
+		KeyVersion: 1, RowMAC: []byte("mac"), CreatedAt: now, UpdatedAt: now,
+	}
+	if err := r.UpsertValuation(ctx, row); err != nil {
+		t.Fatalf("upsert: %v", err)
+	}
+	// 同日再次写入：覆盖密文与行标识，记录数仍为 1。
+	row.RowUID = "v2"
+	row.ValueCipher = []byte("b")
+	row.UpdatedAt = now.Add(time.Minute)
+	if err := r.UpsertValuation(ctx, row); err != nil {
+		t.Fatalf("upsert overwrite: %v", err)
+	}
+	if n, err := r.CountValuations(ctx, "owner-v"); err != nil || n != 1 {
+		t.Fatalf("count = %d, %v", n, err)
+	}
+	got, err := r.GetValuationByDate(ctx, "owner-v", "2020-01-01")
+	if err != nil || got == nil || got.RowUID != "v2" || string(got.ValueCipher) != "b" {
+		t.Fatalf("get by date = %+v, %v", got, err)
+	}
+	if other, _ := r.GetValuation(ctx, "owner-x", got.ID); other != nil {
+		t.Fatal("cross-owner valuation must be nil")
+	}
+	list, err := r.ListValuations(ctx, "owner-v")
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list = %d, %v", len(list), err)
+	}
+	if err := r.DeleteValuation(ctx, "owner-v", got.ID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if n, _ := r.CountValuations(ctx, "owner-v"); n != 0 {
+		t.Fatalf("valuations left = %d", n)
+	}
+}
+
+func TestCashFlowCRUD(t *testing.T) {
+	r := newRepo(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	rows := []*domain.LedgerCashFlow{
+		{OwnerRef: "owner-f", RowUID: "f2", FlowDate: "2021-01-01", Direction: domain.LedgerFlowOut, AmountCipher: []byte("a"), NoteCipher: []byte("n"), KeyVersion: 1, RowMAC: []byte("m"), CreatedAt: now, UpdatedAt: now},
+		{OwnerRef: "owner-f", RowUID: "f1", FlowDate: "2020-01-01", Direction: domain.LedgerFlowIn, AmountCipher: []byte("b"), NoteCipher: []byte("n"), KeyVersion: 1, RowMAC: []byte("m"), CreatedAt: now, UpdatedAt: now},
+	}
+	for _, row := range rows {
+		if err := r.CreateCashFlow(ctx, row); err != nil {
+			t.Fatalf("create: %v", err)
+		}
+	}
+	if n, err := r.CountCashFlows(ctx, "owner-f"); err != nil || n != 2 {
+		t.Fatalf("count = %d, %v", n, err)
+	}
+	list, err := r.ListCashFlows(ctx, "owner-f")
+	if err != nil || len(list) != 2 || list[0].FlowDate != "2020-01-01" {
+		t.Fatalf("list = %+v, %v", list, err)
+	}
+	got, err := r.GetCashFlow(ctx, "owner-f", list[1].ID)
+	if err != nil || got == nil || got.RowUID != "f2" {
+		t.Fatalf("get = %+v, %v", got, err)
+	}
+	if other, _ := r.GetCashFlow(ctx, "owner-x", list[1].ID); other != nil {
+		t.Fatal("cross-owner cash flow must be nil")
+	}
+	if err := r.DeleteCashFlow(ctx, "owner-f", list[0].ID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if n, _ := r.CountCashFlows(ctx, "owner-f"); n != 1 {
+		t.Fatalf("cash flows left = %d", n)
+	}
+}
+
+func TestPurgeOwnerRemovesReturnsData(t *testing.T) {
+	r := newRepo(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	if err := r.UpsertValuation(ctx, &domain.LedgerValuation{
+		OwnerRef: "owner-p", RowUID: "v", ValueDate: "2020-01-01", ValueCipher: []byte("a"),
+		KeyVersion: 1, RowMAC: []byte("m"), CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("valuation: %v", err)
+	}
+	if err := r.CreateCashFlow(ctx, &domain.LedgerCashFlow{
+		OwnerRef: "owner-p", RowUID: "f", FlowDate: "2020-01-01", Direction: domain.LedgerFlowIn,
+		AmountCipher: []byte("a"), NoteCipher: []byte("n"), KeyVersion: 1, RowMAC: []byte("m"),
+		CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("cash flow: %v", err)
+	}
+
+	if err := r.PurgeOwner(ctx, "owner-p"); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	if n, _ := r.CountValuations(ctx, "owner-p"); n != 0 {
+		t.Fatalf("valuations left = %d", n)
+	}
+	if n, _ := r.CountCashFlows(ctx, "owner-p"); n != 0 {
+		t.Fatalf("cash flows left = %d", n)
+	}
+}

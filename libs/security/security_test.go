@@ -335,3 +335,40 @@ func TestHashIP(t *testing.T) {
 		t.Fatal("ip hash must differ per address")
 	}
 }
+
+func TestValuationAndCashFlowRowMAC(t *testing.T) {
+	keys, _ := LoadKeys(prodConfig(t))
+	now := time.Now().UTC()
+
+	valuation := ValuationRow{
+		OwnerRef: "owner", RowUID: "v", ValueDate: "2020-01-01",
+		KeyVersion: 1, UpdatedAt: now, ValueCipher: []byte("100"),
+	}
+	mac := keys.RowMAC(valuation.Canonical())
+	if !keys.VerifyValuationMAC(valuation, mac) {
+		t.Fatal("valuation mac should verify")
+	}
+	valuation.ValueDate = "2020-01-02"
+	if keys.VerifyValuationMAC(valuation, mac) {
+		t.Fatal("tampered valuation date must be detected")
+	}
+
+	flow := CashFlowRow{
+		OwnerRef: "owner", RowUID: "f", FlowDate: "2020-01-01", Direction: "in",
+		KeyVersion: 1, UpdatedAt: now, AmountCipher: []byte("100"), NoteCipher: []byte("note"),
+	}
+	flowMAC := keys.RowMAC(flow.Canonical())
+	if !keys.VerifyCashFlowMAC(flow, flowMAC) {
+		t.Fatal("cash flow mac should verify")
+	}
+	flow.Direction = "out"
+	if keys.VerifyCashFlowMAC(flow, flowMAC) {
+		t.Fatal("tampered direction must be detected")
+	}
+	if !bytes.Contains(flow.Canonical(), []byte("cashflow")) {
+		t.Fatal("cash flow canonical must be tagged")
+	}
+	if !bytes.Contains(valuation.Canonical(), []byte("valuation")) {
+		t.Fatal("valuation canonical must be tagged")
+	}
+}

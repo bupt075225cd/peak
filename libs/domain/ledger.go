@@ -32,12 +32,65 @@ const (
 	LedgerCurrencyJPY = "JPY"
 )
 
+// 资金流水方向（收益页数据源）。投入计入本金、转出冲减本金，
+// 二者都不构成投资收益。
+const (
+	LedgerFlowIn  = "in"  // 资金投入
+	LedgerFlowOut = "out" // 资金转出
+)
+
 // 注销申请状态。
 const (
 	LedgerDeletionPending   = "pending"
 	LedgerDeletionCancelled = "cancelled"
 	LedgerDeletionCompleted = "completed"
 )
+
+// LedgerValuation 组合市值手工校准记录（自动核算的兜底入口）。
+//
+// 正常收益由「交易 + 行情 + 现金」自动推算，本表只在行情缺失、场外基金
+// 净值未确认或特殊资产无法取价时使用：写入某日市值后，该日曲线点以本表
+// 为准并标记为「手工校准」。Reason 为明文原因枚举，仅用于展示。
+//
+// 每个业务日一条：同一用户同一天重复录入时覆盖。ValueDate 为明文业务日
+// （YYYY-MM-DD），仅用于排序与图表 X 轴；市值金额仍是 AES-256-GCM 密文，
+// AAD 绑定 OwnerRef + RowUID + 字段名，行 MAC 覆盖明文列与密文摘要。
+type LedgerValuation struct {
+	ID          uint64    `gorm:"primaryKey" json:"id"`
+	OwnerRef    string    `gorm:"size:64;uniqueIndex:idx_ledger_valuation_owner_date,priority:1" json:"-"`
+	RowUID      string    `gorm:"size:32" json:"-"`
+	ValueDate   string    `gorm:"size:10;uniqueIndex:idx_ledger_valuation_owner_date,priority:2" json:"value_date"`
+	Reason      string    `gorm:"size:16" json:"reason"`
+	ValueCipher []byte    `json:"-"`
+	KeyVersion  int       `gorm:"not null;default:1" json:"-"`
+	RowMAC      []byte    `json:"-"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// LedgerCashFlow 资金投入 / 转出记录。
+//
+// 同一业务日允许多笔；方向为明文有限枚举，金额与备注为密文。
+// 内部调仓（卖基金买股票）不属于资金进出，不应写入本表。
+type LedgerCashFlow struct {
+	ID           uint64         `gorm:"primaryKey" json:"id"`
+	OwnerRef     string         `gorm:"size:64;index:idx_ledger_cash_flow_owner_date,priority:1" json:"-"`
+	RowUID       string         `gorm:"size:32" json:"-"`
+	FlowDate     string         `gorm:"size:10;index:idx_ledger_cash_flow_owner_date,priority:2" json:"flow_date"`
+	Direction    string         `gorm:"size:8" json:"direction"`
+	AmountCipher []byte         `json:"-"`
+	NoteCipher   []byte         `json:"-"`
+	KeyVersion   int            `gorm:"not null;default:1" json:"-"`
+	RowMAC       []byte         `json:"-"`
+	CreatedAt    time.Time      `json:"created_at"`
+	UpdatedAt    time.Time      `json:"updated_at"`
+	DeletedAt    gorm.DeletedAt `gorm:"index" json:"-"`
+}
+
+// LedgerIsFlowDirection 判断是否为合法的资金流向枚举。
+func LedgerIsFlowDirection(direction string) bool {
+	return direction == LedgerFlowIn || direction == LedgerFlowOut
+}
 
 // LedgerConsentPolicyVersion 敏感个人信息处理告知版本；
 // 版本升级后用户需重新同意（compliant 留痕）。

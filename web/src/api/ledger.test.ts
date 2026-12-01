@@ -3,20 +3,27 @@ import {
   acceptConsent,
   buildSummaryView,
   cancelDeletion,
+  createCashFlow,
   createItem,
   createMember,
+  deleteCashFlow,
   deleteItem,
   deleteMember,
+  deleteValuation,
   errorMessage,
   exportLedger,
   getConsent,
   getDeletion,
   getMeta,
+  getReturns,
   getSummary,
   isReauthRequired,
+  listCashFlows,
   listItems,
   listMembers,
   listSnapshots,
+  listValuations,
+  upsertValuation,
   parseFilename,
   purgeNow,
   renameMember,
@@ -246,6 +253,55 @@ describe('隐私接口', () => {
     httpPost.mockResolvedValueOnce({})
     await purgeNow()
     expect(httpPost).toHaveBeenCalledWith('/ledger/privacy/deletion/purge')
+  })
+})
+
+describe('收益接口', () => {
+  it('拉取收益聚合时补齐缺省数组', async () => {
+    httpGet.mockResolvedValueOnce(ok({ scope: 'investment', asset_cents: 100 }))
+    const result = await getReturns()
+    expect(httpGet).toHaveBeenCalledWith('/ledger/returns', { params: undefined })
+    expect(result.series).toEqual([])
+    expect(result.flows).toEqual([])
+  })
+
+  it('市值与流水的增删查', async () => {
+    httpGet.mockResolvedValueOnce(ok({ items: [{ id: 1, value_date: '2020-01-01', value_cents: 100, updated_at: '' }] }))
+    await expect(listValuations()).resolves.toHaveLength(1)
+
+    httpPost.mockResolvedValueOnce(ok({ id: 2, value_date: '2020-01-02', value_cents: 200, updated_at: '' }))
+    await expect(upsertValuation({ value_date: '2020-01-02', value_cents: 200 })).resolves.toMatchObject({ id: 2 })
+    expect(httpPost).toHaveBeenCalledWith('/ledger/portfolio/adjustments', { value_date: '2020-01-02', value_cents: 200 })
+
+    httpDelete.mockResolvedValueOnce({})
+    await deleteValuation(2)
+    expect(httpDelete).toHaveBeenCalledWith('/ledger/portfolio/adjustments/2')
+
+    httpGet.mockResolvedValueOnce(
+      ok({ items: [{ id: 3, flow_date: '2020-01-01', direction: 'in', amount_cents: 100, note: '', created_at: '' }] }),
+    )
+    await expect(listCashFlows()).resolves.toHaveLength(1)
+
+    httpPost.mockResolvedValueOnce(
+      ok({ id: 4, flow_date: '2020-01-01', direction: 'out', amount_cents: 100, note: '取出', created_at: '' }),
+    )
+    await expect(createCashFlow({ flow_date: '2020-01-01', direction: 'out', amount_cents: 100, note: '取出' })).resolves.toMatchObject({ id: 4 })
+    expect(httpPost).toHaveBeenLastCalledWith('/ledger/portfolio/cash-flows', {
+      flow_date: '2020-01-01',
+      direction: 'out',
+      amount_cents: 100,
+      note: '取出',
+    })
+
+    httpDelete.mockResolvedValueOnce({})
+    await deleteCashFlow(4)
+    expect(httpDelete).toHaveBeenCalledWith('/ledger/portfolio/cash-flows/4')
+  })
+
+  it('列表载荷缺失时返回空数组', async () => {
+    httpGet.mockResolvedValue({ data: { code: 0, message: 'ok' } })
+    await expect(listValuations()).resolves.toEqual([])
+    await expect(listCashFlows()).resolves.toEqual([])
   })
 })
 

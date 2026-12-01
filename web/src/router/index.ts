@@ -61,6 +61,12 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/ledger/returns',
+      name: 'ledger-returns',
+      component: () => import('../views/LedgerReturns.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/ledger/items',
       name: 'ledger-items',
       component: () => import('../views/LedgerItems.vue'),

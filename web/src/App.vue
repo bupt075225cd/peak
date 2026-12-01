@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
-import { Camera, BookOpen, BookMarked, Search, User, LogIn, ChevronDown, Pencil, Wallet, PieChart, List, Share2 } from 'lucide-vue-next'
+import { Camera, BookOpen, BookMarked, Search, User, LogIn, ChevronDown, Pencil, Wallet, PieChart, List, Share2, TrendingUp } from 'lucide-vue-next'
 import { ref, computed, watch } from 'vue'
 import { useAuth } from './composables/useAuth'
 import { useAppBrand } from './composables/useAppBrand'
@@ -18,6 +18,7 @@ const { isPoetry, isLedger } = useAppBrand()
 // 账本应用内导航（顺序与页面信息层级一致）。
 const ledgerNav = [
   { name: 'ledger-dashboard', to: '/ledger', label: '总览', icon: PieChart },
+  { name: 'ledger-returns', to: '/ledger/returns', label: '收益', icon: TrendingUp },
   { name: 'ledger-composition', to: '/ledger/composition', label: '资产组成', icon: Share2 },
   { name: 'ledger-items', to: '/ledger/items', label: '资产明细', icon: List },
 ]

@@ -104,6 +104,15 @@ func TestLedgerSubTypeBelongsTo(t *testing.T) {
 	}
 }
 
+func TestLedgerIsFlowDirection(t *testing.T) {
+	if !LedgerIsFlowDirection(LedgerFlowIn) || !LedgerIsFlowDirection(LedgerFlowOut) {
+		t.Fatal("in/out must be valid directions")
+	}
+	if LedgerIsFlowDirection("move") || LedgerIsFlowDirection("") {
+		t.Fatal("unknown direction must be rejected")
+	}
+}
+
 func TestLedgerIsLiabilityAndPeriod(t *testing.T) {
 	if !LedgerIsLiability(LedgerCategoryLiability) {
 		t.Fatal("liability category should be reported as liability")

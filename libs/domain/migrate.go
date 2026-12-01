@@ -20,6 +20,17 @@ func Migrate(db *gorm.DB) error {
 		&LedgerItem{},
 		&LedgerMember{},
 		&LedgerSnapshot{},
+		// 收益页数据源：组合市值手工校准 + 资金投入/转出流水。
+		&LedgerValuation{},
+		&LedgerCashFlow{},
+		// 自动化资产核算：公共资产字典与行情缓存（明文），
+		// 用户资产库、交易流水、期初现金、现金调整（密文）。
+		&MarketSymbol{},
+		&MarketQuote{},
+		&LedgerPortfolioAsset{},
+		&LedgerTrade{},
+		&LedgerCashAccount{},
+		&LedgerCashAdjustment{},
 		&LedgerAuditLog{},
 		&LedgerAuditHead{},
 		&LedgerConsent{},

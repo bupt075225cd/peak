@@ -1,0 +1,363 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import LedgerReturns from './LedgerReturns.vue'
+import { resetLedgerMetaCache } from '../composables/useLedgerMeta'
+import { useLedgerPrivacy } from '../composables/useLedgerPrivacy'
+import { todayISODate } from '../utils/returns'
+import type { LedgerReturns as LedgerReturnsView, PortfolioAsset } from '../api/ledger'
+
+const mocks = vi.hoisted(() => ({
+  getMeta: vi.fn(),
+  getConsent: vi.fn(),
+  listMembers: vi.fn(),
+  getReturns: vi.fn(),
+  listAssets: vi.fn(),
+  listTrades: vi.fn(),
+  listCashFlows: vi.fn(),
+  listCashAdjustments: vi.fn(),
+  listValuations: vi.fn(),
+  getCashAccount: vi.fn(),
+  getMarketStatus: vi.fn(),
+  createTrade: vi.fn(),
+  createCashFlow: vi.fn(),
+  createAsset: vi.fn(),
+  updateAsset: vi.fn(),
+  setCashAccount: vi.fn(),
+  createCashAdjustment: vi.fn(),
+  upsertValuation: vi.fn(),
+  searchMarketSymbols: vi.fn(),
+  refreshMarketQuotes: vi.fn(),
+  deleteTrade: vi.fn(),
+  deleteCashFlow: vi.fn(),
+  deleteValuation: vi.fn(),
+  deleteCashAdjustment: vi.fn(),
+  downloadBlob: vi.fn(),
+  watermarkDataURL: vi.fn(),
+}))
+
+// 只替换页面用到的接口，避免 importActual 触发 api/index → useAuth → localStorage。
+vi.mock('../api/ledger', () => ({
+  ...mocks,
+  acceptConsent: vi.fn(),
+  errorMessage: (error: unknown, fallback = '操作失败') =>
+    (error as { response?: { data?: { message?: string } } })?.response?.data?.message || fallback,
+}))
+
+vi.mock('../utils/watermark', () => ({
+  downloadBlob: mocks.downloadBlob,
+  watermarkDataURL: mocks.watermarkDataURL,
+  dataURLToBlob: () => new Blob(['x'], { type: 'image/png' }),
+  ledgerMark: () => 'AB12CD · 2026.11.25',
+}))
+
+// 图表依赖 canvas，测试用 stub 暴露导出方法。
+vi.mock('vue-echarts', () => ({
+  default: {
+    name: 'VChart',
+    setup(_: unknown, { expose }: { expose: (api: Record<string, unknown>) => void }) {
+      expose({ getDataURL: () => 'data:image/png;base64,QQ==' })
+      return () => null
+    },
+  },
+}))
+
+const meta = {
+  categories: [
+    { key: 'investment', label: '投资理财', kind: 'asset', color: '#A9A3D4', sub_types: [], description: '' },
+  ],
+  risk_types: [],
+  currencies: [],
+  consent_policy_version: 'v1',
+  consent_required: false,
+}
+
+const assetFixture: PortfolioAsset = {
+  id: 1,
+  symbol: '600519',
+  name: '贵州茅台',
+  alias: '贵州茅台',
+  kind: 'stock',
+  kind_label: '股票',
+  market: 'SH',
+  currency: 'CNY',
+  archived: false,
+  created_at: '',
+}
+
+const tradeFixture = {
+  id: 41,
+  asset_id: 1,
+  symbol: '600519',
+  name: '贵州茅台',
+  trade_date: '2026-01-05',
+  direction: 'buy' as const,
+  status: 'confirmed' as const,
+  shares_scaled: 1_000_000,
+  price_scaled: 500_000,
+  fee_cents: 0,
+  amount_cents: 500_000,
+  note: '',
+  created_at: '',
+}
+
+const flowFixture = {
+  id: 31,
+  flow_date: '2026-01-02',
+  direction: 'in' as const,
+  amount_cents: 100_000,
+  note: '年终奖转入',
+  created_at: '',
+}
+
+const returnsFixture: LedgerReturnsView = {
+  scope: 'investment',
+  asset_cents: 782_405_131,
+  cash_cents: 123_400,
+  cumulative_return_cents: 273_471_618,
+  mwr: 0.5566,
+  annualized: 0.0498,
+  twr: 0.4123,
+  first_date: '2017-09-24',
+  last_date: '2026-11-22',
+  days: 3347,
+  record_count: 553,
+  flow_count: 2,
+  pending_trades: 0,
+  has_foreign: false,
+  series: [
+    { date: '2017-09-24', value_cents: 100_00, cumulative_return_cents: -163_300_000 },
+    { date: '2026-11-22', value_cents: 782_405_131, cumulative_return_cents: 273_471_618 },
+  ],
+  flows: [{ date: '2018-01-05', direction: 'in', cumulative_return_cents: -100_000 }],
+  positions: [
+    {
+      asset_id: 1,
+      symbol: '600519',
+      name: '贵州茅台',
+      kind: 'stock',
+      shares_scaled: 600_000,
+      cost_cents: 300_000,
+      price_scaled: 1_500_000,
+      price_date: '2026-11-22',
+      value_cents: 900_000,
+      pnl_cents: 600_000,
+      stale_days: 0,
+    },
+  ],
+  last_quote_date: '2026-11-22',
+  missing_dates: [],
+  override_dates: [],
+  quote_provider: 'mock',
+}
+
+async function mountView() {
+  const wrapper = mount(LedgerReturns)
+  await flushPromises()
+  return wrapper
+}
+
+beforeEach(() => {
+  resetLedgerMetaCache()
+  sessionStorage.clear()
+  useLedgerPrivacy().show()
+  Object.values(mocks).forEach((fn) => fn.mockReset())
+  mocks.getMeta.mockResolvedValue(meta)
+  mocks.getConsent.mockResolvedValue({ policy_version: 'v1', required: false, consented_at: '2026-11-01T00:00:00Z' })
+  mocks.listMembers.mockResolvedValue([])
+  mocks.getReturns.mockResolvedValue(returnsFixture)
+  mocks.listAssets.mockResolvedValue([assetFixture])
+  mocks.listTrades.mockResolvedValue([tradeFixture])
+  mocks.listCashFlows.mockResolvedValue([flowFixture])
+  mocks.listCashAdjustments.mockResolvedValue([])
+  mocks.listValuations.mockResolvedValue([])
+  mocks.getCashAccount.mockResolvedValue({ currency: 'CNY', opening_date: '2026-01-01', opening_cents: 0 })
+  mocks.getMarketStatus.mockResolvedValue({
+    provider: 'mock',
+    last_quote_date: '2026-11-22',
+    tracked_symbols: 1,
+    coverage_percent: 100,
+    missing_dates: [],
+  })
+  mocks.createTrade.mockResolvedValue(tradeFixture)
+  mocks.createCashFlow.mockResolvedValue(flowFixture)
+  mocks.createAsset.mockResolvedValue(assetFixture)
+  mocks.updateAsset.mockResolvedValue({ ...assetFixture, archived: true })
+  mocks.setCashAccount.mockResolvedValue({ currency: 'CNY', opening_date: '2026-01-01', opening_cents: 0 })
+  mocks.createCashAdjustment.mockResolvedValue({})
+  mocks.upsertValuation.mockResolvedValue({ id: 1, value_date: '2026-11-01', value_cents: 100_00, updated_at: '' })
+  mocks.deleteTrade.mockResolvedValue(undefined)
+  mocks.deleteCashFlow.mockResolvedValue(undefined)
+  mocks.deleteValuation.mockResolvedValue(undefined)
+  mocks.deleteCashAdjustment.mockResolvedValue(undefined)
+  mocks.refreshMarketQuotes.mockResolvedValue({
+    refreshed: 1,
+    status: { provider: 'mock', last_quote_date: '2026-11-23', tracked_symbols: 1, coverage_percent: 100, missing_dates: [] },
+  })
+  mocks.watermarkDataURL.mockResolvedValue('data:image/png;base64,QQ==')
+})
+
+describe('LedgerReturns.vue 收益页（自动核算）', () => {
+  it('展示指标、持仓、现金、行情状态与图例', async () => {
+    const wrapper = await mountView()
+
+    expect(wrapper.find('[data-test="returns-asset"]').text()).toBe('7,824,051.31')
+    expect(wrapper.find('[data-test="returns-cumulative"]').text()).toBe('+2,734,716.18')
+    expect(wrapper.find('[data-test="returns-twr"]').text()).toBe('+41.23%')
+    expect(wrapper.find('[data-test="returns-mwr"]').text()).toBe('+55.66%')
+    expect(wrapper.find('[data-test="returns-annualized"]').text()).toBe('+4.98%')
+    expect(wrapper.find('[data-test="returns-status"]').text()).toContain('2026-11-22')
+    expect(wrapper.find('[data-test="returns-cash"]').text()).toBe('1,234.00')
+    expect(wrapper.find('[data-test="returns-positions"]').text()).toContain('贵州茅台')
+    expect(wrapper.find('[data-test="returns-positions"]').text()).toContain('60 股')
+    expect(wrapper.find('[data-test="returns-stats"]').text()).toContain('553 笔交易')
+    expect(wrapper.find('[data-test="returns-stats"]').text()).toContain('持有 1 个标的')
+    expect(wrapper.find('[data-test="returns-chart"]').exists()).toBe(true)
+  })
+
+  it('无数据时展示三步引导并禁用下载', async () => {
+    mocks.getReturns.mockResolvedValue({
+      ...returnsFixture,
+      asset_cents: 0,
+      cash_cents: 0,
+      cumulative_return_cents: 0,
+      mwr: null,
+      annualized: null,
+      twr: null,
+      days: 0,
+      record_count: 0,
+      flow_count: 0,
+      series: [],
+      flows: [],
+      positions: [],
+    })
+    const wrapper = await mountView()
+
+    expect(wrapper.find('[data-test="returns-empty"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="returns-mwr"]').text()).toBe('—')
+    expect(wrapper.find('[data-test="download-returns"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('记一笔交易：数量价格转定点后提交', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="open-entry-menu"]').trigger('click')
+    await wrapper.find('[data-test="open-trade"]').trigger('click')
+    await wrapper.find('[data-test="trade-shares"]').setValue('100')
+    await wrapper.find('[data-test="trade-price"]').setValue('50')
+    await wrapper.find('[data-test="trade-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.createTrade).toHaveBeenCalledWith({
+      asset_id: 1,
+      trade_date: todayISODate(),
+      direction: 'buy',
+      shares_scaled: 1_000_000,
+      price_scaled: 500_000,
+      fee_cents: 0,
+      note: '',
+      unknown_price: false,
+    })
+    expect(wrapper.find('[data-test="trade-dialog"]').exists()).toBe(false)
+    expect(mocks.getReturns).toHaveBeenCalledTimes(2)
+  })
+
+  it('卖出超过可卖数量时拦截提交', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="open-entry-menu"]').trigger('click')
+    await wrapper.find('[data-test="open-trade"]').trigger('click')
+    await wrapper.find('[data-test="trade-direction-sell"]').trigger('click')
+    await wrapper.find('[data-test="trade-shares"]').setValue('200')
+    await wrapper.find('[data-test="trade-price"]').setValue('50')
+    await wrapper.find('[data-test="trade-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.createTrade).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="trade-error"]').text()).toContain('超过该日可卖数量')
+  })
+
+  it('资金进出：按方向与金额提交', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="open-entry-menu"]').trigger('click')
+    await wrapper.find('[data-test="open-cashflow"]').trigger('click')
+    await wrapper.find('[data-test="cashflow-direction-out"]').trigger('click')
+    await wrapper.find('[data-test="cashflow-amount"]').setValue('1,000.00')
+    await wrapper.find('[data-test="cashflow-note"]').setValue('取出装修')
+    await wrapper.find('[data-test="cashflow-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.createCashFlow).toHaveBeenCalledWith({
+      flow_date: todayISODate(),
+      direction: 'out',
+      amount_cents: 100_000,
+      note: '取出装修',
+    })
+    expect(wrapper.find('[data-test="cashflow-dialog"]').exists()).toBe(false)
+  })
+
+  it('资产库：搜索代码后添加资产', async () => {
+    mocks.searchMarketSymbols.mockResolvedValue([
+      { symbol: '600519', name: '贵州茅台', kind: 'stock', market: 'SH', currency: 'CNY' },
+    ])
+    mocks.listAssets.mockResolvedValue([])
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="open-entry-menu"]').trigger('click')
+    await wrapper.find('[data-test="open-asset"]').trigger('click')
+    await wrapper.find('[data-test="asset-symbol"]').setValue('600519')
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    await flushPromises()
+
+    await wrapper.find('[data-test="asset-hit-600519"]').trigger('click')
+    await wrapper.find('[data-test="asset-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.createAsset).toHaveBeenCalledWith({ symbol: '600519', alias: '贵州茅台', kind: undefined })
+  })
+
+  it('记录明细删除交易后重算', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="open-records"]').trigger('click')
+    await wrapper.find('[data-test="delete-trade-41"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="confirm-action"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.deleteTrade).toHaveBeenCalledWith(41)
+    expect(mocks.getReturns).toHaveBeenCalledTimes(2)
+  })
+
+  it('刷新行情后重新拉取收益', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="returns-refresh"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.refreshMarketQuotes).toHaveBeenCalled()
+    expect(mocks.getReturns).toHaveBeenCalledTimes(2)
+  })
+
+  it('下载收益图时叠加会话水印', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="download-returns"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.watermarkDataURL).toHaveBeenCalledWith('data:image/png;base64,QQ==', 'AB12CD · 2026.11.25')
+    expect(mocks.downloadBlob).toHaveBeenCalledWith(expect.any(Blob), expect.stringContaining('收益记录-'))
+  })
+
+  it('隐藏金额后指标与持仓脱敏', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="returns-header-eye"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="returns-asset"]').text()).toBe('••••••')
+    expect(wrapper.find('[data-test="returns-cumulative"]').text()).toBe('••••••')
+    expect(wrapper.find('[data-test="returns-cash"]').text()).toBe('••••••')
+    expect(wrapper.find('[data-test="returns-positions"]').text()).toContain('••••••')
+  })
+
+  it('加载失败展示错误提示', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mocks.getReturns.mockRejectedValue({ response: { data: { message: '账本服务暂不可用' } } })
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-test="returns-error"]').text()).toContain('账本服务暂不可用')
+    errorSpy.mockRestore()
+  })
+})

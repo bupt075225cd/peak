@@ -236,6 +236,111 @@ func (r *Repository) UpsertSnapshot(ctx context.Context, snap *domain.LedgerSnap
 	}).Create(snap).Error
 }
 
+// ── 收益：组合市值 ────────────────────────────────────────
+
+// ListValuations 按业务日升序读取全部市值记录（收益曲线按时间正序绘制）。
+func (r *Repository) ListValuations(ctx context.Context, owner string) ([]domain.LedgerValuation, error) {
+	var rows []domain.LedgerValuation
+	err := r.db.WithContext(ctx).Where("owner_ref = ?", owner).
+		Order("value_date ASC, id ASC").Find(&rows).Error
+	return rows, err
+}
+
+// GetValuation 按归属查询单条市值记录。
+func (r *Repository) GetValuation(ctx context.Context, owner string, id uint64) (*domain.LedgerValuation, error) {
+	var row domain.LedgerValuation
+	err := r.db.WithContext(ctx).Where("owner_ref = ? AND id = ?", owner, id).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+// GetValuationByDate 按业务日查询（同日覆盖写入前判断是否已存在）。
+func (r *Repository) GetValuationByDate(ctx context.Context, owner, date string) (*domain.LedgerValuation, error) {
+	var row domain.LedgerValuation
+	err := r.db.WithContext(ctx).Where("owner_ref = ? AND value_date = ?", owner, date).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+// CountValuations 统计市值记录数（用于条数上限判断）。
+func (r *Repository) CountValuations(ctx context.Context, owner string) (int64, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Model(&domain.LedgerValuation{}).Where("owner_ref = ?", owner).Count(&n).Error
+	return n, err
+}
+
+// UpsertValuation 按 (owner_ref, value_date) 覆盖写入。
+// RowUID 与密文一同更新：密文的 AAD 绑定 RowUID，换密文必须换行标识。
+func (r *Repository) UpsertValuation(ctx context.Context, row *domain.LedgerValuation) error {
+	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "owner_ref"}, {Name: "value_date"}},
+		DoUpdates: clause.Assignments(map[string]any{
+			"row_uid":      row.RowUID,
+			"value_cipher": row.ValueCipher,
+			"key_version":  row.KeyVersion,
+			"row_mac":      row.RowMAC,
+			"updated_at":   row.UpdatedAt,
+		}),
+	}).Create(row).Error
+}
+
+// DeleteValuation 物理删除市值记录（历史补录允许纠错）。
+func (r *Repository) DeleteValuation(ctx context.Context, owner string, id uint64) error {
+	return r.db.WithContext(ctx).Where("owner_ref = ? AND id = ?", owner, id).
+		Delete(&domain.LedgerValuation{}).Error
+}
+
+// ── 收益：资金流水 ────────────────────────────────────────
+
+// ListCashFlows 按业务日升序读取全部资金流水。
+func (r *Repository) ListCashFlows(ctx context.Context, owner string) ([]domain.LedgerCashFlow, error) {
+	var rows []domain.LedgerCashFlow
+	err := r.db.WithContext(ctx).Where("owner_ref = ?", owner).
+		Order("flow_date ASC, id ASC").Find(&rows).Error
+	return rows, err
+}
+
+// GetCashFlow 按归属查询单条流水。
+func (r *Repository) GetCashFlow(ctx context.Context, owner string, id uint64) (*domain.LedgerCashFlow, error) {
+	var row domain.LedgerCashFlow
+	err := r.db.WithContext(ctx).Where("owner_ref = ? AND id = ?", owner, id).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+// CountCashFlows 统计流水条数（用于条数上限判断）。
+func (r *Repository) CountCashFlows(ctx context.Context, owner string) (int64, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Model(&domain.LedgerCashFlow{}).Where("owner_ref = ?", owner).Count(&n).Error
+	return n, err
+}
+
+// CreateCashFlow 新增资金流水。
+func (r *Repository) CreateCashFlow(ctx context.Context, row *domain.LedgerCashFlow) error {
+	return r.db.WithContext(ctx).Create(row).Error
+}
+
+// DeleteCashFlow 软删除资金流水。
+func (r *Repository) DeleteCashFlow(ctx context.Context, owner string, id uint64) error {
+	return r.db.WithContext(ctx).Where("owner_ref = ? AND id = ?", owner, id).
+		Delete(&domain.LedgerCashFlow{}).Error
+}
+
 // ── 审计链 ────────────────────────────────────────────────
 
 // AppendAudit 追加一条审计事件并推进链头。
@@ -417,6 +522,24 @@ func (r *Repository) PurgeOwner(ctx context.Context, owner string) error {
 			},
 			func() error {
 				return tx.Unscoped().Where("owner_ref = ?", owner).Delete(&domain.LedgerSnapshot{}).Error
+			},
+			func() error {
+				return tx.Unscoped().Where("owner_ref = ?", owner).Delete(&domain.LedgerValuation{}).Error
+			},
+			func() error {
+				return tx.Unscoped().Where("owner_ref = ?", owner).Delete(&domain.LedgerCashFlow{}).Error
+			},
+			func() error {
+				return tx.Unscoped().Where("owner_ref = ?", owner).Delete(&domain.LedgerPortfolioAsset{}).Error
+			},
+			func() error {
+				return tx.Unscoped().Where("owner_ref = ?", owner).Delete(&domain.LedgerTrade{}).Error
+			},
+			func() error {
+				return tx.Unscoped().Where("owner_ref = ?", owner).Delete(&domain.LedgerCashAccount{}).Error
+			},
+			func() error {
+				return tx.Unscoped().Where("owner_ref = ?", owner).Delete(&domain.LedgerCashAdjustment{}).Error
 			},
 			func() error {
 				return tx.Unscoped().Where("owner_ref = ?", owner).Delete(&domain.LedgerAuditLog{}).Error

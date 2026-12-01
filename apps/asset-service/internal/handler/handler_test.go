@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -45,6 +46,9 @@ func setup(t *testing.T) *env {
 	svc := service.New(repository.New(db), keys, service.Options{
 		ReauthWindow: 5 * time.Minute, MaxItems: 20, DeletionGraceDays: 30,
 	})
+	if err := svc.EnsureSymbolSeed(context.Background()); err != nil {
+		t.Fatalf("seed symbols: %v", err)
+	}
 	h := New(svc)
 
 	r := gin.New()

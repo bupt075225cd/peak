@@ -286,6 +286,339 @@ export async function listSnapshots(year: string): Promise<LedgerSnapshot[]> {
   return data.data?.items ?? []
 }
 
+// ── 收益：自动化资产核算（资产库 / 交易 / 现金 / 行情）──────
+
+/** 资金流向：in = 投入（计入本金），out = 转出（冲减本金）。 */
+export type FlowDirection = 'in' | 'out'
+
+/** 资产类别：决定计价方式与数量精度。 */
+export type AssetKind = 'stock' | 'etf' | 'fund_otc' | 'bond' | 'cash'
+
+/** 资产字典命中项（代码搜索）。 */
+export interface MarketSymbolHit {
+  symbol: string
+  name: string
+  kind: AssetKind
+  market: string
+  currency: string
+}
+
+export interface PortfolioAsset {
+  id: number
+  symbol: string
+  /** 字典名称（无字典时等于别名）。 */
+  name: string
+  alias: string
+  kind: AssetKind
+  kind_label: string
+  market: string
+  currency: string
+  archived: boolean
+  created_at: string
+}
+
+export interface PortfolioAssetInput {
+  symbol: string
+  alias?: string
+  kind?: AssetKind
+  market?: string
+  currency?: string
+}
+
+export type TradeDirection = 'buy' | 'sell'
+/** confirmed = 已确认；pending_nav = 场外基金未知价申购，待 T+1 净值确认。 */
+export type TradeStatus = 'confirmed' | 'pending_nav'
+
+/** 交易视图：数量与价格为 1e4 定点整数，金额为分。 */
+export interface LedgerTrade {
+  id: number
+  asset_id: number
+  symbol: string
+  name: string
+  trade_date: string
+  direction: TradeDirection
+  status: TradeStatus
+  shares_scaled: number
+  price_scaled: number
+  fee_cents: number
+  amount_cents: number
+  note: string
+  created_at: string
+}
+
+export interface TradeInput {
+  asset_id: number
+  trade_date: string
+  direction: TradeDirection
+  shares_scaled: number
+  price_scaled?: number
+  fee_cents?: number
+  note?: string
+  /** 场外基金「按当日净值成交」：价格留空，待确认。 */
+  unknown_price?: boolean
+}
+
+export interface CashAccount {
+  currency: string
+  opening_date: string
+  opening_cents: number
+}
+
+export type CashAdjustKind = 'dividend' | 'coupon' | 'fee' | 'tax' | 'other'
+
+export interface LedgerCashAdjustment {
+  id: number
+  symbol: string
+  kind: CashAdjustKind
+  adjust_date: string
+  amount_cents: number
+  note: string
+  created_at: string
+}
+
+export interface CashAdjustmentInput {
+  symbol?: string
+  kind: CashAdjustKind
+  adjust_date: string
+  amount_cents: number
+  note?: string
+}
+
+/** 手工校准原因（行情缺失/特殊资产兜底）。 */
+export type AdjustReason = 'missing_quote' | 'pending_nav' | 'special_asset' | 'other'
+
+export interface LedgerValuation {
+  id: number
+  value_date: string
+  value_cents: number
+  reason?: AdjustReason
+  updated_at: string
+}
+
+export interface LedgerCashFlow {
+  id: number
+  flow_date: string
+  direction: FlowDirection
+  amount_cents: number
+  note: string
+  created_at: string
+}
+
+export interface ReturnsPoint {
+  date: string
+  value_cents: number
+  cumulative_return_cents: number
+}
+
+/** 曲线上的资金进出标记（只带方向与当日累计收益，不带金额）。 */
+export interface ReturnsFlowMark {
+  date: string
+  direction: FlowDirection
+  cumulative_return_cents: number
+}
+
+/** 期末持仓（数量 1e4 定点，金额单位分）。 */
+export interface ReturnsPosition {
+  asset_id: number
+  symbol: string
+  name: string
+  kind: AssetKind
+  shares_scaled: number
+  cost_cents: number
+  price_scaled: number
+  price_date: string
+  value_cents: number
+  pnl_cents: number
+  stale_days: number
+}
+
+export interface LedgerReturns {
+  scope: 'investment'
+  asset_cents: number
+  cash_cents: number
+  cumulative_return_cents: number
+  /** 累计资金加权收益率（小数）；数据不足时为空。 */
+  mwr: number | null
+  annualized: number | null
+  /** 时间加权收益率（小数）；数据不足时为空。 */
+  twr: number | null
+  first_date: string
+  last_date: string
+  days: number
+  record_count: number
+  flow_count: number
+  pending_trades: number
+  has_foreign: boolean
+  series: ReturnsPoint[]
+  flows: ReturnsFlowMark[]
+  positions: ReturnsPosition[]
+  last_quote_date: string
+  missing_dates: string[]
+  override_dates: string[]
+  quote_provider: string
+}
+
+/** 行情覆盖状态（收益页顶部状态条）。 */
+export interface MarketStatus {
+  provider: string
+  last_quote_date: string
+  tracked_symbols: number
+  coverage_percent: number
+  missing_dates: string[]
+}
+
+export interface ValuationInput {
+  value_date: string
+  value_cents: number
+  reason?: AdjustReason
+}
+
+export interface CashFlowInput {
+  flow_date: string
+  direction: FlowDirection
+  amount_cents: number
+  note: string
+}
+
+/** 收益页聚合：指标 + 累计收益序列 + 资金进出标记 + 持仓。 */
+export async function getReturns(params?: { from?: string; to?: string }): Promise<LedgerReturns> {
+  const { data } = await http.get<ApiResponse<LedgerReturns>>('/ledger/returns', { params })
+  const payload = data.data as LedgerReturns
+  return {
+    ...payload,
+    series: payload?.series ?? [],
+    flows: payload?.flows ?? [],
+    positions: payload?.positions ?? [],
+    missing_dates: payload?.missing_dates ?? [],
+    override_dates: payload?.override_dates ?? [],
+  }
+}
+
+// ── 资产库 ────────────────────────────────────────────────
+
+export async function searchMarketSymbols(keyword: string): Promise<MarketSymbolHit[]> {
+  const { data } = await http.get<ApiResponse<{ items: MarketSymbolHit[] }>>('/ledger/market-symbols', {
+    params: { q: keyword },
+  })
+  return data.data?.items ?? []
+}
+
+export async function listAssets(): Promise<PortfolioAsset[]> {
+  const { data } = await http.get<ApiResponse<{ items: PortfolioAsset[] }>>('/ledger/portfolio/assets')
+  return data.data?.items ?? []
+}
+
+export async function createAsset(input: PortfolioAssetInput): Promise<PortfolioAsset> {
+  const { data } = await http.post<ApiResponse<PortfolioAsset>>('/ledger/portfolio/assets', input)
+  return data.data as PortfolioAsset
+}
+
+export async function updateAsset(
+  id: number,
+  input: { alias?: string; archived?: boolean },
+): Promise<PortfolioAsset> {
+  const { data } = await http.patch<ApiResponse<PortfolioAsset>>(`/ledger/portfolio/assets/${id}`, input)
+  return data.data as PortfolioAsset
+}
+
+// ── 交易 ──────────────────────────────────────────────────
+
+export async function listTrades(): Promise<LedgerTrade[]> {
+  const { data } = await http.get<ApiResponse<{ items: LedgerTrade[] }>>('/ledger/portfolio/trades')
+  return data.data?.items ?? []
+}
+
+export async function createTrade(input: TradeInput): Promise<LedgerTrade> {
+  const { data } = await http.post<ApiResponse<LedgerTrade>>('/ledger/portfolio/trades', input)
+  return data.data as LedgerTrade
+}
+
+/** 回填场外基金净值（pending_nav → confirmed）。 */
+export async function confirmTradeNAV(id: number, priceScaled: number): Promise<LedgerTrade> {
+  const { data } = await http.post<ApiResponse<LedgerTrade>>(`/ledger/portfolio/trades/${id}/confirm`, {
+    price_scaled: priceScaled,
+  })
+  return data.data as LedgerTrade
+}
+
+export async function deleteTrade(id: number): Promise<void> {
+  await http.delete(`/ledger/portfolio/trades/${id}`)
+}
+
+// ── 现金 ──────────────────────────────────────────────────
+
+export async function getCashAccount(): Promise<CashAccount> {
+  const { data } = await http.get<ApiResponse<CashAccount>>('/ledger/portfolio/cash')
+  return (data.data ?? { currency: 'CNY', opening_date: '', opening_cents: 0 }) as CashAccount
+}
+
+export async function setCashAccount(input: CashAccount): Promise<CashAccount> {
+  const { data } = await http.put<ApiResponse<CashAccount>>('/ledger/portfolio/cash', input)
+  return data.data as CashAccount
+}
+
+export async function listCashAdjustments(): Promise<LedgerCashAdjustment[]> {
+  const { data } = await http.get<ApiResponse<{ items: LedgerCashAdjustment[] }>>(
+    '/ledger/portfolio/cash-adjustments',
+  )
+  return data.data?.items ?? []
+}
+
+export async function createCashAdjustment(input: CashAdjustmentInput): Promise<LedgerCashAdjustment> {
+  const { data } = await http.post<ApiResponse<LedgerCashAdjustment>>('/ledger/portfolio/cash-adjustments', input)
+  return data.data as LedgerCashAdjustment
+}
+
+export async function deleteCashAdjustment(id: number): Promise<void> {
+  await http.delete(`/ledger/portfolio/cash-adjustments/${id}`)
+}
+
+// ── 手工校准 ──────────────────────────────────────────────
+
+export async function listValuations(): Promise<LedgerValuation[]> {
+  const { data } = await http.get<ApiResponse<{ items: LedgerValuation[] }>>('/ledger/portfolio/adjustments')
+  return data.data?.items ?? []
+}
+
+/** 记录/覆盖某日组合市值校准值（同日重复提交即覆盖）。 */
+export async function upsertValuation(input: ValuationInput): Promise<LedgerValuation> {
+  const { data } = await http.post<ApiResponse<LedgerValuation>>('/ledger/portfolio/adjustments', input)
+  return data.data as LedgerValuation
+}
+
+export async function deleteValuation(id: number): Promise<void> {
+  await http.delete(`/ledger/portfolio/adjustments/${id}`)
+}
+
+// ── 资金流水与行情 ────────────────────────────────────────
+
+export async function listCashFlows(): Promise<LedgerCashFlow[]> {
+  const { data } = await http.get<ApiResponse<{ items: LedgerCashFlow[] }>>('/ledger/portfolio/cash-flows')
+  return data.data?.items ?? []
+}
+
+export async function createCashFlow(input: CashFlowInput): Promise<LedgerCashFlow> {
+  const { data } = await http.post<ApiResponse<LedgerCashFlow>>('/ledger/portfolio/cash-flows', input)
+  return data.data as LedgerCashFlow
+}
+
+export async function deleteCashFlow(id: number): Promise<void> {
+  await http.delete(`/ledger/portfolio/cash-flows/${id}`)
+}
+
+export async function getMarketStatus(): Promise<MarketStatus> {
+  const { data } = await http.get<ApiResponse<MarketStatus>>('/ledger/marketdata/status')
+  return data.data as MarketStatus
+}
+
+/** 手动刷新行情（服务端异步抓取，返回本次覆盖的标的数）。 */
+export async function refreshMarketQuotes(): Promise<{ refreshed: number; status: MarketStatus }> {
+  const { data } = await http.post<ApiResponse<{ refreshed: number; status: MarketStatus }>>(
+    '/ledger/marketdata/refresh',
+  )
+  return data.data as { refreshed: number; status: MarketStatus }
+}
+
 // ── 隐私：同意 / 导出 / 注销 ──────────────────────────────
 
 export async function getConsent(): Promise<LedgerConsent> {

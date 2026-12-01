@@ -12,9 +12,11 @@ import (
 	gormlogger "gorm.io/gorm/logger"
 
 	"peak/apps/asset-service/internal/handler"
+	"peak/apps/asset-service/internal/marketdata"
 	"peak/apps/asset-service/internal/repository"
 	"peak/apps/asset-service/internal/service"
 	"peak/apps/asset-service/internal/sweeper"
+	"peak/apps/asset-service/internal/syncer"
 	"peak/libs/config"
 	"peak/libs/domain"
 	httpx "peak/libs/http"
@@ -74,10 +76,26 @@ func main() {
 	svc := service.New(repo, keys, service.Options{
 		ReauthWindow:      durationOr(cfg.String("security.reauth_window", "5m"), 5*time.Minute),
 		MaxItems:          cfg.Int("security.max_items", 2000),
+		MaxReturnRecords:  cfg.Int("security.max_return_records", 5000),
 		DeletionGraceDays: cfg.Int("security.deletion_grace_days", domain.LedgerDeletionGraceDays),
 	})
 
+	// 行情来源：配置可切换，失败时回退离线 mock（不让行情拖垮服务启动）。
+	quoteProvider, qerr := marketdata.New(marketdata.Config{
+		Provider: cfg.String("marketdata.provider", "mock"),
+	})
+	if qerr != nil {
+		appLog.Warn("market data provider unavailable, fallback to mock", zap.String("error", qerr.Error()))
+		quoteProvider = marketdata.NewMock()
+	}
+	svc.SetQuoteProvider(quoteProvider)
+	if err := svc.EnsureSymbolSeed(context.Background()); err != nil {
+		appLog.Warn("seed market symbols failed", zap.String("error", err.Error()))
+	}
+
 	sweeper.New(svc, appLog, durationOr(cfg.String("security.sweeper_interval", "1h"), time.Hour)).
+		Start(context.Background())
+	syncer.New(svc, appLog, durationOr(cfg.String("marketdata.sync_interval", "30m"), 30*time.Minute)).
 		Start(context.Background())
 
 	h := handler.New(svc)

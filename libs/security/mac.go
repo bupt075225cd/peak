@@ -155,6 +155,66 @@ func (k *Keys) VerifyMemberMAC(row MemberRow, mac []byte) bool {
 	return k.VerifyRowMAC(row.legacyCanonical(), mac)
 }
 
+// ValuationRow 组合市值记录参与行 MAC 的字段集合。
+type ValuationRow struct {
+	OwnerRef    string
+	RowUID      string
+	ValueDate   string
+	KeyVersion  int
+	UpdatedAt   time.Time
+	ValueCipher []byte
+}
+
+// Canonical 生成市值记录的规范化字节串。
+func (r ValuationRow) Canonical() []byte {
+	return Canonical(
+		"valuation",
+		r.OwnerRef,
+		r.RowUID,
+		r.ValueDate,
+		strconv.Itoa(r.KeyVersion),
+		strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10),
+		Digest(r.ValueCipher),
+	)
+}
+
+// VerifyValuationMAC 校验市值记录行 MAC。
+func (k *Keys) VerifyValuationMAC(row ValuationRow, mac []byte) bool {
+	return k.VerifyRowMAC(row.Canonical(), mac)
+}
+
+// CashFlowRow 资金流水参与行 MAC 的字段集合。
+type CashFlowRow struct {
+	OwnerRef     string
+	RowUID       string
+	FlowDate     string
+	Direction    string
+	KeyVersion   int
+	UpdatedAt    time.Time
+	AmountCipher []byte
+	NoteCipher   []byte
+}
+
+// Canonical 生成资金流水的规范化字节串。
+func (r CashFlowRow) Canonical() []byte {
+	return Canonical(
+		"cashflow",
+		r.OwnerRef,
+		r.RowUID,
+		r.FlowDate,
+		r.Direction,
+		strconv.Itoa(r.KeyVersion),
+		strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10),
+		Digest(r.AmountCipher),
+		Digest(r.NoteCipher),
+	)
+}
+
+// VerifyCashFlowMAC 校验资金流水行 MAC。
+func (k *Keys) VerifyCashFlowMAC(row CashFlowRow, mac []byte) bool {
+	return k.VerifyRowMAC(row.Canonical(), mac)
+}
+
 // hasSubMicrosecond 判断时间是否带亚微秒部分：只有 SQLite 旧数据会保留纳秒。
 func hasSubMicrosecond(t time.Time) bool {
 	return t.Nanosecond()%1000 != 0

@@ -33,7 +33,16 @@ security:
   reauth_window: "${LEDGER_REAUTH_WINDOW:-5m}"
   # 单用户条目软上限：超出后拒绝新增，引导归档（内存聚合为 O(n)）。
   max_items: "${LEDGER_MAX_ITEMS:-2000}"
+  # 收益页单类记录（组合市值 / 资金流水）软上限。
+  max_return_records: "${LEDGER_MAX_RETURN_RECORDS:-5000}"
   # 注销冷静期天数。
   deletion_grace_days: "${LEDGER_DELETION_GRACE_DAYS:-30}"
   # 到期注销清扫间隔。
   sweeper_interval: "${LEDGER_SWEEPER_INTERVAL:-1h}"
+
+# 行情来源：按能力接口隔离，新增厂商实现 marketdata.Provider 即可切换。
+# mock 为离线行情（本地调测/测试用），生产改 sina / tushare 并注入密钥。
+marketdata:
+  provider: "${MARKETDATA_PROVIDER:-mock}"     # mock / sina / tushare
+  # 增量同步间隔：只抓最近一周缺口，失败降级为最近可用价。
+  sync_interval: "${MARKETDATA_SYNC_INTERVAL:-30m}"
