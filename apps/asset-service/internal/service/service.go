@@ -56,11 +56,12 @@ type Options struct {
 
 // Service 账本业务服务。
 type Service struct {
-	repo   *repository.Repository
-	keys   *security.Keys
-	opts   Options
-	now    func() time.Time
-	quotes marketdata.Provider
+	repo    *repository.Repository
+	keys    *security.Keys
+	opts    Options
+	now     func() time.Time
+	quotes  marketdata.Provider
+	symbols marketdata.SymbolSource
 }
 
 // New 创建服务。
@@ -78,11 +79,12 @@ func New(repo *repository.Repository, keys *security.Keys, opts Options) *Servic
 		opts.MaxReturnRecords = 5000
 	}
 	return &Service{
-		repo:   repo,
-		keys:   keys,
-		opts:   opts,
-		now:    time.Now,
-		quotes: marketdata.NewMock(),
+		repo:    repo,
+		keys:    keys,
+		opts:    opts,
+		now:     time.Now,
+		quotes:  marketdata.NewMock(),
+		symbols: marketdata.NewMockSymbolSource(),
 	}
 }
 
@@ -93,6 +95,17 @@ func (s *Service) SetQuoteProvider(p marketdata.Provider) {
 		return
 	}
 	s.quotes = p
+}
+
+// SetSymbolSource 替换资产名称检索来源（由 main 按配置注入）。
+//
+// 远端来源仅用于补齐本地字典缺失的全市场代码，失败时降级为本地结果。
+func (s *Service) SetSymbolSource(src marketdata.SymbolSource) {
+	if src == nil {
+		s.symbols = marketdata.NewMockSymbolSource()
+		return
+	}
+	s.symbols = src
 }
 
 // QuoteProviderName 返回当前行情来源名（状态展示用）。

@@ -29,6 +29,8 @@ const alias = ref('')
 const customKind = ref<AssetKind>('stock')
 const localError = ref('')
 let searchTimer: ReturnType<typeof setTimeout> | null = null
+// 请求序号：丢弃先发后到的旧搜索结果，避免快速输入时代码与名称错配。
+let searchSeq = 0
 
 const active = ref<PortfolioAsset[]>([])
 const archived = ref<PortfolioAsset[]>([])
@@ -54,20 +56,35 @@ watch(
 watch(keyword, (value) => {
   if (searchTimer) clearTimeout(searchTimer)
   const text = value.trim()
+  // 代码变了：之前自动带出的名称不再可信，先解除匹配（用户手改过的名称保留）。
+  if (picked.value && picked.value.symbol.toUpperCase() !== text.toUpperCase()) {
+    if (alias.value === picked.value.name) alias.value = ''
+    picked.value = null
+  }
   if (!text) {
     results.value = []
     return
   }
+  const seq = ++searchSeq
   searchTimer = setTimeout(async () => {
     searching.value = true
     searchError.value = ''
     try {
-      results.value = await searchMarketSymbols(text)
-      if (!results.value.length) searchError.value = '未找到该代码，可在下方手动添加自定义资产'
+      const hits = await searchMarketSymbols(text)
+      if (seq !== searchSeq) return
+      results.value = hits
+      // 代码完全匹配时直接选中，自动回填资产名称，无需再点结果。
+      const exact = hits.find((hit) => hit.symbol.toUpperCase() === text.toUpperCase())
+      if (exact) {
+        pick(exact)
+      } else if (!hits.length) {
+        searchError.value = '未找到该代码，可在下方手动添加自定义资产'
+      }
     } catch {
+      if (seq !== searchSeq) return
       searchError.value = '搜索失败，请稍后重试'
     } finally {
-      searching.value = false
+      if (seq === searchSeq) searching.value = false
     }
   }, 300)
 })

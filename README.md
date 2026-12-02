@@ -140,7 +140,7 @@ make install-tools   # 安装 watchexec（文件监听）+ air（Go 热重载）
 | `make ci` | 一键全跑 = check + lint + build + test + 覆盖率门禁 | **提交前执行**，等价 CI |
 | `make watch` | 监听 `.go/.ts/.vue`，保存即自动 check | 开发中持续反馈 |
 | `make install-tools` | 安装辅助工具 | 首次环境准备 |
-| `make run-sqlite` | 编译并以 SQLite 空库一键启动全部服务（gateway/question/recognition） | 本地免 PostgreSQL 调测，重启即清空数据 |
+| `make run-sqlite` | 编译并启动基础服务 + 可选 app 服务 + 前端 Vite | 本地免 PostgreSQL 调测，重启即清空数据 |
 | `make stop-sqlite` | 停止 `run-sqlite` 启动的服务并清空数据目录与日志 | 结束调测 |
 
 ```bash
@@ -223,17 +223,42 @@ database:
 
 ### 本地 SQLite 调测（免 PostgreSQL）
 
-不想起 PostgreSQL 时，可用 `make run-sqlite` 一键以 SQLite 空库启动全部服务，数据落在 `/tmp/peak-run/data/*.db`，与仓库隔离，且每次重启都重建为空库（自动清空上次测试数据）：
+不想起 PostgreSQL 时，可用 `make run-sqlite` 一键以 SQLite 空库启动服务，数据落在 `/tmp/peak-run/data/*.db`，与仓库隔离，且每次重启都重建为空库（自动清空上次测试数据）：
 
 ```bash
-make run-sqlite                              # recognition 用 aliyun provider（需配 DASHSCOPE_API_KEY）
+make run-sqlite                              # 基础服务 + 全部 app 服务 + 前端
 make run-sqlite RECOGNITION_PROVIDER=mock    # 用 mock 识别，无需 API Key（推荐日常调测）
+make run-sqlite SERVICES=asset               # 基础服务 + 账本服务 + 前端
+make run-sqlite SERVICES="question asset"    # 基础服务 + 指定多个 app 服务 + 前端
+make run-sqlite SERVICES=                    # 只启动基础服务 + 前端
+make run-sqlite FRONTEND=false               # 只启动后端，不起前端
 make stop-sqlite                             # 停止服务并清空 /tmp/peak-run/data 与日志
 ```
+
+基础服务 `gateway`、`user`、`recognition` **始终编译并启动**（网关入口、登录鉴权、识别能力）；
+只有 app 服务 `question`、`poetry`、`asset` 可选，`SERVICES` 只能填这三个，未指定时全部启动。
+前端调测服务（Vite `:5173`，`/api` 代理到 gateway）默认一起启动，`FRONTEND=false` 可关闭；
+需先安装前端依赖（`cd web && npm install`），否则启动前会直接提示。
+`make stop-sqlite` 会连同前端进程一起停止。
 
 服务端口：gateway `:8080`、question `:8081`、recognition `:8082`、user `:8083`、poetry `:8084`、asset `:8085`；
 日志见 `/tmp/peak-run/*.log`。本地 `run-sqlite` 以 `LEDGER_ALLOW_DEV_KEYS=true` 启动账本服务，
 使用内置开发密钥（重启后历史密文仍可解），生产必须注入真实密钥并置 false。
+
+### 行情与资产名称来源
+
+资产名称检索与行情价格是两套独立来源，均由 `asset-service` 配置切换，失败自动降级为本地数据：
+
+| 配置项 | 取值 | 说明 |
+| --- | --- | --- |
+| `marketdata.symbol_source` | `eastmoney`（默认）/ `mock` | 全市场代码/名称联想；命中结果写回 `market_symbols` 作缓存，`mock` 只用本地字典 |
+| `marketdata.symbol_endpoint` | 空 / URL | 覆盖检索地址（内网代理或测试） |
+| `marketdata.provider` | `mock`（默认）/ `sina` / `tushare` | 每日收盘价；`sina`/`tushare` 尚未接入 |
+| `marketdata.sync_interval` | 默认 `30m` | 定时补齐最近一周行情缺口 |
+
+检索关键字只包含公开证券代码/名称，由服务端请求（浏览器不直连第三方）；单次超时 3s，
+远端不可用时返回本地字典结果，不阻塞录入。环境变量对应 `MARKETDATA_SYMBOL_SOURCE`、
+`MARKETDATA_SYMBOL_ENDPOINT`、`MARKETDATA_PROVIDER`、`MARKETDATA_SYNC_INTERVAL`。
 
 ## AI 识别服务（provider 可配置切换）
 

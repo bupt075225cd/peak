@@ -13,6 +13,9 @@ import (
 	"peak/libs/security"
 )
 
+// maxSymbolResults 单次代码检索返回上限（本地与远端合并后仍受此限制）。
+const maxSymbolResults = 20
+
 // ── 资产库视图 ────────────────────────────────────────────
 
 // SymbolView 资产字典条目（代码搜索用）。
@@ -171,17 +174,60 @@ func (s *Service) EnsureSymbolSeed(ctx context.Context) error {
 }
 
 // SearchSymbols 代码/名称搜索（公开数据，不需要隐私同意）。
+//
+// 先查本地字典；结果不足且配置了远端来源时，再向全市场检索补齐，
+// 并把命中的代码写回字典作为缓存。远端失败只降级为本地结果，不影响页面。
 func (s *Service) SearchSymbols(ctx context.Context, keyword string) ([]SymbolView, error) {
-	rows, err := s.repo.SearchSymbols(ctx, keyword, 20)
+	keyword = strings.TrimSpace(keyword)
+	rows, err := s.repo.SearchSymbols(ctx, keyword, maxSymbolResults)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]SymbolView, 0, len(rows))
+	out := make([]SymbolView, 0, maxSymbolResults)
+	seen := make(map[string]bool, maxSymbolResults)
+	exact := false
+	upper := strings.ToUpper(keyword)
 	for _, row := range rows {
+		seen[row.Symbol] = true
+		if row.Symbol == upper {
+			exact = true
+		}
 		out = append(out, SymbolView{
 			Symbol: row.Symbol, Name: row.Name, Kind: row.Kind,
 			Market: row.Market, Currency: row.Currency,
 		})
+	}
+	// 本地已能精确命中代码时不再请求远端（缓存命中零外呼）；名称/前缀检索才补齐。
+	if exact || len([]rune(keyword)) < 2 || len(out) >= maxSymbolResults || s.symbols == nil {
+		return out, nil
+	}
+
+	infos, err := s.symbols.Search(ctx, keyword, maxSymbolResults)
+	if err != nil {
+		return out, nil
+	}
+	now := s.nowUTC()
+	fresh := make([]domain.MarketSymbol, 0, len(infos))
+	for _, info := range infos {
+		if seen[info.Symbol] {
+			continue
+		}
+		seen[info.Symbol] = true
+		out = append(out, SymbolView{
+			Symbol: info.Symbol, Name: info.Name, Kind: info.Kind,
+			Market: info.Market, Currency: info.Currency,
+		})
+		fresh = append(fresh, domain.MarketSymbol{
+			Symbol: info.Symbol, Name: info.Name, Kind: info.Kind,
+			Market: info.Market, Currency: info.Currency, UpdatedAt: now,
+		})
+		if len(out) >= maxSymbolResults {
+			break
+		}
+	}
+	if len(fresh) > 0 {
+		// 写缓存失败不影响本次检索结果，下次输入会再次尝试。
+		_ = s.repo.UpsertSymbols(ctx, fresh)
 	}
 	return out, nil
 }

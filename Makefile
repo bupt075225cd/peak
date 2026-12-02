@@ -26,14 +26,14 @@ GOLANGCI_LINT := $(GOBIN)/golangci-lint
 
 # 本地 SQLite 调测配置
 PEAK_RUN ?= /tmp/peak-run
+# 基础服务：每次调测都必须编译并启动（网关 + 登录 + 识别能力）
+BASE_SERVICES := gateway user recognition
+# app 服务：可选，默认全部启动
+APP_SERVICES := question poetry asset
+# 本次启动的 app 服务（空格分隔；置空表示只起基础服务）
+SERVICES ?= $(APP_SERVICES)
 PEAK_BIN := $(PEAK_RUN)/bin
 PEAK_DATA := $(PEAK_RUN)/data
-QUESTION_DIR := $(CURDIR)/apps/question-service
-RECOGNITION_DIR := $(CURDIR)/apps/recognition-service
-USER_DIR := $(CURDIR)/apps/user-service
-POETRY_DIR := $(CURDIR)/apps/poetry-service
-ASSET_DIR := $(CURDIR)/apps/asset-service
-GATEWAY_DIR := $(CURDIR)/apps/gateway
 # recognition-service 默认用 aliyun provider，可覆盖：make run-sqlite RECOGNITION_PROVIDER=mock
 RECOGNITION_PROVIDER ?= zhipu
 # 几何重绘开关（内置 Go 渲染器，置空禁用：make run-sqlite GEOMETRY_ENABLED=false）
@@ -41,6 +41,9 @@ GEOMETRY_ENABLED ?= true
 # 认证配置：JWT 密钥网关与 user-service 须一致；超级验证码仅开发模式生效
 JWT_SECRET ?= peak-dev-secret
 AUTH_MASTER_CODE ?= false
+# 前端调测服务（Vite）：默认随 run-sqlite 一起启动，FRONTEND=false 关闭
+FRONTEND ?= true
+WEB_PORT ?= 5173
 
 ## 静态检查：Go vet + 前端 vue-tsc 类型检查
 check:
@@ -124,7 +127,7 @@ watch:
 
 # 停止记录的调测进程（按 .pid 文件，不误杀编译进程）
 define stop-sqlite-proc
-	@for f in poetry question recognition user asset gateway; do \
+	@for f in web poetry question recognition user asset gateway; do \
 		pidf=$(PEAK_RUN)/$$f.pid; \
 		if [ -f "$$pidf" ]; then \
 			pid=$$(cat "$$pidf" 2>/dev/null); \
@@ -134,34 +137,73 @@ define stop-sqlite-proc
 	done
 endef
 
-## 本地 SQLite 调测：编译并以 sqlite 空库启动全部服务（gateway/question/recognition/user）
+## 本地 SQLite 调测：编译并以 sqlite 空库启动服务
 ## 用法：
-##   make run-sqlite              默认启动（recognition 用 aliyun provider）
-##   make run-sqlite RECOGNITION_PROVIDER=mock   用 mock 识别，无需 API Key
-##   make run-sqlite AUTH_MASTER_CODE=true       开发模式超级验证码 000000
-##   make stop-sqlite             停止全部服务并清空数据
+##   make run-sqlite                              基础服务 + 全部 app 服务（默认）
+##   make run-sqlite SERVICES="asset"             基础服务 + 指定 app 服务
+##   make run-sqlite SERVICES="question asset"    多个 app 服务用空格分隔
+##   make run-sqlite SERVICES=                    只启动基础服务
+##   make run-sqlite FRONTEND=false               不启动前端调测服务
+##   make run-sqlite AUTH_MASTER_CODE=true        开发模式超级验证码 000000
+##   make stop-sqlite                             停止全部服务并清空数据
+##
+## 基础服务（始终启动）：gateway user recognition
+## 可选 app 服务：question poetry asset
+## 前端调测服务（默认启动）：Vite :5173，依赖已安装时自动拉起
 run-sqlite:
 	@mkdir -p $(PEAK_BIN) $(PEAK_DATA)
+	@set -eu; \
+	apps="$(APP_SERVICES)"; \
+	for s in $(SERVICES); do \
+		case " $$apps " in *" $$s "*) continue ;; esac; \
+		case " $(BASE_SERVICES) " in \
+			*" $$s "*) echo "✗ $$s 是基础服务，始终启动，无需放进 SERVICES" ;; \
+			*) echo "✗ 未知 app 服务: $$s" ;; \
+		esac; \
+		echo "  可选 app 服务: $$apps（置空则只起基础服务）"; \
+		exit 1; \
+	done; \
+	case "$(FRONTEND)" in \
+		true|1) [ -x "$(CURDIR)/$(WEB)/node_modules/.bin/vite" ] || { echo "✗ 未安装前端依赖，请先执行: cd $(WEB) && npm install"; exit 1; } ;; \
+	esac
 	$(stop-sqlite-proc)
 	@sleep 1
-	@echo "==> 编译服务"
-	go build -o $(PEAK_BIN)/gateway ./apps/gateway
-	go build -o $(PEAK_BIN)/question-service ./apps/question-service
-	go build -o $(PEAK_BIN)/recognition-service ./apps/recognition-service
-	go build -o $(PEAK_BIN)/user-service ./apps/user-service
-	go build -o $(PEAK_BIN)/poetry-service ./apps/poetry-service
-	go build -o $(PEAK_BIN)/asset-service ./apps/asset-service
-	@echo "==> 启动服务（sqlite 空库）"
-	cd $(QUESTION_DIR) && exec env DB_DIALECT=sqlite DB_DSN=$(PEAK_DATA)/question.db STORAGE_ROOT=$(PEAK_DATA)/storage STORAGE_SOURCE_ROOT=$(PEAK_DATA)/storage nohup $(PEAK_BIN)/question-service > $(PEAK_RUN)/question.log 2>&1 & echo $$! > $(PEAK_RUN)/question.pid
-	cd $(RECOGNITION_DIR) && exec env DB_DIALECT=sqlite DB_DSN=$(PEAK_DATA)/recognition.db STORAGE_ROOT=$(PEAK_DATA)/storage RECOGNITION_PROVIDER=$(RECOGNITION_PROVIDER) GEOMETRY_ENABLED=$(GEOMETRY_ENABLED) nohup $(PEAK_BIN)/recognition-service > $(PEAK_RUN)/recognition.log 2>&1 & echo $$! > $(PEAK_RUN)/recognition.pid
-	cd $(USER_DIR) && exec env DB_DIALECT=sqlite DB_DSN=$(PEAK_DATA)/user.db JWT_SECRET=$(JWT_SECRET) AUTH_MASTER_CODE=$(AUTH_MASTER_CODE) nohup $(PEAK_BIN)/user-service > $(PEAK_RUN)/user.log 2>&1 & echo $$! > $(PEAK_RUN)/user.pid
-	cd $(POETRY_DIR) && exec env DB_DIALECT=sqlite DB_DSN=$(PEAK_DATA)/poetry.db nohup $(PEAK_BIN)/poetry-service > $(PEAK_RUN)/poetry.log 2>&1 & echo $$! > $(PEAK_RUN)/poetry.pid
-	cd $(ASSET_DIR) && exec env DB_DIALECT=sqlite DB_DSN=$(PEAK_DATA)/asset.db LEDGER_ALLOW_DEV_KEYS=true nohup $(PEAK_BIN)/asset-service > $(PEAK_RUN)/asset.log 2>&1 & echo $$! > $(PEAK_RUN)/asset.pid
-	cd $(GATEWAY_DIR) && exec env JWT_SECRET=$(JWT_SECRET) nohup $(PEAK_BIN)/gateway > $(PEAK_RUN)/gateway.log 2>&1 & echo $$! > $(PEAK_RUN)/gateway.pid
-	@sleep 2
-	@echo "✓ 已启动: gateway=:8080  question=:8081  recognition=:8082  user=:8083  poetry=:8084  asset=:8085"
-	@echo "  日志: $(PEAK_RUN)/{gateway,question,recognition,user,poetry,asset}.log"
-	@echo "  数据库(空库): $(PEAK_DATA)/{question,recognition,user,poetry,asset}.db"
+	@set -eu; \
+	planned="$(BASE_SERVICES) $(SERVICES)"; \
+	started=""; \
+	start() { \
+		name=$$1; dir=$$2; bin=$$3; port=$$4; shift 4; \
+		echo "==> 编译 $$name"; \
+		go build -o "$(PEAK_BIN)/$$bin" "./apps/$$dir"; \
+		echo "==> 启动 $$name (:$$port)"; \
+		( cd "$(CURDIR)/apps/$$dir" && exec env "$$@" nohup "$(PEAK_BIN)/$$bin" > "$(PEAK_RUN)/$$name.log" 2>&1 ) & \
+		echo $$! > "$(PEAK_RUN)/$$name.pid"; \
+	}; \
+	for s in $$planned; do \
+		case " $$started " in *" $$s "*) continue ;; esac; \
+		started="$$started $$s"; \
+		case $$s in \
+			gateway) start gateway gateway gateway 8080 JWT_SECRET=$(JWT_SECRET) ;; \
+			question) start question question-service question-service 8081 DB_DIALECT=sqlite DB_DSN=$(PEAK_DATA)/question.db STORAGE_ROOT=$(PEAK_DATA)/storage STORAGE_SOURCE_ROOT=$(PEAK_DATA)/storage ;; \
+			recognition) start recognition recognition-service recognition-service 8082 DB_DIALECT=sqlite DB_DSN=$(PEAK_DATA)/recognition.db STORAGE_ROOT=$(PEAK_DATA)/storage RECOGNITION_PROVIDER=$(RECOGNITION_PROVIDER) GEOMETRY_ENABLED=$(GEOMETRY_ENABLED) ;; \
+			user) start user user-service user-service 8083 DB_DIALECT=sqlite DB_DSN=$(PEAK_DATA)/user.db JWT_SECRET=$(JWT_SECRET) AUTH_MASTER_CODE=$(AUTH_MASTER_CODE) ;; \
+			poetry) start poetry poetry-service poetry-service 8084 DB_DIALECT=sqlite DB_DSN=$(PEAK_DATA)/poetry.db ;; \
+			asset) start asset asset-service asset-service 8085 DB_DIALECT=sqlite DB_DSN=$(PEAK_DATA)/asset.db LEDGER_ALLOW_DEV_KEYS=true ;; \
+		esac; \
+	done; \
+	case "$(FRONTEND)" in \
+		true|1) \
+			echo "==> 启动 web (:$(WEB_PORT))"; \
+			( cd "$(CURDIR)" && exec bash scripts/run-web.sh "$(PEAK_RUN)/web.pid" --host 0.0.0.0 --port $(WEB_PORT) --strictPort > "$(PEAK_RUN)/web.log" 2>&1 ) & \
+			;; \
+	esac; \
+	sleep 2; \
+	echo "✓ 基础服务: $(BASE_SERVICES)"; \
+	if [ -n "$(SERVICES)" ]; then echo "✓ app 服务: $(SERVICES)"; else echo "✓ 未启动 app 服务（仅基础服务）"; fi; \
+	case "$(FRONTEND)" in true|1) echo "✓ 前端: http://localhost:$(WEB_PORT)";; esac; \
+	echo "  端口: gateway=:8080 question=:8081 recognition=:8082 user=:8083 poetry=:8084 asset=:8085"; \
+	echo "  日志: $(PEAK_RUN)/<服务名>.log"; \
+	echo "  数据库(空库): $(PEAK_DATA)/<服务名>.db"
 
 ## 停止本地 SQLite 调测服务并清空数据目录
 stop-sqlite:
@@ -169,7 +211,7 @@ stop-sqlite:
 	$(stop-sqlite-proc)
 	@sleep 1
 	@rm -rf $(PEAK_DATA)
-	@rm -f $(PEAK_RUN)/question.log $(PEAK_RUN)/recognition.log $(PEAK_RUN)/user.log $(PEAK_RUN)/poetry.log $(PEAK_RUN)/asset.log $(PEAK_RUN)/gateway.log
+	@rm -f $(PEAK_RUN)/question.log $(PEAK_RUN)/recognition.log $(PEAK_RUN)/user.log $(PEAK_RUN)/poetry.log $(PEAK_RUN)/asset.log $(PEAK_RUN)/gateway.log $(PEAK_RUN)/web.log
 	@echo "✓ 已停止并清空 $(PEAK_RUN)/data 与日志"
 
 .PHONY: check lint build test coverage-gate ci watch install-tools run-sqlite stop-sqlite

@@ -293,7 +293,7 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(wrapper.find('[data-test="cashflow-dialog"]').exists()).toBe(false)
   })
 
-  it('资产库：搜索代码后添加资产', async () => {
+  it('资产库：输入代码自动带出资产名称', async () => {
     mocks.searchMarketSymbols.mockResolvedValue([
       { symbol: '600519', name: '贵州茅台', kind: 'stock', market: 'SH', currency: 'CNY' },
     ])
@@ -305,11 +305,41 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     await new Promise((resolve) => setTimeout(resolve, 400))
     await flushPromises()
 
-    await wrapper.find('[data-test="asset-hit-600519"]').trigger('click')
+    // 精确匹配自动选中并回填名称，无需点选结果。
+    const alias = wrapper.find('[data-test="asset-alias"]').element as HTMLInputElement
+    expect(alias.value).toBe('贵州茅台')
+    expect(wrapper.find('[data-test="asset-dialog"]').text()).toContain('已匹配：贵州茅台')
+
     await wrapper.find('[data-test="asset-submit"]').trigger('click')
     await flushPromises()
 
     expect(mocks.createAsset).toHaveBeenCalledWith({ symbol: '600519', alias: '贵州茅台', kind: undefined })
+  })
+
+  it('资产库：修改代码后清除自动匹配', async () => {
+    mocks.searchMarketSymbols
+      .mockResolvedValueOnce([{ symbol: '600519', name: '贵州茅台', kind: 'stock', market: 'SH', currency: 'CNY' }])
+      .mockResolvedValueOnce([])
+    mocks.listAssets.mockResolvedValue([])
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="open-entry-menu"]').trigger('click')
+    await wrapper.find('[data-test="open-asset"]').trigger('click')
+    await wrapper.find('[data-test="asset-symbol"]').setValue('600519')
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    await flushPromises()
+
+    await wrapper.find('[data-test="asset-symbol"]').setValue('60052')
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    await flushPromises()
+
+    const alias = wrapper.find('[data-test="asset-alias"]').element as HTMLInputElement
+    expect(alias.value).toBe('')
+    expect(wrapper.find('[data-test="asset-kind"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="asset-search-hint"]').text()).toContain('未找到该代码')
+
+    await wrapper.find('[data-test="asset-submit"]').trigger('click')
+    await flushPromises()
+    expect(mocks.createAsset).toHaveBeenCalledWith({ symbol: '60052', alias: undefined, kind: 'stock' })
   })
 
   it('记录明细删除交易后重算', async () => {

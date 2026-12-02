@@ -46,3 +46,8 @@ marketdata:
   provider: "${MARKETDATA_PROVIDER:-mock}"     # mock / sina / tushare
   # 增量同步间隔：只抓最近一周缺口，失败降级为最近可用价。
   sync_interval: "${MARKETDATA_SYNC_INTERVAL:-30m}"
+  # 资产名称检索：eastmoney 在线联想全市场代码/名称，mock 仅用本地字典。
+  # 命中结果会写回 market_symbols 作缓存；远端失败自动降级为本地结果。
+  symbol_source: "${MARKETDATA_SYMBOL_SOURCE:-eastmoney}"   # eastmoney / mock
+  # 可选：覆盖检索接口地址（内网代理或测试）。
+  symbol_endpoint: "${MARKETDATA_SYMBOL_ENDPOINT:-}"

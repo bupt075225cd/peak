@@ -89,6 +89,17 @@ func main() {
 		quoteProvider = marketdata.NewMock()
 	}
 	svc.SetQuoteProvider(quoteProvider)
+
+	// 资产名称检索来源：补齐本地字典之外的全市场代码，失败时回退本地字典。
+	symbolSource, serr := marketdata.NewSymbolSource(marketdata.SymbolConfig{
+		Provider: cfg.String("marketdata.symbol_source", "mock"),
+		Endpoint: cfg.String("marketdata.symbol_endpoint", ""),
+	})
+	if serr != nil {
+		appLog.Warn("symbol source unavailable, fallback to local dictionary", zap.String("error", serr.Error()))
+		symbolSource = marketdata.NewMockSymbolSource()
+	}
+	svc.SetSymbolSource(symbolSource)
 	if err := svc.EnsureSymbolSeed(context.Background()); err != nil {
 		appLog.Warn("seed market symbols failed", zap.String("error", err.Error()))
 	}
