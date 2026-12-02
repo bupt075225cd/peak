@@ -131,6 +131,11 @@ type LedgerTrade struct {
 	AmountCipher []byte `json:"-"`
 	NoteCipher   []byte `json:"-"`
 
+	// MemberID 指向本用户成员标签（可为空）；成员名以密文快照保存，
+	// 删除成员后历史交易仍可展示归属（与 LedgerItem 一致）。
+	MemberID     *uint64 `gorm:"index" json:"member_id"`
+	MemberCipher []byte  `json:"-"`
+
 	KeyVersion int            `gorm:"not null;default:1" json:"-"`
 	RowMAC     []byte         `json:"-"`
 	CreatedAt  time.Time      `json:"created_at"`
@@ -170,6 +175,10 @@ type LedgerCashAdjustment struct {
 	AdjustDate   string `gorm:"size:10;index:idx_ledger_cash_adjust_owner_date,priority:2" json:"adjust_date"`
 	AmountCipher []byte `json:"-"`
 	NoteCipher   []byte `json:"-"`
+
+	// MemberID 指向本用户成员标签（可为空）；成员名以密文快照保存。
+	MemberID     *uint64 `gorm:"index" json:"member_id"`
+	MemberCipher []byte  `json:"-"`
 
 	KeyVersion int            `gorm:"not null;default:1" json:"-"`
 	RowMAC     []byte         `json:"-"`

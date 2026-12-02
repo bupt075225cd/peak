@@ -56,11 +56,22 @@ type TradeRow struct {
 	FeeCipher    []byte
 	AmountCipher []byte
 	NoteCipher   []byte
+	MemberID     uint64
+	MemberCipher []byte
 }
 
 // Canonical 生成交易流水的规范化字节串。
 func (r TradeRow) Canonical() []byte {
-	return Canonical(
+	return r.canonicalWith(strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10), true)
+}
+
+// legacyCanonical 成员归属上线前的算法：不含成员字段，供旧交易行校验兜底。
+func (r TradeRow) legacyCanonical() []byte {
+	return r.canonicalWith(strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10), false)
+}
+
+func (r TradeRow) canonicalWith(at string, withMember bool) []byte {
+	parts := []string{
 		"portfolio_trade",
 		r.OwnerRef,
 		r.RowUID,
@@ -70,13 +81,28 @@ func (r TradeRow) Canonical() []byte {
 		r.Direction,
 		r.Status,
 		strconv.Itoa(r.KeyVersion),
-		strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10),
+		at,
 		Digest(r.SharesCipher),
 		Digest(r.PriceCipher),
 		Digest(r.FeeCipher),
 		Digest(r.AmountCipher),
 		Digest(r.NoteCipher),
-	)
+	}
+	if withMember {
+		parts = append(parts, strconv.FormatUint(r.MemberID, 10), Digest(r.MemberCipher))
+	}
+	return Canonical(parts...)
+}
+
+// VerifyTradeMAC 校验交易行 MAC：无成员归属的旧行回退到旧算法。
+func (k *Keys) VerifyTradeMAC(row TradeRow, mac []byte) bool {
+	if k.VerifyRowMAC(row.Canonical(), mac) {
+		return true
+	}
+	if row.MemberID != 0 || len(row.MemberCipher) != 0 {
+		return false
+	}
+	return k.VerifyRowMAC(row.legacyCanonical(), mac)
 }
 
 // CashAccountRow 期初现金参与行 MAC 的字段集合。
@@ -115,11 +141,22 @@ type CashAdjustRow struct {
 	UpdatedAt    time.Time
 	AmountCipher []byte
 	NoteCipher   []byte
+	MemberID     uint64
+	MemberCipher []byte
 }
 
 // Canonical 生成现金调整的规范化字节串。
 func (r CashAdjustRow) Canonical() []byte {
-	return Canonical(
+	return r.canonicalWith(strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10), true)
+}
+
+// legacyCanonical 成员归属上线前的算法：不含成员字段。
+func (r CashAdjustRow) legacyCanonical() []byte {
+	return r.canonicalWith(strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10), false)
+}
+
+func (r CashAdjustRow) canonicalWith(at string, withMember bool) []byte {
+	parts := []string{
 		"portfolio_cash_adjustment",
 		r.OwnerRef,
 		r.RowUID,
@@ -127,8 +164,23 @@ func (r CashAdjustRow) Canonical() []byte {
 		r.Kind,
 		r.AdjustDate,
 		strconv.Itoa(r.KeyVersion),
-		strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10),
+		at,
 		Digest(r.AmountCipher),
 		Digest(r.NoteCipher),
-	)
+	}
+	if withMember {
+		parts = append(parts, strconv.FormatUint(r.MemberID, 10), Digest(r.MemberCipher))
+	}
+	return Canonical(parts...)
+}
+
+// VerifyCashAdjustMAC 校验现金调整行 MAC：无成员归属的旧行回退到旧算法。
+func (k *Keys) VerifyCashAdjustMAC(row CashAdjustRow, mac []byte) bool {
+	if k.VerifyRowMAC(row.Canonical(), mac) {
+		return true
+	}
+	if row.MemberID != 0 || len(row.MemberCipher) != 0 {
+		return false
+	}
+	return k.VerifyRowMAC(row.legacyCanonical(), mac)
 }

@@ -53,6 +53,7 @@ const otherRows = computed(() => {
       label: KIND_LABEL[item.kind] ?? item.kind,
       amount: item.amount_cents,
       note: item.note,
+      memberName: item.member_name,
     })),
     ...props.valuations.map((item) => ({
       key: `valuation-${item.id}`,
@@ -62,6 +63,7 @@ const otherRows = computed(() => {
       label: `手工校准 · ${REASON_LABEL[item.reason ?? 'other']}`,
       amount: item.value_cents,
       note: '',
+      memberName: '',
     })),
   ]
   return rows.sort((a, b) => (a.date < b.date ? 1 : -1))
@@ -137,6 +139,9 @@ const money = (cents: number) => (props.hidden ? MONEY_MASK : formatCents(cents)
                 <span v-if="row.status === 'pending_nav'" class="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] text-amber-600">
                   待确认净值
                 </span>
+                <span v-if="row.member_name" class="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-ink-soft">
+                  {{ row.member_name }}
+                </span>
               </p>
               <p class="mt-0.5 truncate text-xs text-ink-faint">
                 {{ row.symbol }} · {{ formatScaled(row.shares_scaled) }}
@@ -173,6 +178,9 @@ const money = (cents: number) => (props.hidden ? MONEY_MASK : formatCents(cents)
                 >
                   {{ row.direction === 'in' ? '投入' : '转出' }}
                 </span>
+                <span v-if="row.member_name" class="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-ink-soft">
+                  {{ row.member_name }}
+                </span>
               </p>
               <p class="mt-0.5 truncate text-xs text-ink-faint">
                 {{ money(row.amount_cents) }} 元<span v-if="row.note"> · {{ row.note }}</span>
@@ -201,6 +209,9 @@ const money = (cents: number) => (props.hidden ? MONEY_MASK : formatCents(cents)
               <p class="flex items-center gap-2 text-sm text-ink">
                 {{ row.date }}
                 <span class="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] text-violet-600">{{ row.label }}</span>
+                <span v-if="row.memberName" class="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-ink-soft">
+                  {{ row.memberName }}
+                </span>
               </p>
               <p class="mt-0.5 truncate text-xs text-ink-faint">
                 {{ money(row.amount) }} 元<span v-if="row.note"> · {{ row.note }}</span>

@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   createTrade: vi.fn(),
   createCashFlow: vi.fn(),
   createAsset: vi.fn(),
+  createMember: vi.fn(),
   updateAsset: vi.fn(),
   setCashAccount: vi.fn(),
   createCashAdjustment: vi.fn(),
@@ -97,6 +98,8 @@ const tradeFixture = {
   fee_cents: 0,
   amount_cents: 500_000,
   note: '',
+  member_id: null,
+  member_name: '',
   created_at: '',
 }
 
@@ -106,6 +109,8 @@ const flowFixture = {
   direction: 'in' as const,
   amount_cents: 100_000,
   note: '年终奖转入',
+  member_id: null,
+  member_name: '',
   created_at: '',
 }
 
@@ -181,6 +186,7 @@ beforeEach(() => {
   mocks.createTrade.mockResolvedValue(tradeFixture)
   mocks.createCashFlow.mockResolvedValue(flowFixture)
   mocks.createAsset.mockResolvedValue(assetFixture)
+  mocks.createMember.mockResolvedValue({ id: 9, name: '成员', sort_order: 0, visible: true })
   mocks.updateAsset.mockResolvedValue({ ...assetFixture, archived: true })
   mocks.setCashAccount.mockResolvedValue({ currency: 'CNY', opening_date: '2026-01-01', opening_cents: 0 })
   mocks.createCashAdjustment.mockResolvedValue({})
@@ -255,9 +261,51 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
       fee_cents: 0,
       note: '',
       unknown_price: false,
+      member_id: null,
     })
     expect(wrapper.find('[data-test="trade-dialog"]').exists()).toBe(false)
     expect(mocks.getReturns).toHaveBeenCalledTimes(2)
+  })
+
+  it('记一笔交易：选择成员后按归属提交', async () => {
+    mocks.listMembers.mockResolvedValue([{ id: 3, name: '配偶', sort_order: 0, visible: true }])
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="open-entry-menu"]').trigger('click')
+    await wrapper.find('[data-test="open-trade"]').trigger('click')
+    await wrapper.find('[data-test="trade-shares"]').setValue('100')
+    await wrapper.find('[data-test="trade-price"]').setValue('50')
+    await wrapper.find('[data-test="entry-member-3"]').trigger('click')
+    await wrapper.find('[data-test="trade-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.createTrade).toHaveBeenCalledWith({
+      asset_id: 1,
+      trade_date: todayISODate(),
+      direction: 'buy',
+      shares_scaled: 1_000_000,
+      price_scaled: 500_000,
+      fee_cents: 0,
+      note: '',
+      unknown_price: false,
+      member_id: 3,
+    })
+  })
+
+  it('记一笔时可直接添加成员，新成员出现在可选列表', async () => {
+    mocks.createMember.mockResolvedValue({ id: 5, name: '孩子', sort_order: 1, visible: true })
+    mocks.listMembers
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: 5, name: '孩子', sort_order: 1, visible: true }])
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="open-entry-menu"]').trigger('click')
+    await wrapper.find('[data-test="open-cashflow"]').trigger('click')
+    await wrapper.find('[data-test="entry-member-add"]').trigger('click')
+    await wrapper.find('[data-test="entry-member-draft"]').setValue('孩子')
+    await wrapper.find('[data-test="entry-member-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.createMember).toHaveBeenCalledWith('孩子')
+    expect(wrapper.find('[data-test="entry-member-5"]').exists()).toBe(true)
   })
 
   it('卖出超过可卖数量时拦截提交', async () => {
@@ -289,6 +337,7 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
       direction: 'out',
       amount_cents: 100_000,
       note: '取出装修',
+      member_id: null,
     })
     expect(wrapper.find('[data-test="cashflow-dialog"]').exists()).toBe(false)
   })
@@ -340,6 +389,14 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     await wrapper.find('[data-test="asset-submit"]').trigger('click')
     await flushPromises()
     expect(mocks.createAsset).toHaveBeenCalledWith({ symbol: '60052', alias: undefined, kind: 'stock' })
+  })
+
+  it('记录明细展示成员归属', async () => {
+    mocks.listTrades.mockResolvedValue([{ ...tradeFixture, member_id: 3, member_name: '配偶' }])
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="open-records"]').trigger('click')
+
+    expect(wrapper.find('[data-test="returns-record-list"]').text()).toContain('配偶')
   })
 
   it('记录明细删除交易后重算', async () => {

@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { X } from 'lucide-vue-next'
+import MemberAvatarPicker from './MemberAvatarPicker.vue'
 import { formatCents, parseAmountToCents } from '../../utils/money'
 import { formatScaled, parseScaled, shareUnit, sharesAligned, todayISODate } from '../../utils/returns'
-import type { LedgerTrade, PortfolioAsset, TradeDirection, TradeInput } from '../../api/ledger'
+import type { LedgerMember, LedgerTrade, PortfolioAsset, TradeDirection, TradeInput } from '../../api/ledger'
 
 const props = defineProps<{
   open: boolean
   assets: PortfolioAsset[]
   trades: LedgerTrade[]
+  members: LedgerMember[]
   saving: boolean
   error: string
   defaultAssetId?: number
@@ -18,6 +20,7 @@ const emit = defineEmits<{
   (e: 'close'): void
   (e: 'submit', input: TradeInput): void
   (e: 'need-asset'): void
+  (e: 'create-member', name: string): void
 }>()
 
 const assetId = ref(0)
@@ -27,6 +30,7 @@ const sharesInput = ref('')
 const priceInput = ref('')
 const feeInput = ref('')
 const note = ref('')
+const memberId = ref<number | null>(null)
 const unknownPrice = ref(false)
 const localError = ref('')
 const duplicateArmed = ref(false)
@@ -87,6 +91,7 @@ watch(
     priceInput.value = ''
     feeInput.value = ''
     note.value = ''
+    memberId.value = null
     unknownPrice.value = false
     localError.value = ''
     duplicateArmed.value = false
@@ -151,6 +156,7 @@ function submit() {
     fee_cents: feeCents.value ?? 0,
     note: note.value.trim(),
     unknown_price: unknownPrice.value,
+    member_id: memberId.value,
   })
 }
 </script>
@@ -289,6 +295,15 @@ function submit() {
             <span class="ml-2 text-sm text-ink-faint">元</span>
           </div>
         </label>
+
+        <div class="mt-4">
+          <MemberAvatarPicker
+            :model-value="memberId"
+            :members="members"
+            @update:model-value="memberId = $event"
+            @create-member="emit('create-member', $event)"
+          />
+        </div>
 
         <label class="mt-4 block">
           <span class="text-sm text-ink-soft">备注（可选，请勿填写证件号/卡号）</span>

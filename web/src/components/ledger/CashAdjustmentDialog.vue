@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { X } from 'lucide-vue-next'
+import MemberAvatarPicker from './MemberAvatarPicker.vue'
 import { parseAmountToCents } from '../../utils/money'
 import { todayISODate } from '../../utils/returns'
-import type { CashAdjustKind, CashAdjustmentInput, PortfolioAsset } from '../../api/ledger'
+import type { CashAdjustKind, CashAdjustmentInput, LedgerMember, PortfolioAsset } from '../../api/ledger'
 
 const props = defineProps<{
   open: boolean
   assets: PortfolioAsset[]
+  members: LedgerMember[]
   saving: boolean
   error: string
 }>()
@@ -15,6 +17,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'submit', input: CashAdjustmentInput): void
+  (e: 'create-member', name: string): void
 }>()
 
 const kind = ref<CashAdjustKind>('dividend')
@@ -22,6 +25,7 @@ const symbol = ref('')
 const adjustDate = ref(todayISODate())
 const amountInput = ref('')
 const note = ref('')
+const memberId = ref<number | null>(null)
 const localError = ref('')
 const today = todayISODate()
 
@@ -38,6 +42,7 @@ watch(
     adjustDate.value = todayISODate()
     amountInput.value = ''
     note.value = ''
+    memberId.value = null
     localError.value = ''
   },
   { immediate: true },
@@ -63,6 +68,7 @@ function submit() {
     adjust_date: adjustDate.value,
     amount_cents: amountCents.value,
     note: note.value.trim(),
+    member_id: memberId.value,
   })
 }
 </script>
@@ -155,6 +161,15 @@ function submit() {
           data-test="cash-adjust-note"
         />
       </label>
+
+      <div class="mt-4">
+        <MemberAvatarPicker
+          :model-value="memberId"
+          :members="members"
+          @update:model-value="memberId = $event"
+          @create-member="emit('create-member', $event)"
+        />
+      </div>
 
       <p v-if="message" class="mt-3 text-xs text-ledger-up" data-test="cash-adjust-error">{{ message }}</p>
 

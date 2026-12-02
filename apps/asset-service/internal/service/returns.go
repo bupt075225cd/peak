@@ -41,6 +41,8 @@ type CashFlowInput struct {
 	Direction   string `json:"direction"`
 	AmountCents int64  `json:"amount_cents"`
 	Note        string `json:"note"`
+	// MemberID 归属成员（nil = 本人）。
+	MemberID *uint64 `json:"member_id"`
 }
 
 // ValuationView 解密后的组合市值校准视图。
@@ -59,6 +61,8 @@ type CashFlowView struct {
 	Direction   string    `json:"direction"`
 	AmountCents int64     `json:"amount_cents"`
 	Note        string    `json:"note"`
+	MemberID    *uint64   `json:"member_id"`
+	MemberName  string    `json:"member_name"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 
@@ -324,6 +328,10 @@ func (s *Service) CreateCashFlow(ctx context.Context, owner, traceID string, in 
 		if err != nil {
 			return err
 		}
+		memberName, err := s.resolveMemberName(ctx, tx, owner, dek, in.MemberID)
+		if err != nil {
+			return err
+		}
 		rowUID, err := security.NewRowUID()
 		if err != nil {
 			return err
@@ -337,9 +345,14 @@ func (s *Service) CreateCashFlow(ctx context.Context, owner, traceID string, in 
 		if err != nil {
 			return err
 		}
+		memberCipher, err := s.sealText(dek, owner, rowUID, "member_name", memberName)
+		if err != nil {
+			return err
+		}
 		row := &domain.LedgerCashFlow{
 			OwnerRef: owner, RowUID: rowUID, FlowDate: date, Direction: in.Direction,
 			AmountCipher: amountCipher, NoteCipher: noteCipher,
+			MemberID: in.MemberID, MemberCipher: memberCipher,
 			KeyVersion: keyVersion, CreatedAt: now, UpdatedAt: now,
 		}
 		row.RowMAC = s.keys.RowMAC(s.cashFlowRow(row).Canonical())
@@ -351,7 +364,8 @@ func (s *Service) CreateCashFlow(ctx context.Context, owner, traceID string, in 
 		}
 		view = &CashFlowView{
 			ID: row.ID, FlowDate: row.FlowDate, Direction: row.Direction,
-			AmountCents: in.AmountCents, Note: note, CreatedAt: row.CreatedAt,
+			AmountCents: in.AmountCents, Note: note,
+			MemberID: in.MemberID, MemberName: memberName, CreatedAt: row.CreatedAt,
 		}
 		return nil
 	})
@@ -420,9 +434,14 @@ func (s *Service) openCashFlow(dek []byte, row *domain.LedgerCashFlow) (*CashFlo
 	if err != nil {
 		return nil, err
 	}
+	memberName, err := s.openMemberSnapshot(dek, row.OwnerRef, row.RowUID, row.MemberCipher)
+	if err != nil {
+		return nil, err
+	}
 	return &CashFlowView{
 		ID: row.ID, FlowDate: row.FlowDate, Direction: row.Direction,
-		AmountCents: amount, Note: note, CreatedAt: row.CreatedAt,
+		AmountCents: amount, Note: note, MemberID: row.MemberID, MemberName: memberName,
+		CreatedAt: row.CreatedAt,
 	}, nil
 }
 
@@ -431,6 +450,7 @@ func (s *Service) cashFlowRow(row *domain.LedgerCashFlow) security.CashFlowRow {
 		OwnerRef: row.OwnerRef, RowUID: row.RowUID, FlowDate: row.FlowDate,
 		Direction: row.Direction, KeyVersion: row.KeyVersion, UpdatedAt: row.UpdatedAt,
 		AmountCipher: row.AmountCipher, NoteCipher: row.NoteCipher,
+		MemberID: memberKey(row.MemberID), MemberCipher: row.MemberCipher,
 	}
 }
 

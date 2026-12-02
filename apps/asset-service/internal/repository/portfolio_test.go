@@ -247,18 +247,27 @@ func TestPortfolioTradeRepository(t *testing.T) {
 		t.Fatal("cross-owner trade must be nil")
 	}
 
-	// 回填净值确认后状态与密文更新。
+	// 回填净值确认后状态、密文与成员快照都要落库（换行标识后所有密文随之重封）。
 	early.Status = domain.LedgerTradePendingNAV
+	early.SharesCipher = []byte("shares-2")
 	early.PriceCipher = []byte("nav")
+	early.FeeCipher = []byte("fee-2")
 	early.AmountCipher = []byte("amount-2")
+	early.NoteCipher = []byte("note-2")
+	early.MemberCipher = []byte("member-2")
 	early.RowUID = "trade-row-2"
 	early.UpdatedAt = time.Now().UTC().Truncate(time.Second)
 	if err := r.UpdateTrade(ctx, early); err != nil {
 		t.Fatalf("update trade: %v", err)
 	}
 	updated, _ := r.GetTrade(ctx, "owner-a", early.ID)
-	if updated == nil || updated.Status != domain.LedgerTradePendingNAV || string(updated.PriceCipher) != "nav" || updated.RowUID != "trade-row-2" {
+	if updated == nil || updated.Status != domain.LedgerTradePendingNAV ||
+		string(updated.PriceCipher) != "nav" || updated.RowUID != "trade-row-2" {
 		t.Fatalf("updated trade = %+v", updated)
+	}
+	if string(updated.SharesCipher) != "shares-2" || string(updated.FeeCipher) != "fee-2" ||
+		string(updated.NoteCipher) != "note-2" || string(updated.MemberCipher) != "member-2" {
+		t.Fatalf("re-sealed ciphers must persist: %+v", updated)
 	}
 
 	if n, err := r.CountTrades(ctx, "owner-a"); err != nil || n != 2 {

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { X } from 'lucide-vue-next'
+import MemberAvatarPicker from './MemberAvatarPicker.vue'
 import { parseAmountToCents } from '../../utils/money'
 import { todayISODate } from '../../utils/returns'
-import type { FlowDirection } from '../../api/ledger'
+import type { FlowDirection, LedgerMember } from '../../api/ledger'
 
 const props = defineProps<{
   open: boolean
+  members: LedgerMember[]
   saving: boolean
   error: string
   defaultDate?: string
@@ -16,14 +18,16 @@ const emit = defineEmits<{
   (e: 'close'): void
   (
     e: 'submit',
-    input: { flow_date: string; direction: FlowDirection; amount_cents: number; note: string },
+    input: { flow_date: string; direction: FlowDirection; amount_cents: number; note: string; member_id: number | null },
   ): void
+  (e: 'create-member', name: string): void
 }>()
 
 const flowDate = ref(todayISODate())
 const direction = ref<FlowDirection>('in')
 const amountInput = ref('')
 const note = ref('')
+const memberId = ref<number | null>(null)
 const localError = ref('')
 const today = todayISODate()
 
@@ -39,6 +43,7 @@ watch(
     direction.value = 'in'
     amountInput.value = ''
     note.value = ''
+    memberId.value = null
     localError.value = ''
   },
   { immediate: true },
@@ -63,6 +68,7 @@ function submit() {
     direction: direction.value,
     amount_cents: amountCents.value,
     note: note.value.trim(),
+    member_id: memberId.value,
   })
 }
 </script>
@@ -148,6 +154,15 @@ function submit() {
           data-test="cashflow-note"
         />
       </label>
+
+      <div class="mt-4">
+        <MemberAvatarPicker
+          :model-value="memberId"
+          :members="members"
+          @update:model-value="memberId = $event"
+          @create-member="emit('create-member', $event)"
+        />
+      </div>
 
       <p v-if="message" class="mt-3 text-xs text-ledger-up" data-test="cashflow-error">{{ message }}</p>
 

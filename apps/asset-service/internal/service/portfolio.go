@@ -68,6 +68,8 @@ type TradeInput struct {
 	Note         string `json:"note"`
 	// UnknownPrice 场外基金未知价申购：价格留空，T+1 确认净值。
 	UnknownPrice bool `json:"unknown_price"`
+	// MemberID 归属成员（nil = 本人）。
+	MemberID *uint64 `json:"member_id"`
 }
 
 // TradeView 交易视图（金额单位为分，数量/价格为 1e4 定点）。
@@ -84,6 +86,8 @@ type TradeView struct {
 	FeeCents     int64     `json:"fee_cents"`
 	AmountCents  int64     `json:"amount_cents"`
 	Note         string    `json:"note"`
+	MemberID     *uint64   `json:"member_id"`
+	MemberName   string    `json:"member_name"`
 	CreatedAt    time.Time `json:"created_at"`
 }
 
@@ -101,6 +105,8 @@ type CashAdjustmentInput struct {
 	AdjustDate  string `json:"adjust_date"`
 	AmountCents int64  `json:"amount_cents"`
 	Note        string `json:"note"`
+	// MemberID 归属成员（nil = 本人）。
+	MemberID *uint64 `json:"member_id"`
 }
 
 // CashAdjustmentView 现金调整视图。
@@ -111,6 +117,8 @@ type CashAdjustmentView struct {
 	AdjustDate  string    `json:"adjust_date"`
 	AmountCents int64     `json:"amount_cents"`
 	Note        string    `json:"note"`
+	MemberID    *uint64   `json:"member_id"`
+	MemberName  string    `json:"member_name"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 
@@ -142,6 +150,22 @@ func (s *Service) openText(dek []byte, owner, rowUID, field string, sealed []byt
 		return "", bizerr.New(bizerr.CodeInternal, "数据解密失败")
 	}
 	return string(plain), nil
+}
+
+// openMemberSnapshot 解密成员名快照；成员归属上线前的旧记录没有快照，返回空串。
+func (s *Service) openMemberSnapshot(dek []byte, owner, rowUID string, sealed []byte) (string, error) {
+	if len(sealed) == 0 {
+		return "", nil
+	}
+	return s.openText(dek, owner, rowUID, "member_name", sealed)
+}
+
+// memberKey 把可空成员 ID 转成行 MAC 使用的整数（0 表示未归属）。
+func memberKey(id *uint64) uint64 {
+	if id == nil {
+		return 0
+	}
+	return *id
 }
 
 // ── 资产字典 ──────────────────────────────────────────────
@@ -560,7 +584,7 @@ func keysOf(m map[string]string) []string {
 
 func (s *Service) openTrade(dek []byte, row *domain.LedgerTrade, name string) (*TradeView, error) {
 	mac := s.tradeRow(row)
-	if !s.keys.VerifyRowMAC(mac.Canonical(), row.RowMAC) {
+	if !s.keys.VerifyTradeMAC(mac, row.RowMAC) {
 		return nil, bizerr.New(bizerr.CodeInternal, "数据完整性校验失败")
 	}
 	shares, err := s.openInt(dek, row.OwnerRef, row.RowUID, "shares", row.SharesCipher)
@@ -583,11 +607,15 @@ func (s *Service) openTrade(dek []byte, row *domain.LedgerTrade, name string) (*
 	if err != nil {
 		return nil, err
 	}
+	memberName, err := s.openMemberSnapshot(dek, row.OwnerRef, row.RowUID, row.MemberCipher)
+	if err != nil {
+		return nil, err
+	}
 	return &TradeView{
 		ID: row.ID, AssetID: row.AssetID, Symbol: row.Symbol, Name: name,
 		TradeDate: row.TradeDate, Direction: row.Direction, Status: row.Status,
 		SharesScaled: shares, PriceScaled: price, FeeCents: fee, AmountCents: amount,
-		Note: note, CreatedAt: row.CreatedAt,
+		Note: note, MemberID: row.MemberID, MemberName: memberName, CreatedAt: row.CreatedAt,
 	}, nil
 }
 
@@ -598,6 +626,7 @@ func (s *Service) tradeRow(row *domain.LedgerTrade) security.TradeRow {
 		KeyVersion: row.KeyVersion, UpdatedAt: row.UpdatedAt,
 		SharesCipher: row.SharesCipher, PriceCipher: row.PriceCipher,
 		FeeCipher: row.FeeCipher, AmountCipher: row.AmountCipher, NoteCipher: row.NoteCipher,
+		MemberID: memberKey(row.MemberID), MemberCipher: row.MemberCipher,
 	}
 }
 
@@ -698,6 +727,10 @@ func (s *Service) CreateTrade(ctx context.Context, owner, traceID string, in Tra
 		if err != nil {
 			return err
 		}
+		memberName, err := s.resolveMemberName(ctx, tx, owner, dek, in.MemberID)
+		if err != nil {
+			return err
+		}
 		rowUID, err := security.NewRowUID()
 		if err != nil {
 			return err
@@ -723,11 +756,16 @@ func (s *Service) CreateTrade(ctx context.Context, owner, traceID string, in Tra
 		if err != nil {
 			return err
 		}
+		memberCipher, err := s.sealText(dek, owner, rowUID, "member_name", memberName)
+		if err != nil {
+			return err
+		}
 		row := &domain.LedgerTrade{
 			OwnerRef: owner, RowUID: rowUID, AssetID: asset.ID, Symbol: asset.Symbol,
 			TradeDate: date, Direction: in.Direction, Status: status,
 			SharesCipher: sharesCipher, PriceCipher: priceCipher,
 			FeeCipher: feeCipher, AmountCipher: amountCipher, NoteCipher: noteCipher,
+			MemberID: in.MemberID, MemberCipher: memberCipher,
 			KeyVersion: keyVersion, CreatedAt: now, UpdatedAt: now,
 		}
 		row.RowMAC = s.keys.RowMAC(s.tradeRow(row).Canonical())
@@ -741,7 +779,8 @@ func (s *Service) CreateTrade(ctx context.Context, owner, traceID string, in Tra
 			ID: row.ID, AssetID: asset.ID, Symbol: asset.Symbol, Name: asset.Name,
 			TradeDate: date, Direction: in.Direction, Status: status,
 			SharesScaled: in.SharesScaled, PriceScaled: price,
-			FeeCents: in.FeeCents, AmountCents: amount, Note: note, CreatedAt: now,
+			FeeCents: in.FeeCents, AmountCents: amount, Note: note,
+			MemberID: in.MemberID, MemberName: memberName, CreatedAt: now,
 		}
 		return nil
 	})
@@ -813,8 +852,17 @@ func (s *Service) ConfirmTradeNAV(ctx context.Context, owner, traceID string, id
 		if err != nil {
 			return err
 		}
+		memberName, err := s.openMemberSnapshot(dek, row.OwnerRef, row.RowUID, row.MemberCipher)
+		if err != nil {
+			return err
+		}
+		memberCipher, err := s.sealText(dek, owner, rowUID, "member_name", memberName)
+		if err != nil {
+			return err
+		}
 		row.RowUID, row.Status, row.PriceCipher, row.AmountCipher = rowUID, domain.LedgerTradeConfirmed, priceCipher, amountCipher
 		row.SharesCipher, row.FeeCipher, row.NoteCipher = sharesCipher, feeCipher, noteCipher
+		row.MemberCipher = memberCipher
 		row.KeyVersion, row.UpdatedAt = keyVersion, s.nowUTC()
 		row.RowMAC = s.keys.RowMAC(s.tradeRow(row).Canonical())
 		if err := tx.UpdateTrade(ctx, row); err != nil {
@@ -827,7 +875,7 @@ func (s *Service) ConfirmTradeNAV(ctx context.Context, owner, traceID string, id
 			ID: row.ID, AssetID: row.AssetID, Symbol: row.Symbol, TradeDate: row.TradeDate,
 			Direction: row.Direction, Status: row.Status, SharesScaled: shares,
 			PriceScaled: priceScaled, FeeCents: fee, AmountCents: amount, Note: note,
-			CreatedAt: row.CreatedAt,
+			MemberID: row.MemberID, MemberName: memberName, CreatedAt: row.CreatedAt,
 		}
 		return nil
 	})
@@ -1045,12 +1093,8 @@ func (s *Service) ListCashAdjustments(ctx context.Context, owner string) ([]Cash
 }
 
 func (s *Service) openCashAdjustment(dek []byte, row *domain.LedgerCashAdjustment) (*CashAdjustmentView, error) {
-	mac := security.CashAdjustRow{
-		OwnerRef: row.OwnerRef, RowUID: row.RowUID, Symbol: row.Symbol, Kind: row.Kind,
-		AdjustDate: row.AdjustDate, KeyVersion: row.KeyVersion, UpdatedAt: row.UpdatedAt,
-		AmountCipher: row.AmountCipher, NoteCipher: row.NoteCipher,
-	}
-	if !s.keys.VerifyRowMAC(mac.Canonical(), row.RowMAC) {
+	mac := s.cashAdjustRow(row)
+	if !s.keys.VerifyCashAdjustMAC(mac, row.RowMAC) {
 		return nil, bizerr.New(bizerr.CodeInternal, "数据完整性校验失败")
 	}
 	amount, err := s.openInt(dek, row.OwnerRef, row.RowUID, "amount", row.AmountCipher)
@@ -1061,10 +1105,24 @@ func (s *Service) openCashAdjustment(dek []byte, row *domain.LedgerCashAdjustmen
 	if err != nil {
 		return nil, err
 	}
+	memberName, err := s.openMemberSnapshot(dek, row.OwnerRef, row.RowUID, row.MemberCipher)
+	if err != nil {
+		return nil, err
+	}
 	return &CashAdjustmentView{
 		ID: row.ID, Symbol: row.Symbol, Kind: row.Kind, AdjustDate: row.AdjustDate,
-		AmountCents: amount, Note: note, CreatedAt: row.CreatedAt,
+		AmountCents: amount, Note: note, MemberID: row.MemberID, MemberName: memberName,
+		CreatedAt: row.CreatedAt,
 	}, nil
+}
+
+func (s *Service) cashAdjustRow(row *domain.LedgerCashAdjustment) security.CashAdjustRow {
+	return security.CashAdjustRow{
+		OwnerRef: row.OwnerRef, RowUID: row.RowUID, Symbol: row.Symbol, Kind: row.Kind,
+		AdjustDate: row.AdjustDate, KeyVersion: row.KeyVersion, UpdatedAt: row.UpdatedAt,
+		AmountCipher: row.AmountCipher, NoteCipher: row.NoteCipher,
+		MemberID: memberKey(row.MemberID), MemberCipher: row.MemberCipher,
+	}
 }
 
 // CreateCashAdjustment 记录分红/票息/费用/税费。
@@ -1109,6 +1167,10 @@ func (s *Service) CreateCashAdjustment(ctx context.Context, owner, traceID strin
 		if err != nil {
 			return err
 		}
+		memberName, err := s.resolveMemberName(ctx, tx, owner, dek, in.MemberID)
+		if err != nil {
+			return err
+		}
 		rowUID, err := security.NewRowUID()
 		if err != nil {
 			return err
@@ -1121,18 +1183,18 @@ func (s *Service) CreateCashAdjustment(ctx context.Context, owner, traceID strin
 		if err != nil {
 			return err
 		}
+		memberCipher, err := s.sealText(dek, owner, rowUID, "member_name", memberName)
+		if err != nil {
+			return err
+		}
 		now := s.nowUTC()
 		row := &domain.LedgerCashAdjustment{
 			OwnerRef: owner, RowUID: rowUID, Symbol: symbol, Kind: in.Kind,
 			AdjustDate: date, AmountCipher: amountCipher, NoteCipher: noteCipher,
+			MemberID: in.MemberID, MemberCipher: memberCipher,
 			KeyVersion: keyVersion, CreatedAt: now, UpdatedAt: now,
 		}
-		mac := security.CashAdjustRow{
-			OwnerRef: owner, RowUID: rowUID, Symbol: symbol, Kind: in.Kind,
-			AdjustDate: date, KeyVersion: keyVersion, UpdatedAt: now,
-			AmountCipher: amountCipher, NoteCipher: noteCipher,
-		}
-		row.RowMAC = s.keys.RowMAC(mac.Canonical())
+		row.RowMAC = s.keys.RowMAC(s.cashAdjustRow(row).Canonical())
 		if err := tx.CreateCashAdjustment(ctx, row); err != nil {
 			return err
 		}
@@ -1141,7 +1203,8 @@ func (s *Service) CreateCashAdjustment(ctx context.Context, owner, traceID strin
 		}
 		view = &CashAdjustmentView{
 			ID: row.ID, Symbol: symbol, Kind: in.Kind, AdjustDate: date,
-			AmountCents: in.AmountCents, Note: note, CreatedAt: now,
+			AmountCents: in.AmountCents, Note: note,
+			MemberID: in.MemberID, MemberName: memberName, CreatedAt: now,
 		}
 		return nil
 	})

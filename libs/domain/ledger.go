@@ -73,13 +73,16 @@ type LedgerValuation struct {
 // 同一业务日允许多笔；方向为明文有限枚举，金额与备注为密文。
 // 内部调仓（卖基金买股票）不属于资金进出，不应写入本表。
 type LedgerCashFlow struct {
-	ID           uint64         `gorm:"primaryKey" json:"id"`
-	OwnerRef     string         `gorm:"size:64;index:idx_ledger_cash_flow_owner_date,priority:1" json:"-"`
-	RowUID       string         `gorm:"size:32" json:"-"`
-	FlowDate     string         `gorm:"size:10;index:idx_ledger_cash_flow_owner_date,priority:2" json:"flow_date"`
-	Direction    string         `gorm:"size:8" json:"direction"`
-	AmountCipher []byte         `json:"-"`
-	NoteCipher   []byte         `json:"-"`
+	ID           uint64 `gorm:"primaryKey" json:"id"`
+	OwnerRef     string `gorm:"size:64;index:idx_ledger_cash_flow_owner_date,priority:1" json:"-"`
+	RowUID       string `gorm:"size:32" json:"-"`
+	FlowDate     string `gorm:"size:10;index:idx_ledger_cash_flow_owner_date,priority:2" json:"flow_date"`
+	Direction    string `gorm:"size:8" json:"direction"`
+	AmountCipher []byte `json:"-"`
+	NoteCipher   []byte `json:"-"`
+	// MemberID 指向本用户成员标签（可为空）；成员名以密文快照保存。
+	MemberID     *uint64        `gorm:"index" json:"member_id"`
+	MemberCipher []byte         `json:"-"`
 	KeyVersion   int            `gorm:"not null;default:1" json:"-"`
 	RowMAC       []byte         `json:"-"`
 	CreatedAt    time.Time      `json:"created_at"`

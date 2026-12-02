@@ -48,6 +48,30 @@ func TestPortfolioRowCanonicalStableAndSensitive(t *testing.T) {
 	if bytes.Equal(trade.Canonical(), tradeNote.Canonical()) {
 		t.Fatal("note cipher must affect trade canonical")
 	}
+	tradeMember := trade
+	tradeMember.MemberID = 3
+	tradeMember.MemberCipher = []byte("member")
+	if bytes.Equal(trade.Canonical(), tradeMember.Canonical()) {
+		t.Fatal("member attribution must affect trade canonical")
+	}
+
+	// 成员归属上线前的旧行（无成员字段）仍可用旧算法校验。
+	keys, err := LoadKeys(KeyConfig{AllowDev: true})
+	if err != nil {
+		t.Fatalf("keys: %v", err)
+	}
+	legacyMAC := keys.RowMAC(trade.legacyCanonical())
+	if !keys.VerifyTradeMAC(trade, legacyMAC) {
+		t.Fatal("legacy trade mac must verify")
+	}
+	if keys.VerifyTradeMAC(tradeMember, legacyMAC) {
+		t.Fatal("legacy mac must not verify a trade with member attribution")
+	}
+	tampered := trade
+	tampered.MemberID = 4
+	if keys.VerifyTradeMAC(tampered, legacyMAC) {
+		t.Fatal("legacy verification must reject tampered member id")
+	}
 
 	cash := CashAccountRow{
 		OwnerRef: "owner", RowUID: "row", Currency: "CNY", OpeningDate: "2026-01-01",
@@ -84,5 +108,42 @@ func TestPortfolioRowCanonicalStableAndSensitive(t *testing.T) {
 	adjustAmount.AmountCipher = []byte("amount-2")
 	if bytes.Equal(adjust.Canonical(), adjustAmount.Canonical()) {
 		t.Fatal("amount cipher must affect adjust canonical")
+	}
+	adjustMember := adjust
+	adjustMember.MemberID = 2
+	adjustMember.MemberCipher = []byte("member")
+	if bytes.Equal(adjust.Canonical(), adjustMember.Canonical()) {
+		t.Fatal("member attribution must affect adjust canonical")
+	}
+	legacyAdjustMAC := keys.RowMAC(adjust.legacyCanonical())
+	if !keys.VerifyCashAdjustMAC(adjust, legacyAdjustMAC) {
+		t.Fatal("legacy adjust mac must verify")
+	}
+	if keys.VerifyCashAdjustMAC(adjustMember, legacyAdjustMAC) {
+		t.Fatal("legacy adjust mac must not verify a row with member attribution")
+	}
+}
+
+func TestCashFlowRowMemberMAC(t *testing.T) {
+	keys, err := LoadKeys(KeyConfig{AllowDev: true})
+	if err != nil {
+		t.Fatalf("keys: %v", err)
+	}
+	row := CashFlowRow{
+		OwnerRef: "owner", RowUID: "row", FlowDate: "2026-01-02", Direction: "in",
+		KeyVersion: 1, UpdatedAt: macTestTime, AmountCipher: []byte("a"), NoteCipher: []byte("n"),
+	}
+	legacyMAC := keys.RowMAC(row.legacyCanonical())
+	if !keys.VerifyCashFlowMAC(row, legacyMAC) {
+		t.Fatal("legacy cash flow mac must verify")
+	}
+	withMember := row
+	withMember.MemberID = 5
+	withMember.MemberCipher = []byte("member")
+	if keys.VerifyCashFlowMAC(withMember, legacyMAC) {
+		t.Fatal("legacy cash flow mac must not verify a row with member attribution")
+	}
+	if bytes.Equal(row.Canonical(), withMember.Canonical()) {
+		t.Fatal("member attribution must affect cash flow canonical")
 	}
 }

@@ -343,6 +343,10 @@ export interface LedgerTrade {
   fee_cents: number
   amount_cents: number
   note: string
+  /** 归属成员；null 表示本人。 */
+  member_id: number | null
+  /** 成员昵称快照（删除成员后仍展示历史归属）。 */
+  member_name: string
   created_at: string
 }
 
@@ -356,6 +360,7 @@ export interface TradeInput {
   note?: string
   /** 场外基金「按当日净值成交」：价格留空，待确认。 */
   unknown_price?: boolean
+  member_id?: number | null
 }
 
 export interface CashAccount {
@@ -373,6 +378,8 @@ export interface LedgerCashAdjustment {
   adjust_date: string
   amount_cents: number
   note: string
+  member_id: number | null
+  member_name: string
   created_at: string
 }
 
@@ -382,6 +389,7 @@ export interface CashAdjustmentInput {
   adjust_date: string
   amount_cents: number
   note?: string
+  member_id?: number | null
 }
 
 /** 手工校准原因（行情缺失/特殊资产兜底）。 */
@@ -401,6 +409,8 @@ export interface LedgerCashFlow {
   direction: FlowDirection
   amount_cents: number
   note: string
+  member_id: number | null
+  member_name: string
   created_at: string
 }
 
@@ -478,6 +488,7 @@ export interface CashFlowInput {
   direction: FlowDirection
   amount_cents: number
   note: string
+  member_id?: number | null
 }
 
 /** 收益页聚合：指标 + 累计收益序列 + 资金进出标记 + 持仓。 */

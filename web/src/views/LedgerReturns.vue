@@ -17,6 +17,7 @@ import {
   createAsset,
   createCashAdjustment,
   createCashFlow,
+  createMember,
   createTrade,
   deleteCashAdjustment,
   deleteCashFlow,
@@ -55,7 +56,7 @@ import { useLedgerPrivacy } from '../composables/useLedgerPrivacy'
 import { todayISODate } from '../utils/returns'
 import { dataURLToBlob, downloadBlob, ledgerMark, watermarkDataURL } from '../utils/watermark'
 
-const { meta, accepting, error: metaError, consentRequired, load, accept } = useLedgerMeta()
+const { meta, accepting, error: metaError, consentRequired, load, accept, visibleMembers, loadMembers } = useLedgerMeta()
 const { hidden, toggle: toggleHidden } = useLedgerPrivacy()
 
 const view = ref<LedgerReturns | null>(null)
@@ -178,6 +179,17 @@ async function run(action: () => Promise<unknown>, fallback: string) {
 async function submitTrade(input: TradeInput) {
   const ok = await run(() => createTrade(input), '保存交易失败，请稍后重试')
   if (ok) tradeOpen.value = false
+}
+
+// 记一笔时可直接新增成员，随后刷新列表供选择（与添加资产的成员入口一致）。
+async function createEntryMember(name: string) {
+  dialogError.value = ''
+  try {
+    await createMember(name)
+    await loadMembers()
+  } catch (err) {
+    dialogError.value = errorMessage(err, '添加成员失败，请稍后重试')
+  }
 }
 
 async function submitFlow(input: CashFlowInput) {
@@ -502,13 +514,23 @@ async function handleDownload() {
       :open="tradeOpen"
       :assets="assets"
       :trades="trades"
+      :members="visibleMembers"
       :saving="saving"
       :error="dialogError"
       @close="tradeOpen = false"
       @submit="submitTrade"
+      @create-member="createEntryMember"
       @need-asset="tradeOpen = false; assetOpen = true"
     />
-    <CashFlowDialog :open="flowOpen" :saving="saving" :error="dialogError" @close="flowOpen = false" @submit="submitFlow" />
+    <CashFlowDialog
+      :open="flowOpen"
+      :members="visibleMembers"
+      :saving="saving"
+      :error="dialogError"
+      @close="flowOpen = false"
+      @submit="submitFlow"
+      @create-member="createEntryMember"
+    />
     <AssetDialog
       :open="assetOpen"
       :assets="assets"
@@ -529,10 +551,12 @@ async function handleDownload() {
     <CashAdjustmentDialog
       :open="cashAdjustOpen"
       :assets="assets"
+      :members="visibleMembers"
       :saving="saving"
       :error="dialogError"
       @close="cashAdjustOpen = false"
       @submit="submitCashAdjustment"
+      @create-member="createEntryMember"
     />
     <ValuationDialog
       :open="calibrationOpen"

@@ -193,26 +193,47 @@ type CashFlowRow struct {
 	UpdatedAt    time.Time
 	AmountCipher []byte
 	NoteCipher   []byte
+	MemberID     uint64
+	MemberCipher []byte
 }
 
 // Canonical 生成资金流水的规范化字节串。
 func (r CashFlowRow) Canonical() []byte {
-	return Canonical(
+	return r.canonicalWith(strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10), true)
+}
+
+// legacyCanonical 成员归属上线前的算法：不含成员字段。
+func (r CashFlowRow) legacyCanonical() []byte {
+	return r.canonicalWith(strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10), false)
+}
+
+func (r CashFlowRow) canonicalWith(at string, withMember bool) []byte {
+	parts := []string{
 		"cashflow",
 		r.OwnerRef,
 		r.RowUID,
 		r.FlowDate,
 		r.Direction,
 		strconv.Itoa(r.KeyVersion),
-		strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10),
+		at,
 		Digest(r.AmountCipher),
 		Digest(r.NoteCipher),
-	)
+	}
+	if withMember {
+		parts = append(parts, strconv.FormatUint(r.MemberID, 10), Digest(r.MemberCipher))
+	}
+	return Canonical(parts...)
 }
 
-// VerifyCashFlowMAC 校验资金流水行 MAC。
+// VerifyCashFlowMAC 校验资金流水行 MAC：无成员归属的旧行回退到旧算法。
 func (k *Keys) VerifyCashFlowMAC(row CashFlowRow, mac []byte) bool {
-	return k.VerifyRowMAC(row.Canonical(), mac)
+	if k.VerifyRowMAC(row.Canonical(), mac) {
+		return true
+	}
+	if row.MemberID != 0 || len(row.MemberCipher) != 0 {
+		return false
+	}
+	return k.VerifyRowMAC(row.legacyCanonical(), mac)
 }
 
 // hasSubMicrosecond 判断时间是否带亚微秒部分：只有 SQLite 旧数据会保留纳秒。
