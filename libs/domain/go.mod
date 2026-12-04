@@ -1,6 +1,6 @@
 module peak/libs/domain
 
-go 1.24.1
+go 1.27.4
 
 require (
 	go.opentelemetry.io/otel v1.21.0

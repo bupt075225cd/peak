@@ -181,7 +181,7 @@ func (s *Service) SmsLogin(ctx context.Context, phone, codeStr, ticket, clientID
 	}
 
 	// 超级验证码：配置开启 且 开发模式，双开关缺一不可（服务层硬性兜底）。
-	if !(s.cfg.MasterCode && s.cfg.Debug && codeStr == MasterCode) {
+	if !s.cfg.MasterCode || !s.cfg.Debug || codeStr != MasterCode {
 		if err := s.codes.Verify(phone, codeStr); err != nil {
 			return nil, errors.New(errors.CodeUnauthorized, err.Error())
 		}

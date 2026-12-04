@@ -42,7 +42,7 @@ func TestPortfolioListingEndpoints(t *testing.T) {
 		t.Fatalf("asset = %+v, %v", asset, err)
 	}
 
-	w, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/assets", uid, "", nil)
+	_, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/assets", uid, "", nil)
 	if err := json.Unmarshal(resp.Data, &assets); err != nil || len(assets.Items) != 1 || assets.Items[0].ID != asset.ID {
 		t.Fatalf("assets = %+v, %v", assets, err)
 	}
@@ -66,7 +66,7 @@ func TestPortfolioListingEndpoints(t *testing.T) {
 	}
 
 	// 交易：先空列表，录入后再列出并删除。
-	w, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/trades", uid, "", nil)
+	_, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/trades", uid, "", nil)
 	var trades struct {
 		Items []struct {
 			ID     uint64 `json:"id"`
@@ -95,7 +95,7 @@ func TestPortfolioListingEndpoints(t *testing.T) {
 		t.Fatalf("create trade bad json = %d", w.Code)
 	}
 
-	w, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/trades", uid, "", nil)
+	_, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/trades", uid, "", nil)
 	if err := json.Unmarshal(resp.Data, &trades); err != nil || len(trades.Items) != 1 || trades.Items[0].Name != "贵州茅台" {
 		t.Fatalf("trades = %+v, %v", trades, err)
 	}
@@ -112,7 +112,7 @@ func TestPortfolioListingEndpoints(t *testing.T) {
 	}
 
 	// 期初现金：默认零值，写入后可读。
-	w, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/cash", uid, "", nil)
+	_, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/cash", uid, "", nil)
 	var cash struct {
 		Currency     string `json:"currency"`
 		OpeningCents int64  `json:"opening_cents"`
@@ -125,7 +125,7 @@ func TestPortfolioListingEndpoints(t *testing.T) {
 	}); w.Code != http.StatusOK {
 		t.Fatalf("set cash = %d", w.Code)
 	}
-	w, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/cash", uid, "", nil)
+	_, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/cash", uid, "", nil)
 	if err := json.Unmarshal(resp.Data, &cash); err != nil || cash.OpeningCents != 100_000 {
 		t.Fatalf("cash = %+v, %v", cash, err)
 	}
@@ -134,7 +134,7 @@ func TestPortfolioListingEndpoints(t *testing.T) {
 	}
 
 	// 外部资金流水：列表 → 新增 → 列表 → 删除。
-	w, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/cash-flows", uid, "", nil)
+	_, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/cash-flows", uid, "", nil)
 	var flows struct {
 		Items []struct {
 			ID uint64 `json:"id"`
@@ -158,7 +158,7 @@ func TestPortfolioListingEndpoints(t *testing.T) {
 	if w, _ := e.call(t, http.MethodPost, "/api/ledger/portfolio/cash-flows", uid, "", "not-an-object"); w.Code != http.StatusBadRequest {
 		t.Fatalf("create cash flow bad json = %d", w.Code)
 	}
-	w, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/cash-flows", uid, "", nil)
+	_, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/cash-flows", uid, "", nil)
 	if err := json.Unmarshal(resp.Data, &flows); err != nil || len(flows.Items) != 1 || flows.Items[0].ID != flow.ID {
 		t.Fatalf("cash flows = %+v, %v", flows, err)
 	}
@@ -174,7 +174,7 @@ func TestPortfolioListingEndpoints(t *testing.T) {
 	}
 
 	// 现金调整：列表 → 新增 → 列表 → 删除。
-	w, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/cash-adjustments", uid, "", nil)
+	_, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/cash-adjustments", uid, "", nil)
 	var adjustments struct {
 		Items []struct {
 			ID   uint64 `json:"id"`
@@ -200,7 +200,7 @@ func TestPortfolioListingEndpoints(t *testing.T) {
 	if w, _ := e.call(t, http.MethodPost, "/api/ledger/portfolio/cash-adjustments", uid, "", "not-an-object"); w.Code != http.StatusBadRequest {
 		t.Fatalf("create adjustment bad json = %d", w.Code)
 	}
-	w, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/cash-adjustments", uid, "", nil)
+	_, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/cash-adjustments", uid, "", nil)
 	if err := json.Unmarshal(resp.Data, &adjustments); err != nil || len(adjustments.Items) != 1 {
 		t.Fatalf("adjustments = %+v, %v", adjustments, err)
 	}

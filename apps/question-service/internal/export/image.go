@@ -173,7 +173,7 @@ func normalizeImage(raw []byte, key string, maxWidth int, fonts *FontProvider) (
 	}
 
 	nw, nh := scaleSize(w, h, maxWidth)
-	var pic image.Image = img
+	pic := img
 	if nw != w || nh != h {
 		dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
 		draw.CatmullRom.Scale(dst, dst.Bounds(), img, bounds, draw.Over, nil)

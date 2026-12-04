@@ -41,7 +41,7 @@ func NewNop() *Logger {
 
 // WithTraceID 为日志附加 traceID 字段。
 func (l *Logger) WithTraceID(traceID string) *Logger {
-	return &Logger{l.Logger.With(zap.String(TraceIDKey, traceID))}
+	return &Logger{l.With(zap.String(TraceIDKey, traceID))}
 }
 
 // WithCtx 从上下文提取 traceID 并附加。

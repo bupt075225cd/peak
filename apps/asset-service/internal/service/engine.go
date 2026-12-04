@@ -44,8 +44,6 @@ type valuationResult struct {
 	positions []ReturnsPosition
 	cashCents int64
 	twr       *float64
-	missing   []string
-	lastQuote string
 	valueDate map[string]string // 各标的最后取价日（诊断用）
 }
 

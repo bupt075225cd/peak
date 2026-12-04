@@ -149,7 +149,7 @@ func TestExportDocxLabelsFigures(t *testing.T) {
 	firstCap := strings.Index(doc, "图1")
 	secondImg := strings.Index(doc, `name="image2.png"`)
 	secondCap := strings.Index(doc, "图2")
-	if !(firstImg < firstCap && firstCap < secondImg && secondImg < secondCap) {
+	if firstImg >= firstCap || firstCap >= secondImg || secondImg >= secondCap {
 		t.Fatalf("captions not placed under their own figure: %s", doc)
 	}
 }

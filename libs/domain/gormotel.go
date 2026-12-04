@@ -97,7 +97,7 @@ func (p *gormTracingPlugin) after() gormHookFunc {
 		}
 		// 参数化 SQL（Explain 展开，不含用户敏感参数明文之外的信息——与
 		// gorm logger 行为一致；生产 DB 日志本身也打印该形态）。
-		if stmt := tx.Dialector.Explain(tx.Statement.SQL.String(), tx.Statement.Vars...); stmt != "" {
+		if stmt := tx.Explain(tx.Statement.SQL.String(), tx.Statement.Vars...); stmt != "" {
 			span.SetAttributes(attribute.String("db.statement", truncateSQL(stmt, 1024)))
 		}
 		if tx.Statement.RowsAffected != -1 {

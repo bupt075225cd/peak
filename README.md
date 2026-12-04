@@ -106,7 +106,7 @@ peak/
 
 ### 0. 环境要求
 
-- **Go 1.24+**（workspace 模式，`go.work` 已就绪）
+- **Go 1.27+**（workspace 模式，`go.work` 已就绪）
 - **Node.js 20+**（前端 Vue3 + Vite）
 - **Docker**（可选，用于启动 PostgreSQL 基础设施）
 
@@ -564,7 +564,7 @@ cd web && npm run test:cov
 `.github/workflows/ci.yml` 定义了五类 job，`push` 到 `main` 或提交 PR 时自动触发：
 
 1. **Build**：Go 全模块编译
-2. **Static Analysis**：`go vet` + `golangci-lint`（v1.64，逐模块）
+2. **Static Analysis**：`go vet` + `golangci-lint`（v2.15，逐模块）
 3. **Unit Test**：Go 测试 + 覆盖率门禁（总体 ≥70%、逐包阈值）
 4. **Web Unit Test**：前端类型检查 + Vitest 测试 + 覆盖率门禁（总体 ≥80%）
 5. **Docker Image Build & Push**：构建 5 个业务镜像（gateway / question / recognition / user / web）；

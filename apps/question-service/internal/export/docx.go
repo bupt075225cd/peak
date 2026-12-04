@@ -86,9 +86,8 @@ func buildDocx(title string, items []renderItem) ([]byte, error) {
 			name := fmt.Sprintf("image%d.%s", imageSeq, ext)
 			relID := fmt.Sprintf("rId%d", imageSeq)
 
-			rels.WriteString(fmt.Sprintf(
-				`<Relationship Id="%s" Type="%s/image" Target="media/%s"/>`,
-				relID, nsRel, name))
+			fmt.Fprintf(&rels, `<Relationship Id="%s" Type="%s/image" Target="media/%s"/>`,
+				relID, nsRel, name)
 
 			media = append(media, mediaFile{path: "word/media/" + name, data: img.Data})
 
@@ -216,7 +215,7 @@ func docxStemTable(tbl *stemTable) string {
 	}
 	var grid strings.Builder
 	for i := 0; i < cols; i++ {
-		grid.WriteString(fmt.Sprintf(`<w:gridCol w:w="%d"/>`, colTwips))
+		fmt.Fprintf(&grid, `<w:gridCol w:w="%d"/>`, colTwips)
 	}
 
 	var rows strings.Builder
@@ -305,7 +304,7 @@ func docxFigureRowTable(row []docxFigure) string {
 	var grid, cells strings.Builder
 	for _, f := range row {
 		wTwips := f.cx / emuPerTwip
-		grid.WriteString(fmt.Sprintf(`<w:gridCol w:w="%d"/>`, wTwips))
+		fmt.Fprintf(&grid, `<w:gridCol w:w="%d"/>`, wTwips)
 		cells.WriteString(`<w:tc><w:tcPr>` +
 			fmt.Sprintf(`<w:tcW w:w="%d" w:type="dxa"/>`, wTwips) +
 			`<w:vAlign w:val="bottom"/></w:tcPr>` +

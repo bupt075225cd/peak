@@ -98,12 +98,12 @@ func (v *vlmCapabilities) ExtractStructured(ctx context.Context, data []byte, fi
 			// 对图片 OCR，提取文字 + 几何描述。
 			ocrText, geoText := v.ocrImageWithGeometry(ctx, it.Image)
 			// 始终写入 [图N] 标记（即使 OCR 为空），便于模型定位图片位置。
-			sb.WriteString(fmt.Sprintf("[图%d]\n", imgIndex))
+			fmt.Fprintf(&sb, "[图%d]\n", imgIndex)
 			if ocrText != "" {
 				sb.WriteString(ocrText + "\n")
 			}
 			if geoText != "" {
-				sb.WriteString(fmt.Sprintf("几何描述：%s\n", geoText))
+				fmt.Fprintf(&sb, "几何描述：%s\n", geoText)
 			}
 		}
 	}

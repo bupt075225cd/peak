@@ -1,6 +1,6 @@
 module peak/libs/config
 
-go 1.24.1
+go 1.27.4
 
 require gopkg.in/yaml.v3 v3.0.1
 

@@ -44,15 +44,17 @@ func NewZhipuProvider(cfg ZhipuConfig) *ZhipuProvider {
 	if cfg.MaxTokens <= 0 {
 		cfg.MaxTokens = 16384
 	}
-	if cfg.ReasoningEffort == "" {
+	switch cfg.ReasoningEffort {
+	case "":
 		cfg.ReasoningEffort = "low"
-	} else if cfg.ReasoningEffort == "off" || cfg.ReasoningEffort == "none" {
+	case "off", "none":
 		cfg.ReasoningEffort = ""
 	}
 	geometryEffort := cfg.GeometryEffort
-	if geometryEffort == "" {
+	switch geometryEffort {
+	case "":
 		geometryEffort = "high"
-	} else if geometryEffort == "off" || geometryEffort == "none" {
+	case "off", "none":
 		geometryEffort = ""
 	}
 	geometryTemperature := cfg.GeometryTemperature

@@ -16,7 +16,12 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    setupFiles: ['test/setup.ts'],
     globals: true,
+    // vitest 默认按 CPU 核数拉起 worker，在核数多或容器有线程/进程配额时
+    // 容易因并发过高报 "Worker exited unexpectedly"，这里固定一个较小的上界。
+    maxWorkers: 4,
+    minWorkers: 1,
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     coverage: {
       provider: 'v8',

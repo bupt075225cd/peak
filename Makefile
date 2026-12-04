@@ -21,7 +21,9 @@ WEB := web
 # 本地工具安装目录（加入 PATH 后无需 root）
 GOBIN ?= $(shell go env GOPATH)/bin
 # golangci-lint 版本，与 .github/workflows/ci.yml 保持一致
-GOLANGCI_LINT_VERSION ?= v1.64.8
+GOLANGCI_LINT_VERSION ?= v2.15.0
+# --version 输出不带 v 前缀（如 “has version 2.15.0 built with ...”），比较时去掉
+GOLANGCI_LINT_SEMVER := $(patsubst v%,%,$(GOLANGCI_LINT_VERSION))
 GOLANGCI_LINT := $(GOBIN)/golangci-lint
 
 # 本地 SQLite 调测配置
@@ -74,11 +76,11 @@ coverage-gate:
 	bash scripts/coverage-gate.sh
 
 # golangci-lint 对 go.work 多模块 workspace 的 ./... 支持不完善（与远端 CI 相同原因），
-# 逐个模块单独 lint；未安装时自动用 go install 装到 $(GOBIN)。
+# 逐个模块单独 lint；未安装或版本不符时自动用 go install 装到 $(GOBIN)。
 lint:
-	@if [ ! -x "$(GOLANGCI_LINT)" ]; then \
+	@if ! "$(GOLANGCI_LINT)" --version 2>/dev/null | grep -q " $(GOLANGCI_LINT_SEMVER) "; then \
 		echo "==> 安装 golangci-lint $(GOLANGCI_LINT_VERSION)"; \
-		GOBIN=$(GOBIN) go install github.com/golangci/golangci-lint/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION); \
+		GOBIN=$(GOBIN) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION); \
 	fi
 	@echo "==> golangci-lint (逐模块)"
 	@set -e; for m in apps/asset-service apps/gateway apps/poetry-service apps/question-service apps/recognition-service apps/user-service \

@@ -1,6 +1,6 @@
 module peak/libs/logger
 
-go 1.24.1
+go 1.27.4
 
 require go.uber.org/zap v1.27.0
 

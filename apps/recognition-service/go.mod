@@ -1,8 +1,6 @@
 module peak/apps/recognition-service
 
-go 1.24.1
-
-toolchain go1.24.4
+go 1.27.4
 
 require (
 	github.com/gin-gonic/gin v1.10.0

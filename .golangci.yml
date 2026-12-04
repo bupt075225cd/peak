@@ -1,14 +1,32 @@
-# golangci-lint 全局配置。
+# golangci-lint v2 全局配置。
 # 配合 .github/workflows/ci.yml 中逐模块运行（working-directory）使用，
 # golangci-lint 会从模块目录向上查找本文件。
+
+version: "2"
 
 run:
   timeout: 5m
 
-issues:
-  exclude-rules:
-    # 测试文件中的 httptest.ResponseRecorder.Write 等 mock 写入，
-    # 失败概率极低且不影响被测逻辑，忽略 errcheck。
-    - path: _test\.go
-      linters:
-        - errcheck
+linters:
+  exclusions:
+    # 保留 v1 时期默认启用的排除集（errcheck 对 Close/Print 等写操作的豁免、
+    # 常见误报与既有遗留问题），迁移说明：https://golangci-lint.run/docs/product/migration-guide/
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
+    rules:
+      # 测试文件中的 httptest.ResponseRecorder.Write 等 mock 写入，
+      # 失败概率极低且不影响被测逻辑，忽略 errcheck。
+      - path: _test\.go
+        linters:
+          - errcheck
+
+formatters:
+  exclusions:
+    generated: lax
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
