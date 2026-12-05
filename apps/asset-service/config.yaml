@@ -45,8 +45,8 @@ security:
 # 场外基金回退东方财富基金净值；mock 仅用于离线测试与本地无网调测。
 marketdata:
   provider: "${MARKETDATA_PROVIDER:-tencent}"     # tencent / mock
-  # 增量同步间隔：只抓最近一周缺口，失败降级为最近可用价。
-  sync_interval: "${MARKETDATA_SYNC_INTERVAL:-30m}"
+  # 每日同步时刻（东八区）：收盘后补齐最近一周缺口，无缺口不请求上游。
+  sync_at: "${MARKETDATA_SYNC_AT:-21:00}"
   # 单次上游请求超时。
   timeout: "${MARKETDATA_TIMEOUT:-5s}"
   # 可选：覆盖行情/基金净值地址（内网代理或测试）。

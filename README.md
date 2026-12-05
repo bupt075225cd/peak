@@ -257,13 +257,13 @@ make stop-sqlite                             # 停止服务并清空 /tmp/peak-r
 | `marketdata.provider` | `tencent`（默认）/ `mock` | 每日不复权收盘价/净值；`tencent` 走腾讯公开 K 线，覆盖沪深/北/港/美、场内基金与债券，场外基金回退东方财富基金净值；`mock` 仅用于离线测试 |
 | `marketdata.kline_endpoint` / `marketdata.fund_endpoint` | 空 / URL | 覆盖行情/基金净值地址（内网代理或测试） |
 | `marketdata.timeout` | 默认 `5s` | 单次上游请求超时 |
-| `marketdata.sync_interval` | 默认 `30m` | 定时补齐最近一周行情缺口 |
+| `marketdata.sync_at` | 默认 `21:00`（东八区） | 每日收盘后补齐最近一周行情缺口；无缺口时不请求上游，启动时若已过当日时刻会立即补一次 |
 
 检索关键字与行情请求只包含公开证券代码/日期，由服务端发起，浏览器不直连第三方，也不携带持仓、
 金额或用户标识；行情失败时收益页降级为最近可用价并提示缺失日期，不阻塞页面。环境变量对应
 `MARKETDATA_SYMBOL_SOURCE`、`MARKETDATA_SYMBOL_ENDPOINT`、`MARKETDATA_PROVIDER`、
 `MARKETDATA_KLINE_ENDPOINT`、`MARKETDATA_FUND_ENDPOINT`、`MARKETDATA_TIMEOUT`、
-`MARKETDATA_SYNC_INTERVAL`。测试与离线环境显式设置 `MARKETDATA_PROVIDER=mock`。
+`MARKETDATA_SYNC_AT`。测试与离线环境显式设置 `MARKETDATA_PROVIDER=mock`。
 
 ## AI 识别服务（provider 可配置切换）
 

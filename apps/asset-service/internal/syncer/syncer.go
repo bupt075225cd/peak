@@ -1,11 +1,14 @@
 // Package syncer 行情定时同步。
 //
-// 与 sweeper 同构：启动即补一次缺口，之后按间隔增量抓取。
+// 行情每天只需在收盘后补齐一次：启动时若已过当日同步时刻则立即补一次，
+// 之后每天同一时刻执行。无缺口时 EnsureQuotes 不会发起上游请求。
 // 抓取失败只记 Warn（行情可降级为最近可用价），不阻塞服务。
 package syncer
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 
 	"go.uber.org/zap"
@@ -14,36 +17,81 @@ import (
 	"peak/libs/logger"
 )
 
+const (
+	// defaultSyncAt 默认同步时刻（东八区）：A 股/港股已收盘，场外基金净值大多已更新。
+	defaultSyncAt = 21 * time.Hour
+	// syncZoneOffset 业务时区偏移，与账本「今天」的判定保持一致。
+	syncZoneOffset = 8 * 3600
+)
+
+var syncZone = time.FixedZone("CST", syncZoneOffset)
+
 // Syncer 行情增量同步器。
 type Syncer struct {
-	svc      *service.Service
-	log      *logger.Logger
-	interval time.Duration
+	svc *service.Service
+	log *logger.Logger
+	at  time.Duration // 每日同步时刻，自 00:00 起的偏移
 }
 
-// New 创建同步器。
-func New(svc *service.Service, log *logger.Logger, interval time.Duration) *Syncer {
-	if interval <= 0 {
-		interval = 30 * time.Minute
+// New 创建同步器。at 为 HH:MM 格式，非法值回退到 21:00。
+func New(svc *service.Service, log *logger.Logger, at string) *Syncer {
+	offset, err := parseSyncAt(at)
+	if err != nil {
+		log.Warn("invalid marketdata.sync_at, fallback to 21:00",
+			zap.String("value", at), zap.String("error", err.Error()))
+		offset = defaultSyncAt
 	}
-	return &Syncer{svc: svc, log: log, interval: interval}
+	return &Syncer{svc: svc, log: log, at: offset}
 }
 
-// Start 启动后台同步（启动即抓一次，随后按间隔执行）。
+// Start 启动后台同步：已过当日同步时刻则立即补一次，之后每天定时执行。
 func (s *Syncer) Start(ctx context.Context) {
 	go func() {
-		s.runOnce(ctx)
-		ticker := time.NewTicker(s.interval)
-		defer ticker.Stop()
+		now := time.Now().In(syncZone)
+		if !scheduledAt(now, s.at).After(now) {
+			s.runOnce(ctx)
+		}
 		for {
+			now = time.Now().In(syncZone)
+			next := nextRun(now, s.at)
+			timer := time.NewTimer(next.Sub(now))
 			select {
 			case <-ctx.Done():
+				timer.Stop()
 				return
-			case <-ticker.C:
+			case <-timer.C:
 				s.runOnce(ctx)
 			}
 		}
 	}()
+}
+
+// nextRun 返回严格晚于 now 的下一次执行时刻（东八区每日 at）。
+func nextRun(now time.Time, at time.Duration) time.Time {
+	next := scheduledAt(now, at)
+	if !next.After(now) {
+		next = next.AddDate(0, 0, 1)
+	}
+	return next
+}
+
+// scheduledAt 返回 now 当天的同步时刻。
+func scheduledAt(now time.Time, at time.Duration) time.Time {
+	year, month, day := now.Date()
+	return time.Date(year, month, day, 0, 0, 0, 0, now.Location()).Add(at)
+}
+
+// parseSyncAt 解析 HH:MM 为自 00:00 起的偏移。
+func parseSyncAt(raw string) (time.Duration, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return defaultSyncAt, nil
+	}
+	parsed, err := time.Parse("15:04", raw)
+	if err != nil {
+		return 0, fmt.Errorf("时间格式应为 HH:MM: %q", raw)
+	}
+	return time.Duration(parsed.Hour())*time.Hour + time.Duration(parsed.Minute())*time.Minute, nil
 }
 
 func (s *Syncer) runOnce(ctx context.Context) {

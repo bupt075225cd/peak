@@ -106,7 +106,7 @@ func main() {
 
 	sweeper.New(svc, appLog, durationOr(cfg.String("security.sweeper_interval", "1h"), time.Hour)).
 		Start(context.Background())
-	syncer.New(svc, appLog, durationOr(cfg.String("marketdata.sync_interval", "30m"), 30*time.Minute)).
+	syncer.New(svc, appLog, cfg.String("marketdata.sync_at", "21:00")).
 		Start(context.Background())
 
 	h := handler.New(svc)
