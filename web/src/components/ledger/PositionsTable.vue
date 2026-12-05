@@ -21,6 +21,7 @@ const unitOf = (kind: string) => (kind === 'bond' ? '张' : kind === 'stock' ? '
 const cashText = computed(() => (props.hidden ? MONEY_MASK : formatCents(props.cashCents)))
 const money = (cents: number) => (props.hidden ? MONEY_MASK : formatCents(cents))
 const signed = (cents: number) => (props.hidden ? MONEY_MASK : formatSignedCents(cents))
+const scaled = (value: number) => (props.hidden ? MONEY_MASK : formatScaled(value))
 </script>
 
 <template>
@@ -59,12 +60,12 @@ const signed = (cents: number) => (props.hidden ? MONEY_MASK : formatSignedCents
                 </span>
               </p>
             </td>
-            <td class="py-2.5 text-right tabular-nums text-ink-soft">
-              {{ formatScaled(row.shares_scaled) }} {{ unitOf(row.kind) }}
+            <td class="py-2.5 text-right tabular-nums text-ink-soft" data-test="position-shares">
+              {{ scaled(row.shares_scaled) }} {{ unitOf(row.kind) }}
             </td>
             <td class="py-2.5 text-right tabular-nums text-ink-soft">{{ money(row.cost_cents) }}</td>
-            <td class="py-2.5 text-right tabular-nums text-ink-soft">
-              {{ row.price_scaled ? formatScaled(row.price_scaled) : '—' }}
+            <td class="py-2.5 text-right tabular-nums text-ink-soft" data-test="position-price">
+              {{ row.price_scaled ? scaled(row.price_scaled) : '—' }}
             </td>
             <td class="py-2.5 text-right tabular-nums text-ink">{{ money(row.value_cents) }}</td>
             <td class="py-2.5 text-right tabular-nums" :class="TONE_CLASS[hidden ? 'flat' : toneOf(row.pnl_cents)]">

@@ -438,6 +438,9 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(wrapper.find('[data-test="returns-cumulative"]').text()).toBe('••••••')
     expect(wrapper.find('[data-test="returns-cash"]').text()).toBe('••••••')
     expect(wrapper.find('[data-test="returns-positions"]').text()).toContain('••••••')
+    expect(wrapper.find('[data-test="position-shares"]').text()).toContain('••••••')
+    expect(wrapper.find('[data-test="position-shares"]').text()).not.toContain('60 股')
+    expect(wrapper.find('[data-test="position-price"]').text()).toContain('••••••')
   })
 
   it('加载失败展示错误提示', async () => {
