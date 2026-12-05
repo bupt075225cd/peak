@@ -14,7 +14,7 @@ func TestPortfolioEndpoints(t *testing.T) {
 	const uid = 21
 	e.consent(t, uid)
 
-	// 代码搜索：内置种子应能命中贵州茅台。
+	// 代码搜索：测试字典应能命中贵州茅台。
 	w, resp := e.call(t, http.MethodGet, "/api/ledger/market-symbols?q=600519", uid, "", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("search symbols: %d %s", w.Code, w.Body.String())

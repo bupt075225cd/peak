@@ -7,12 +7,24 @@ import (
 	bizerr "peak/libs/errors"
 )
 
-// seedService 准备内置字典，供资产/交易用例复用。
+// testSymbols 测试固定字典：生产环境不再内置种子，字典由检索结果按需缓存。
+var testSymbols = []domain.MarketSymbol{
+	{Symbol: "600519", Name: "贵州茅台", Kind: domain.LedgerAssetStock, Market: domain.LedgerMarketSH, Currency: domain.LedgerCurrencyCNY},
+	{Symbol: "000001", Name: "平安银行", Kind: domain.LedgerAssetStock, Market: domain.LedgerMarketSZ, Currency: domain.LedgerCurrencyCNY},
+	{Symbol: "510300", Name: "沪深300ETF", Kind: domain.LedgerAssetETF, Market: domain.LedgerMarketSH, Currency: domain.LedgerCurrencyCNY},
+	{Symbol: "110011", Name: "易方达优质精选", Kind: domain.LedgerAssetFundOTC, Market: domain.LedgerMarketOTC, Currency: domain.LedgerCurrencyCNY},
+	{Symbol: "019547", Name: "22附息国债", Kind: domain.LedgerAssetBond, Market: domain.LedgerMarketSH, Currency: domain.LedgerCurrencyCNY},
+	{Symbol: "CASH", Name: "现金", Kind: domain.LedgerAssetCash, Market: domain.LedgerMarketOTC, Currency: domain.LedgerCurrencyCNY},
+}
+
+// seedService 准备测试字典，供资产/交易用例复用。
 func seedService(t *testing.T) (*Service, string) {
 	t.Helper()
 	svc, _ := newService(t)
 	ctx, owner := consented(t, svc)
-	if err := svc.EnsureSymbolSeed(ctx); err != nil {
+	rows := make([]domain.MarketSymbol, len(testSymbols))
+	copy(rows, testSymbols)
+	if err := svc.repo.UpsertSymbols(ctx, rows); err != nil {
 		t.Fatalf("seed symbols: %v", err)
 	}
 	return svc, owner

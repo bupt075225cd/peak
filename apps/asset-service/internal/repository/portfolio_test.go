@@ -50,9 +50,6 @@ func TestSymbolDictionaryAndQuotes(t *testing.T) {
 	if err := r.UpsertSymbols(ctx, rows); err != nil {
 		t.Fatalf("upsert symbols: %v", err)
 	}
-	if n, err := r.CountSymbols(ctx); err != nil || n != 2 {
-		t.Fatalf("count symbols = %d, %v", n, err)
-	}
 
 	// 同代码重复写入按代码更新名称。
 	if err := r.UpsertSymbols(ctx, []domain.MarketSymbol{

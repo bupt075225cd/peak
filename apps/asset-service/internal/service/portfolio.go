@@ -172,31 +172,6 @@ func memberKey(id *uint64) uint64 {
 
 var symbolPattern = regexp.MustCompile(`^[0-9A-Za-z.\-]{2,16}$`)
 
-// defaultSymbols 内置资产字典种子：让本地调测无需外网即可搜索与录入。
-var defaultSymbols = []domain.MarketSymbol{
-	{Symbol: "600519", Name: "贵州茅台", Kind: domain.LedgerAssetStock, Market: domain.LedgerMarketSH, Currency: domain.LedgerCurrencyCNY},
-	{Symbol: "000001", Name: "平安银行", Kind: domain.LedgerAssetStock, Market: domain.LedgerMarketSZ, Currency: domain.LedgerCurrencyCNY},
-	{Symbol: "510300", Name: "沪深300ETF", Kind: domain.LedgerAssetETF, Market: domain.LedgerMarketSH, Currency: domain.LedgerCurrencyCNY},
-	{Symbol: "110011", Name: "易方达优质精选", Kind: domain.LedgerAssetFundOTC, Market: domain.LedgerMarketOTC, Currency: domain.LedgerCurrencyCNY},
-	{Symbol: "019547", Name: "22附息国债", Kind: domain.LedgerAssetBond, Market: domain.LedgerMarketSH, Currency: domain.LedgerCurrencyCNY},
-	{Symbol: "CASH", Name: "现金", Kind: domain.LedgerAssetCash, Market: domain.LedgerMarketOTC, Currency: domain.LedgerCurrencyCNY},
-}
-
-// EnsureSymbolSeed 字典为空时写入内置种子（幂等，不覆盖已有数据）。
-func (s *Service) EnsureSymbolSeed(ctx context.Context) error {
-	count, err := s.repo.CountSymbols(ctx)
-	if err != nil || count > 0 {
-		return err
-	}
-	now := s.nowUTC()
-	rows := make([]domain.MarketSymbol, 0, len(defaultSymbols))
-	for _, item := range defaultSymbols {
-		item.UpdatedAt = now
-		rows = append(rows, item)
-	}
-	return s.repo.UpsertSymbols(ctx, rows)
-}
-
 // SearchSymbols 代码/名称搜索（公开数据，不需要隐私同意）。
 //
 // 先查本地字典；结果不足且配置了远端来源时，再向全市场检索补齐，

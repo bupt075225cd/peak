@@ -252,7 +252,7 @@ make stop-sqlite                             # 停止服务并清空 /tmp/peak-r
 
 | 配置项 | 取值 | 说明 |
 | --- | --- | --- |
-| `marketdata.symbol_source` | `eastmoney`（默认）/ `mock` | 全市场代码/名称联想；命中结果写回 `market_symbols` 作缓存，`mock` 只用本地字典 |
+| `marketdata.symbol_source` | `eastmoney`（默认）/ `mock` | 全市场代码/名称联想；命中结果写回 `market_symbols` 作缓存（不预置数据），`mock` 只读本地缓存 |
 | `marketdata.symbol_endpoint` | 空 / URL | 覆盖检索地址（内网代理或测试） |
 | `marketdata.provider` | `tencent`（默认）/ `mock` | 每日不复权收盘价/净值；`tencent` 走腾讯公开 K 线，覆盖沪深/北/港/美、场内基金与债券，场外基金回退东方财富基金净值；`mock` 仅用于离线测试 |
 | `marketdata.kline_endpoint` / `marketdata.fund_endpoint` | 空 / URL | 覆盖行情/基金净值地址（内网代理或测试） |

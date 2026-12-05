@@ -52,7 +52,7 @@ func (r *Repository) ListSymbols(ctx context.Context, symbols []string) ([]domai
 	return rows, err
 }
 
-// UpsertSymbols 幂等写入资产字典（种子数据与手工添加共用）。
+// UpsertSymbols 幂等写入资产字典（检索结果缓存与手工维护共用）。
 func (r *Repository) UpsertSymbols(ctx context.Context, rows []domain.MarketSymbol) error {
 	if len(rows) == 0 {
 		return nil
@@ -61,13 +61,6 @@ func (r *Repository) UpsertSymbols(ctx context.Context, rows []domain.MarketSymb
 		Columns:   []clause.Column{{Name: "symbol"}},
 		DoUpdates: clause.AssignmentColumns([]string{"name", "kind", "market", "currency", "updated_at"}),
 	}).Create(&rows).Error
-}
-
-// CountSymbols 统计资产字典条数（用于判断是否需要写入种子数据）。
-func (r *Repository) CountSymbols(ctx context.Context) (int64, error) {
-	var n int64
-	err := r.db.WithContext(ctx).Model(&domain.MarketSymbol{}).Count(&n).Error
-	return n, err
 }
 
 // ListQuotes 读取指定标的在 [from, to] 区间的行情，按日期升序。

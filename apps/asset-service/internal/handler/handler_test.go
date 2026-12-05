@@ -2,7 +2,6 @@ package handler
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -46,7 +45,12 @@ func setup(t *testing.T) *env {
 	svc := service.New(repository.New(db), keys, service.Options{
 		ReauthWindow: 5 * time.Minute, MaxItems: 20, DeletionGraceDays: 30,
 	})
-	if err := svc.EnsureSymbolSeed(context.Background()); err != nil {
+	// 测试字典：生产环境由东方财富检索结果按需缓存，不再内置种子。
+	seed := []domain.MarketSymbol{
+		{Symbol: "600519", Name: "贵州茅台", Kind: domain.LedgerAssetStock, Market: domain.LedgerMarketSH, Currency: domain.LedgerCurrencyCNY},
+		{Symbol: "110011", Name: "易方达优质精选", Kind: domain.LedgerAssetFundOTC, Market: domain.LedgerMarketOTC, Currency: domain.LedgerCurrencyCNY},
+	}
+	if err := db.Create(&seed).Error; err != nil {
 		t.Fatalf("seed symbols: %v", err)
 	}
 	h := New(svc)

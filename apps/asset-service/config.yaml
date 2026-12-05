@@ -52,7 +52,7 @@ marketdata:
   # 可选：覆盖行情/基金净值地址（内网代理或测试）。
   kline_endpoint: "${MARKETDATA_KLINE_ENDPOINT:-}"
   fund_endpoint: "${MARKETDATA_FUND_ENDPOINT:-}"
-  # 资产名称检索：eastmoney 在线联想全市场代码/名称，mock 仅用本地字典。
+  # 资产名称检索：eastmoney 在线联想全市场代码/名称，mock 仅读本地缓存（不预置种子）。
   # 命中结果会写回 market_symbols 作缓存；远端失败自动降级为本地结果。
   symbol_source: "${MARKETDATA_SYMBOL_SOURCE:-eastmoney}"   # eastmoney / mock
   # 可选：覆盖检索接口地址（内网代理或测试）。

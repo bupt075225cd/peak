@@ -103,9 +103,6 @@ func main() {
 		symbolSource = marketdata.NewMockSymbolSource()
 	}
 	svc.SetSymbolSource(symbolSource)
-	if err := svc.EnsureSymbolSeed(context.Background()); err != nil {
-		appLog.Warn("seed market symbols failed", zap.String("error", err.Error()))
-	}
 
 	sweeper.New(svc, appLog, durationOr(cfg.String("security.sweeper_interval", "1h"), time.Hour)).
 		Start(context.Background())
