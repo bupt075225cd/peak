@@ -437,8 +437,6 @@ async function handleDownload() {
           @toggle-hidden="toggleHidden"
         />
 
-        <PositionsTable :positions="view.positions" :cash-cents="view.cash_cents" :hidden="hidden" />
-
         <section class="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-4 text-xs text-ink-soft">
@@ -498,6 +496,8 @@ async function handleDownload() {
             </div>
           </div>
         </section>
+
+        <PositionsTable :positions="view.positions" :cash-cents="view.cash_cents" :hidden="hidden" />
 
         <footer class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/70 bg-white px-5 py-3.5">
           <p class="text-xs text-ink-soft" data-test="returns-stats">
