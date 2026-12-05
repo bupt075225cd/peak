@@ -2,6 +2,7 @@ package service
 
 import (
 	"testing"
+	"time"
 
 	"peak/libs/domain"
 	bizerr "peak/libs/errors"
@@ -308,7 +309,7 @@ func TestEnsureQuotesReplacesOfflineHistory(t *testing.T) {
 	}
 
 	// 切换到真实来源后，mock 历史点视为缺失并由真实来源覆盖。
-	svc.SetQuoteProvider(quoteSourceProvider{name: "tencent", source: "tencent", price: 1_234_500})
+	svc.SetQuoteProvider(&quoteSourceProvider{name: "tencent", source: "tencent", price: 1_234_500})
 	if err := svc.EnsureQuotes(ctx, []string{"600519"}, "2026-01-05", "2026-01-09"); err != nil {
 		t.Fatalf("ensure real quotes: %v", err)
 	}
@@ -320,5 +321,50 @@ func TestEnsureQuotesReplacesOfflineHistory(t *testing.T) {
 		if row.Source != "tencent" || row.PriceScaled != 1_234_500 {
 			t.Fatalf("row not replaced: %+v", row)
 		}
+	}
+}
+
+func TestEnsureQuotesExcludesTodayBeforeReady(t *testing.T) {
+	svc, _ := seedService(t)
+	ctx := t.Context()
+	// 2026-12-04 为周五，便于验证当天是否纳入抓取。
+	svc.now = func() time.Time { return time.Date(2026, 12, 4, 10, 0, 0, 0, ledgerZone) }
+	provider := &quoteSourceProvider{name: "tencent", source: "tencent", price: 1_000_000}
+	svc.SetQuoteProvider(provider)
+
+	// 10:00 尚未到行情就绪时刻，抓取区间应止于昨天。
+	if err := svc.EnsureQuotes(ctx, []string{"600519"}, "2026-11-30", "2026-12-04"); err != nil {
+		t.Fatalf("ensure before ready: %v", err)
+	}
+	if provider.to != "2026-12-03" {
+		t.Fatalf("fetch end before ready = %q, want 2026-12-03", provider.to)
+	}
+
+	// 21:00 后今天已有收盘价，重新纳入抓取范围。
+	svc.now = func() time.Time { return time.Date(2026, 12, 4, 21, 0, 0, 0, ledgerZone) }
+	if err := svc.EnsureQuotes(ctx, []string{"600519"}, "2026-12-04", "2026-12-04"); err != nil {
+		t.Fatalf("ensure after ready: %v", err)
+	}
+	if provider.from != "2026-12-04" || provider.to != "2026-12-04" {
+		t.Fatalf("fetch range after ready = %s..%s", provider.from, provider.to)
+	}
+}
+
+func TestQuoteCutoff(t *testing.T) {
+	svc := &Service{
+		now:  func() time.Time { return time.Date(2026, 12, 5, 10, 0, 0, 0, ledgerZone) },
+		opts: Options{QuoteReadyAt: defaultQuoteReadyAt},
+	}
+	today := time.Date(2026, 12, 5, 0, 0, 0, 0, ledgerZone)
+	if got := svc.quoteCutoff(today); !got.Equal(today.AddDate(0, 0, -1)) {
+		t.Fatalf("cutoff before ready = %v", got)
+	}
+	older := today.AddDate(0, 0, -5)
+	if got := svc.quoteCutoff(older); !got.Equal(older) {
+		t.Fatalf("cutoff for past day = %v", got)
+	}
+	svc.now = func() time.Time { return time.Date(2026, 12, 5, 21, 0, 0, 0, ledgerZone) }
+	if got := svc.quoteCutoff(today); !got.Equal(today) {
+		t.Fatalf("cutoff after ready = %v", got)
 	}
 }

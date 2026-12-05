@@ -589,7 +589,7 @@ func (s *Service) ReturnsRange(ctx context.Context, owner, from, to string) (*Re
 	view.Positions = res.positions
 	view.TWR = res.twr
 	view.RecordCount = confirmedTradeCount(trades)
-	view.MissingDates = missingDates(displayFrom, displayTo, quoteRows)
+	view.MissingDates = missingDates(displayFrom, s.quoteCutoffDate(displayTo), quoteRows)
 	for date := range overrideMap {
 		if date >= displayFrom {
 			view.OverrideDates = append(view.OverrideDates, date)

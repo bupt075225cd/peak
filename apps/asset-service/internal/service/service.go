@@ -52,6 +52,8 @@ type Options struct {
 	DeletionGraceDays int
 	// MaxReturnRecords 收益页单类记录（市值 / 流水）条数上限。
 	MaxReturnRecords int
+	// QuoteReadyAt 当日行情就绪时刻（东八区自 00:00 起）：在此之前不把今天算作缺失。
+	QuoteReadyAt time.Duration
 }
 
 // Service 账本业务服务。
@@ -77,6 +79,9 @@ func New(repo *repository.Repository, keys *security.Keys, opts Options) *Servic
 	}
 	if opts.MaxReturnRecords <= 0 {
 		opts.MaxReturnRecords = 5000
+	}
+	if opts.QuoteReadyAt <= 0 {
+		opts.QuoteReadyAt = defaultQuoteReadyAt
 	}
 	return &Service{
 		repo:    repo,

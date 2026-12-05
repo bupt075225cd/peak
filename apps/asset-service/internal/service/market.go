@@ -15,6 +15,35 @@ const maxQuoteHistoryDays = 730
 // maxSeriesPoints 收益曲线最多返回的点数，超出后等距降采样。
 const maxSeriesPoints = 2000
 
+// defaultQuoteReadyAt 当日行情就绪时刻（东八区 21:00）：A/HK 已收盘，
+// 场外基金净值大多已更新。可由 marketdata.sync_at 覆盖。
+const defaultQuoteReadyAt = 21 * time.Hour
+
+// quoteCutoff 返回 day 当天可用于抓取/统计的最后一个业务日。
+//
+// 未到当日行情就绪时刻时，今天还没有收盘价/净值，不算缺失，
+// 避免盘中反复向上游请求当天数据；未来日期按今天处理。
+func (s *Service) quoteCutoff(day time.Time) time.Time {
+	now := s.now().In(ledgerZone)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, ledgerZone)
+	if day.After(today) {
+		day = today
+	}
+	if day.Equal(today) && now.Sub(today) < s.opts.QuoteReadyAt {
+		return today.AddDate(0, 0, -1)
+	}
+	return day
+}
+
+// quoteCutoffDate 是 quoteCutoff 的字符串版本，用于缺失日期展示。
+func (s *Service) quoteCutoffDate(date string) string {
+	at, err := time.ParseInLocation(ledgerDateLayout, date, ledgerZone)
+	if err != nil {
+		return date
+	}
+	return s.quoteCutoff(at).Format(ledgerDateLayout)
+}
+
 // EnsureQuotes 懒加载：只补齐 symbols 在 [from, to] 区间缺失的行情。
 //
 // 行情属公开数据，可全站复用；调用方遇到错误应降级为"最近可用价"，
@@ -30,6 +59,10 @@ func (s *Service) EnsureQuotes(ctx context.Context, symbols []string, from, to s
 	}
 	toAt, err := time.ParseInLocation(ledgerDateLayout, to, ledgerZone)
 	if err != nil || toAt.Before(fromAt) {
+		return nil
+	}
+	toAt = s.quoteCutoff(toAt)
+	if toAt.Before(fromAt) {
 		return nil
 	}
 	if floor := toAt.AddDate(0, 0, -maxQuoteHistoryDays); fromAt.Before(floor) {
@@ -156,8 +189,9 @@ func (s *Service) MarketStatus(ctx context.Context, owner string) (*MarketStatus
 
 	today := s.businessToday()
 	toAt, _ := time.ParseInLocation(ledgerDateLayout, today, ledgerZone)
+	toAt = s.quoteCutoff(toAt)
 	fromAt := toAt.AddDate(0, 0, -30)
-	rows, err := s.repo.ListQuotes(ctx, symbols, fromAt.Format(ledgerDateLayout), today)
+	rows, err := s.repo.ListQuotes(ctx, symbols, fromAt.Format(ledgerDateLayout), toAt.Format(ledgerDateLayout))
 	if err != nil {
 		return nil, err
 	}

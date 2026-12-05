@@ -7,13 +7,12 @@ import (
 	"peak/libs/logger"
 )
 
-func TestNewFallsBackOnInvalidSyncAt(t *testing.T) {
-	s := New(nil, logger.New(false), "not-a-time")
-	if s.at != defaultSyncAt {
-		t.Fatalf("fallback sync at = %v, want %v", s.at, defaultSyncAt)
+func TestNewDefaults(t *testing.T) {
+	if got := New(nil, logger.New(false), 0).at; got != DefaultSyncAt {
+		t.Fatalf("default sync at = %v, want %v", got, DefaultSyncAt)
 	}
-	if got := New(nil, logger.New(false), "18:30").at; got != 18*time.Hour+30*time.Minute {
-		t.Fatalf("parsed sync at = %v", got)
+	if got := New(nil, logger.New(false), 18*time.Hour+30*time.Minute).at; got != 18*time.Hour+30*time.Minute {
+		t.Fatalf("sync at = %v", got)
 	}
 }
 
@@ -23,7 +22,7 @@ func TestParseSyncAt(t *testing.T) {
 		want time.Duration
 		ok   bool
 	}{
-		{"", defaultSyncAt, true},
+		{"", DefaultSyncAt, true},
 		{"18:00", 18 * time.Hour, true},
 		{"09:05", 9*time.Hour + 5*time.Minute, true},
 		{"21:30", 21*time.Hour + 30*time.Minute, true},
@@ -31,9 +30,9 @@ func TestParseSyncAt(t *testing.T) {
 		{"abc", 0, false},
 	}
 	for _, tc := range cases {
-		got, err := parseSyncAt(tc.raw)
+		got, err := ParseSyncAt(tc.raw)
 		if (err == nil) != tc.ok || (tc.ok && got != tc.want) {
-			t.Fatalf("parseSyncAt(%q) = %v, %v; want %v, ok=%v", tc.raw, got, err, tc.want, tc.ok)
+			t.Fatalf("ParseSyncAt(%q) = %v, %v; want %v, ok=%v", tc.raw, got, err, tc.want, tc.ok)
 		}
 	}
 }

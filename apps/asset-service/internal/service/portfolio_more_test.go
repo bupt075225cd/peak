@@ -26,11 +26,14 @@ type quoteSourceProvider struct {
 	name   string
 	source string
 	price  int64
+	from   string
+	to     string
 }
 
-func (p quoteSourceProvider) Name() string { return p.name }
+func (p *quoteSourceProvider) Name() string { return p.name }
 
-func (p quoteSourceProvider) FetchDaily(_ context.Context, symbols []string, from, to time.Time) ([]marketdata.Quote, error) {
+func (p *quoteSourceProvider) FetchDaily(_ context.Context, symbols []string, from, to time.Time) ([]marketdata.Quote, error) {
+	p.from, p.to = from.Format(marketdata.DateLayout), to.Format(marketdata.DateLayout)
 	out := make([]marketdata.Quote, 0, len(symbols)*7)
 	for _, day := range marketdata.TradingDays(from, to) {
 		for _, symbol := range symbols {

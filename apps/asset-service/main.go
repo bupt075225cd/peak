@@ -72,12 +72,20 @@ func main() {
 		observability.RegisterDBStats(sqlDB, "asset-service")
 	}
 
+	// 行情每日同步时刻与「当日行情就绪」时刻保持一致：收盘前不抓取今天。
+	quoteReadyAt, aerr := syncer.ParseSyncAt(cfg.String("marketdata.sync_at", "21:00"))
+	if aerr != nil {
+		appLog.Warn("invalid marketdata.sync_at, fallback to 21:00", zap.String("error", aerr.Error()))
+		quoteReadyAt = syncer.DefaultSyncAt
+	}
+
 	repo := repository.New(db)
 	svc := service.New(repo, keys, service.Options{
 		ReauthWindow:      durationOr(cfg.String("security.reauth_window", "5m"), 5*time.Minute),
 		MaxItems:          cfg.Int("security.max_items", 2000),
 		MaxReturnRecords:  cfg.Int("security.max_return_records", 5000),
 		DeletionGraceDays: cfg.Int("security.deletion_grace_days", domain.LedgerDeletionGraceDays),
+		QuoteReadyAt:      quoteReadyAt,
 	})
 
 	// 行情来源：默认使用真实行情；配置错误直接拒绝启动，避免静默回退到 mock。
@@ -106,7 +114,7 @@ func main() {
 
 	sweeper.New(svc, appLog, durationOr(cfg.String("security.sweeper_interval", "1h"), time.Hour)).
 		Start(context.Background())
-	syncer.New(svc, appLog, cfg.String("marketdata.sync_at", "21:00")).
+	syncer.New(svc, appLog, quoteReadyAt).
 		Start(context.Background())
 
 	h := handler.New(svc)

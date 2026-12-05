@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	// defaultSyncAt 默认同步时刻（东八区）：A 股/港股已收盘，场外基金净值大多已更新。
-	defaultSyncAt = 21 * time.Hour
+	// DefaultSyncAt 默认同步时刻（东八区 21:00）：A 股/港股已收盘，场外基金净值大多已更新。
+	DefaultSyncAt = 21 * time.Hour
 	// syncZoneOffset 业务时区偏移，与账本「今天」的判定保持一致。
 	syncZoneOffset = 8 * 3600
 )
@@ -33,15 +33,12 @@ type Syncer struct {
 	at  time.Duration // 每日同步时刻，自 00:00 起的偏移
 }
 
-// New 创建同步器。at 为 HH:MM 格式，非法值回退到 21:00。
-func New(svc *service.Service, log *logger.Logger, at string) *Syncer {
-	offset, err := parseSyncAt(at)
-	if err != nil {
-		log.Warn("invalid marketdata.sync_at, fallback to 21:00",
-			zap.String("value", at), zap.String("error", err.Error()))
-		offset = defaultSyncAt
+// New 创建同步器。at 为自 00:00 起的偏移，非正值回退到 21:00。
+func New(svc *service.Service, log *logger.Logger, at time.Duration) *Syncer {
+	if at <= 0 {
+		at = DefaultSyncAt
 	}
-	return &Syncer{svc: svc, log: log, at: offset}
+	return &Syncer{svc: svc, log: log, at: at}
 }
 
 // Start 启动后台同步：已过当日同步时刻则立即补一次，之后每天定时执行。
@@ -81,11 +78,11 @@ func scheduledAt(now time.Time, at time.Duration) time.Time {
 	return time.Date(year, month, day, 0, 0, 0, 0, now.Location()).Add(at)
 }
 
-// parseSyncAt 解析 HH:MM 为自 00:00 起的偏移。
-func parseSyncAt(raw string) (time.Duration, error) {
+// ParseSyncAt 解析 HH:MM 为自 00:00 起的偏移。
+func ParseSyncAt(raw string) (time.Duration, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return defaultSyncAt, nil
+		return DefaultSyncAt, nil
 	}
 	parsed, err := time.Parse("15:04", raw)
 	if err != nil {
