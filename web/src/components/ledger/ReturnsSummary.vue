@@ -61,7 +61,6 @@ const twrTone = computed(() => TONE_CLASS[props.hidden ? 'flat' : toneOf(props.t
           <Eye v-else class="h-4 w-4" />
         </button>
       </div>
-      <span class="rounded-full bg-white/60 px-3 py-1 text-xs text-ink-soft">投资理财口径</span>
     </div>
 
     <p

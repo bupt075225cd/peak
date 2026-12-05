@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   deleteCashAdjustment: vi.fn(),
   downloadBlob: vi.fn(),
   watermarkDataURL: vi.fn(),
+  composeReturnsImage: vi.fn(),
 }))
 
 // 只替换页面用到的接口，避免 importActual 触发 api/index → useAuth → localStorage。
@@ -49,6 +50,10 @@ vi.mock('../utils/watermark', () => ({
   watermarkDataURL: mocks.watermarkDataURL,
   dataURLToBlob: () => new Blob(['x'], { type: 'image/png' }),
   ledgerMark: () => 'AB12CD · 2026.11.25',
+}))
+
+vi.mock('../utils/returnsImage', () => ({
+  composeReturnsImage: mocks.composeReturnsImage,
 }))
 
 // 图表依赖 canvas，测试用 stub 暴露导出方法。
@@ -200,6 +205,7 @@ beforeEach(() => {
     status: { provider: 'mock', last_quote_date: '2026-11-23', tracked_symbols: 1, coverage_percent: 100, missing_dates: [] },
   })
   mocks.watermarkDataURL.mockResolvedValue('data:image/png;base64,QQ==')
+  mocks.composeReturnsImage.mockResolvedValue('data:image/png;base64,COMPOSED')
 })
 
 describe('LedgerReturns.vue 收益页（自动核算）', () => {
@@ -420,12 +426,20 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(mocks.getReturns).toHaveBeenCalledTimes(2)
   })
 
-  it('下载收益图时叠加会话水印', async () => {
+  it('下载收益图时合并指标摘要并叠加会话水印', async () => {
     const wrapper = await mountView()
     await wrapper.find('[data-test="download-returns"]').trigger('click')
     await flushPromises()
 
-    expect(mocks.watermarkDataURL).toHaveBeenCalledWith('data:image/png;base64,QQ==', 'AB12CD · 2026.11.25')
+    expect(mocks.composeReturnsImage).toHaveBeenCalledWith('data:image/png;base64,QQ==', {
+      assetCents: 782_405_131,
+      cumulativeReturnCents: 273_471_618,
+      mwr: 0.5566,
+      twr: 0.4123,
+      annualized: 0.0498,
+      hidden: false,
+    })
+    expect(mocks.watermarkDataURL).toHaveBeenCalledWith('data:image/png;base64,COMPOSED', 'AB12CD · 2026.11.25')
     expect(mocks.downloadBlob).toHaveBeenCalledWith(expect.any(Blob), expect.stringContaining('收益记录-'))
   })
 

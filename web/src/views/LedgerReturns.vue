@@ -54,6 +54,7 @@ import {
 import { useLedgerMeta } from '../composables/useLedgerMeta'
 import { useLedgerPrivacy } from '../composables/useLedgerPrivacy'
 import { todayISODate } from '../utils/returns'
+import { composeReturnsImage } from '../utils/returnsImage'
 import { dataURLToBlob, downloadBlob, ledgerMark, watermarkDataURL } from '../utils/watermark'
 
 const { meta, accepting, error: metaError, consentRequired, load, accept, visibleMembers, loadMembers } = useLedgerMeta()
@@ -298,7 +299,17 @@ async function handleDownload() {
       error.value = '图表尚未绘制完成，请稍后再试'
       return
     }
-    const marked = await watermarkDataURL(dataUrl, ledgerMark())
+    const current = view.value
+    if (!current) return
+    const composed = await composeReturnsImage(dataUrl, {
+      assetCents: current.asset_cents,
+      cumulativeReturnCents: current.cumulative_return_cents,
+      mwr: current.mwr,
+      twr: current.twr,
+      annualized: current.annualized,
+      hidden: hidden.value,
+    })
+    const marked = await watermarkDataURL(composed, ledgerMark())
     downloadBlob(dataURLToBlob(marked), `收益记录-${todayISODate()}.png`)
   } catch (err) {
     console.error('导出收益图失败', err)
