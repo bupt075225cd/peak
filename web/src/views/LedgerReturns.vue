@@ -314,7 +314,7 @@ async function handleDownload() {
     <div class="mx-auto max-w-6xl px-6 py-8">
       <header class="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 class="text-2xl font-semibold tracking-tight text-ink">收益</h1>
+          <h1 class="text-2xl font-semibold tracking-tight text-ink">投资收益</h1>
           <p class="mt-1.5 text-sm text-ink-soft">记交易与资金，行情、市值与收益自动核算。</p>
         </div>
         <div class="relative flex flex-wrap items-center gap-2">
