@@ -21,6 +21,28 @@ func (p fixedProvider) FetchDaily(context.Context, []string, time.Time, time.Tim
 	return nil, nil
 }
 
+// quoteSourceProvider 为区间内每个工作日返回固定价格的行情，用于验证来源替换与回补。
+type quoteSourceProvider struct {
+	name   string
+	source string
+	price  int64
+}
+
+func (p quoteSourceProvider) Name() string { return p.name }
+
+func (p quoteSourceProvider) FetchDaily(_ context.Context, symbols []string, from, to time.Time) ([]marketdata.Quote, error) {
+	out := make([]marketdata.Quote, 0, len(symbols)*7)
+	for _, day := range marketdata.TradingDays(from, to) {
+		for _, symbol := range symbols {
+			out = append(out, marketdata.Quote{
+				Symbol: symbol, TradeDate: day.Format(marketdata.DateLayout),
+				PriceScaled: p.price, Source: p.source,
+			})
+		}
+	}
+	return out, nil
+}
+
 func TestTradesAndCashAccount(t *testing.T) {
 	svc, owner := seedService(t)
 	ctx := t.Context()

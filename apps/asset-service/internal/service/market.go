@@ -41,8 +41,13 @@ func (s *Service) EnsureQuotes(ctx context.Context, symbols []string, from, to s
 	if err != nil {
 		return err
 	}
+	// 离线 mock 行情不得冒充真实行情：接入真实来源后，历史 mock 点视为缺失并回补。
+	ignoreOffline := s.QuoteProviderName() != marketdata.QuoteProviderMock
 	have := make(map[string]map[string]bool, len(symbols))
 	for _, quote := range existing {
+		if ignoreOffline && quote.Source == marketdata.QuoteProviderMock {
+			continue
+		}
 		if have[quote.Symbol] == nil {
 			have[quote.Symbol] = map[string]bool{}
 		}

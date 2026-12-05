@@ -30,19 +30,25 @@ type Provider interface {
 
 // Config 行情来源配置。
 type Config struct {
-	// Provider 来源名：mock / sina / tushare。
+	// Provider 来源名：tencent（默认，真实行情）/ mock（仅离线测试）。
 	Provider string
+	// Endpoint 覆盖腾讯 K 线地址（内网代理或测试用）。
+	Endpoint string
+	// FundEndpoint 覆盖场外基金净值地址（内网代理或测试用）。
+	FundEndpoint string
+	// Timeout 单次上游请求超时，默认 5s。
+	Timeout time.Duration
 }
 
 // New 按配置创建行情来源。
 func New(cfg Config) (Provider, error) {
 	switch cfg.Provider {
-	case "", "mock":
+	case "", QuoteProviderTencent:
+		return NewTencent(cfg), nil
+	case QuoteProviderMock:
 		return NewMock(), nil
-	case "sina", "tushare":
-		return nil, fmt.Errorf("行情来源 %q 尚未接入，请先使用 mock", cfg.Provider)
 	default:
-		return nil, fmt.Errorf("未知的行情来源: %q", cfg.Provider)
+		return nil, fmt.Errorf("未知的行情来源: %q（可选 tencent / mock）", cfg.Provider)
 	}
 }
 

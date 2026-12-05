@@ -283,3 +283,30 @@ func TestEnsureQuotesIdempotent(t *testing.T) {
 		t.Fatalf("status = %+v, %v", status, err)
 	}
 }
+
+func TestEnsureQuotesReplacesOfflineHistory(t *testing.T) {
+	svc, owner := seedService(t)
+	ctx := t.Context()
+	if _, err := svc.CreateAsset(ctx, owner, "t", AssetInput{Symbol: "600519"}); err != nil {
+		t.Fatalf("asset: %v", err)
+	}
+	// 默认 mock 来源先写入离线行情。
+	if err := svc.EnsureQuotes(ctx, []string{"600519"}, "2026-01-05", "2026-01-09"); err != nil {
+		t.Fatalf("ensure mock quotes: %v", err)
+	}
+
+	// 切换到真实来源后，mock 历史点视为缺失并由真实来源覆盖。
+	svc.SetQuoteProvider(quoteSourceProvider{name: "tencent", source: "tencent", price: 1_234_500})
+	if err := svc.EnsureQuotes(ctx, []string{"600519"}, "2026-01-05", "2026-01-09"); err != nil {
+		t.Fatalf("ensure real quotes: %v", err)
+	}
+	rows, err := svc.repo.ListQuotes(ctx, []string{"600519"}, "2026-01-05", "2026-01-09")
+	if err != nil || len(rows) != 5 {
+		t.Fatalf("quotes = %d, %v", len(rows), err)
+	}
+	for _, row := range rows {
+		if row.Source != "tencent" || row.PriceScaled != 1_234_500 {
+			t.Fatalf("row not replaced: %+v", row)
+		}
+	}
+}

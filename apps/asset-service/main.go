@@ -80,13 +80,16 @@ func main() {
 		DeletionGraceDays: cfg.Int("security.deletion_grace_days", domain.LedgerDeletionGraceDays),
 	})
 
-	// 行情来源：配置可切换，失败时回退离线 mock（不让行情拖垮服务启动）。
+	// 行情来源：默认使用真实行情；配置错误直接拒绝启动，避免静默回退到 mock。
 	quoteProvider, qerr := marketdata.New(marketdata.Config{
-		Provider: cfg.String("marketdata.provider", "mock"),
+		Provider:     cfg.String("marketdata.provider", marketdata.QuoteProviderTencent),
+		Endpoint:     cfg.String("marketdata.kline_endpoint", ""),
+		FundEndpoint: cfg.String("marketdata.fund_endpoint", ""),
+		Timeout:      durationOr(cfg.String("marketdata.timeout", "5s"), 5*time.Second),
 	})
 	if qerr != nil {
-		appLog.Warn("market data provider unavailable, fallback to mock", zap.String("error", qerr.Error()))
-		quoteProvider = marketdata.NewMock()
+		appLog.Error("market data provider invalid", zap.String("error", qerr.Error()))
+		panic(qerr)
 	}
 	svc.SetQuoteProvider(quoteProvider)
 

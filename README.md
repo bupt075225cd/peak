@@ -248,18 +248,22 @@ make stop-sqlite                             # 停止服务并清空 /tmp/peak-r
 
 ### 行情与资产名称来源
 
-资产名称检索与行情价格是两套独立来源，均由 `asset-service` 配置切换，失败自动降级为本地数据：
+资产名称检索与行情价格是两套独立来源，均由 `asset-service` 配置切换，失败自动降级为最近可用数据：
 
 | 配置项 | 取值 | 说明 |
 | --- | --- | --- |
 | `marketdata.symbol_source` | `eastmoney`（默认）/ `mock` | 全市场代码/名称联想；命中结果写回 `market_symbols` 作缓存，`mock` 只用本地字典 |
 | `marketdata.symbol_endpoint` | 空 / URL | 覆盖检索地址（内网代理或测试） |
-| `marketdata.provider` | `mock`（默认）/ `sina` / `tushare` | 每日收盘价；`sina`/`tushare` 尚未接入 |
+| `marketdata.provider` | `tencent`（默认）/ `mock` | 每日不复权收盘价/净值；`tencent` 走腾讯公开 K 线，覆盖沪深/北/港/美、场内基金与债券，场外基金回退东方财富基金净值；`mock` 仅用于离线测试 |
+| `marketdata.kline_endpoint` / `marketdata.fund_endpoint` | 空 / URL | 覆盖行情/基金净值地址（内网代理或测试） |
+| `marketdata.timeout` | 默认 `5s` | 单次上游请求超时 |
 | `marketdata.sync_interval` | 默认 `30m` | 定时补齐最近一周行情缺口 |
 
-检索关键字只包含公开证券代码/名称，由服务端请求（浏览器不直连第三方）；单次超时 3s，
-远端不可用时返回本地字典结果，不阻塞录入。环境变量对应 `MARKETDATA_SYMBOL_SOURCE`、
-`MARKETDATA_SYMBOL_ENDPOINT`、`MARKETDATA_PROVIDER`、`MARKETDATA_SYNC_INTERVAL`。
+检索关键字与行情请求只包含公开证券代码/日期，由服务端发起，浏览器不直连第三方，也不携带持仓、
+金额或用户标识；行情失败时收益页降级为最近可用价并提示缺失日期，不阻塞页面。环境变量对应
+`MARKETDATA_SYMBOL_SOURCE`、`MARKETDATA_SYMBOL_ENDPOINT`、`MARKETDATA_PROVIDER`、
+`MARKETDATA_KLINE_ENDPOINT`、`MARKETDATA_FUND_ENDPOINT`、`MARKETDATA_TIMEOUT`、
+`MARKETDATA_SYNC_INTERVAL`。测试与离线环境显式设置 `MARKETDATA_PROVIDER=mock`。
 
 ## AI 识别服务（provider 可配置切换）
 
