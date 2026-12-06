@@ -427,7 +427,7 @@ export interface ReturnsFlowMark {
   cumulative_return_cents: number
 }
 
-/** 期末持仓（数量 1e4 定点，金额单位分）。同一标的按成员拆行，member_id 为空表示未归属。 */
+/** 期末持仓（数量 1e4 定点，金额单位分）。同一标的按成员拆行，member_id 为空表示「我」（未归属）。 */
 export interface ReturnsPosition {
   asset_id: number
   symbol: string
@@ -516,7 +516,7 @@ export interface CashFlowInput {
 export async function getReturns(params?: {
   from?: string
   to?: string
-  /** 归属成员筛选：省略表示全部，0 表示未归属。 */
+  /** 归属成员筛选：省略表示全部，0 表示「我」（未归属）。 */
   member_id?: number
 }): Promise<LedgerReturns> {
   const { data } = await http.get<ApiResponse<LedgerReturns>>('/ledger/returns', { params })

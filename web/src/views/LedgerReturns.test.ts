@@ -332,7 +332,7 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     const wrapper = await mountView()
     const filter = wrapper.find('[data-test="returns-member-filter"]')
 
-    expect(filter.findAll('option').map((item) => item.text())).toEqual(['全部成员', '张三', '未归属'])
+    expect(filter.findAll('option').map((item) => item.text())).toEqual(['全部成员', '张三', '我'])
 
     mocks.getReturns.mockClear()
     await filter.setValue('1')

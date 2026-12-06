@@ -104,7 +104,7 @@ const memberOptions = computed(() => {
   const options = new Map<string, string>()
   const add = (id: number | null | undefined, name: string | undefined) => {
     const key = id == null ? '0' : String(id)
-    if (!options.has(key)) options.set(key, name || '未归属')
+    if (!options.has(key)) options.set(key, name || '我')
   }
   for (const item of trades.value) add(item.member_id, item.member_name)
   for (const item of flows.value) add(item.member_id, item.member_name)

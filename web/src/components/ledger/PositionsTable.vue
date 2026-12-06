@@ -24,7 +24,7 @@ const memberOptions = computed(() => {
   const options = new Map<string, string>()
   for (const row of props.positions) {
     const key = memberKeyOf(row)
-    if (!options.has(key)) options.set(key, row.member_name || '未归属')
+    if (!options.has(key)) options.set(key, row.member_name || '我')
   }
   return [...options.entries()].map(([key, label]) => ({ key, label }))
 })
@@ -108,7 +108,7 @@ const scaled = (value: number) => (props.hidden ? MONEY_MASK : formatScaled(valu
               >
                 {{ row.member_name }}
               </span>
-              <span v-else class="text-[11px] text-ink-faint" data-test="position-member">未归属</span>
+              <span v-else class="text-[11px] text-ink-faint" data-test="position-member">我</span>
             </td>
             <td class="py-2.5 text-right tabular-nums text-ink-soft" data-test="position-shares">
               {{ scaled(row.shares_scaled) }} {{ unitOf(row.kind) }}
