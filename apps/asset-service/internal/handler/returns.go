@@ -1,6 +1,9 @@
 package handler
 
 import (
+	"strconv"
+	"strings"
+
 	"github.com/gin-gonic/gin"
 
 	"peak/apps/asset-service/internal/service"
@@ -55,12 +58,30 @@ func (h *Handler) returns(c *gin.Context) {
 	if !ok {
 		return
 	}
-	view, err := h.svc.ReturnsRange(c.Request.Context(), owner, c.Query("from"), c.Query("to"))
+	memberID, err := parseMemberFilter(c.Query("member_id"))
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	view, err := h.svc.ReturnsRangeForMember(c.Request.Context(), owner, c.Query("from"), c.Query("to"), memberID)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
 	httpx.OK(c, view)
+}
+
+// parseMemberFilter 解析收益页的成员筛选：空值表示全部，0 表示未归属成员。
+func parseMemberFilter(raw string) (*uint64, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	id, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil {
+		return nil, errors.New(errors.CodeInvalidArgument, "member_id 参数无效")
+	}
+	return &id, nil
 }
 
 func (h *Handler) searchSymbols(c *gin.Context) {

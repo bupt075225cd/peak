@@ -1,6 +1,7 @@
 package service
 
 import (
+	"math"
 	"testing"
 
 	"peak/libs/domain"
@@ -100,6 +101,16 @@ func TestComputePortfolioAssetSeries(t *testing.T) {
 	}
 	if moutai.CumulativeReturnCents != 36_850 {
 		t.Fatalf("moutai cumulative = %d", moutai.CumulativeReturnCents)
+	}
+	// 资产级指标：期末市值、区间天数、TWR/MWR/年化。
+	if moutai.ValueCents != 84_000 || moutai.Days != 5 {
+		t.Fatalf("moutai summary = %+v", moutai)
+	}
+	if moutai.TWR == nil || math.Abs(*moutai.TWR-0.48912286324786325) > 1e-9 {
+		t.Fatalf("moutai twr = %v", moutai.TWR)
+	}
+	if moutai.MWR == nil || moutai.Annualized == nil {
+		t.Fatalf("moutai mwr = %v annualized = %v", moutai.MWR, moutai.Annualized)
 	}
 
 	// 已实现收益 + 未实现收益 + 分红应等于资产曲线终值。

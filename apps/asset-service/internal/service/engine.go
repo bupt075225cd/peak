@@ -37,7 +37,14 @@ type AssetReturnsSeries struct {
 	Name                  string         `json:"name"`
 	Kind                  string         `json:"kind"`
 	CumulativeReturnCents int64          `json:"cumulative_return_cents"`
-	Series                []ReturnsPoint `json:"series"`
+	// ValueCents 为期末持仓市值；MWR/TWR/Annualized 为该资产自身口径，
+	// 数据不足时为 null。
+	ValueCents int64          `json:"value_cents"`
+	MWR        *float64       `json:"mwr"`
+	Annualized *float64       `json:"annualized"`
+	TWR        *float64       `json:"twr"`
+	Days       int            `json:"days"`
+	Series     []ReturnsPoint `json:"series"`
 }
 
 // portfolioData 估值引擎的输入（全部为解密后的视图）。
@@ -315,13 +322,19 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 		if name == "" {
 			name = symbol
 		}
-		result.assetSeries = append(result.assetSeries, AssetReturnsSeries{
+		last := series[len(series)-1]
+		item := AssetReturnsSeries{
 			Symbol:                symbol,
 			Name:                  name,
 			Kind:                  st.kind,
-			CumulativeReturnCents: series[len(series)-1].CumulativeReturnCents,
+			CumulativeReturnCents: last.CumulativeReturnCents,
+			ValueCents:            last.ValueCents,
+			TWR:                   assetTWR(series),
+			Days:                  daysBetween(series[0].Date, last.Date) + 1,
 			Series:                series,
-		})
+		}
+		item.MWR, item.Annualized = assetReturnsMetrics(series)
+		result.assetSeries = append(result.assetSeries, item)
 	}
 	sort.Slice(result.assetSeries, func(i, j int) bool {
 		return result.assetSeries[i].Symbol < result.assetSeries[j].Symbol
@@ -424,6 +437,60 @@ func reduceMemberShares(st *positionState, memberID *uint64, shares int64) {
 			delete(st.members, key)
 		}
 	}
+}
+
+// assetTWR 按资产累计收益曲线的逐日盈亏计算时间加权收益率：
+// 日收益 = (累计收益_t - 累计收益_{t-1}) / 市值_{t-1}，买卖与分红已体现在
+// 累计收益中，不会因为资金进出抬高收益率。
+func assetTWR(series []ReturnsPoint) *float64 {
+	if len(series) < 2 {
+		return nil
+	}
+	growth := 1.0
+	for i := 1; i < len(series); i++ {
+		prev := series[i-1].ValueCents
+		if prev <= 0 {
+			continue
+		}
+		pnl := series[i].CumulativeReturnCents - series[i-1].CumulativeReturnCents
+		ratio := float64(pnl) / float64(prev)
+		if ratio > -1 && ratio < 100 {
+			growth *= 1 + ratio
+		}
+	}
+	value := growth - 1
+	return &value
+}
+
+// assetCashFlows 从累计收益曲线还原该资产的逐日净现金流：
+// 资产净现金增加（卖出/分红）视为资金转出，减少（买入/费用）视为投入。
+func assetCashFlows(series []ReturnsPoint) []CashFlowView {
+	flows := make([]CashFlowView, 0, len(series))
+	prevNet := int64(0)
+	for _, point := range series {
+		net := point.CumulativeReturnCents - point.ValueCents
+		delta := net - prevNet
+		prevNet = net
+		switch {
+		case delta < 0:
+			flows = append(flows, CashFlowView{FlowDate: point.Date, Direction: domain.LedgerFlowIn, AmountCents: -delta})
+		case delta > 0:
+			flows = append(flows, CashFlowView{FlowDate: point.Date, Direction: domain.LedgerFlowOut, AmountCents: delta})
+		}
+	}
+	return flows
+}
+
+// assetReturnsMetrics 用资产自身现金流求解 MWR 与年化收益率。
+func assetReturnsMetrics(series []ReturnsPoint) (*float64, *float64) {
+	if len(series) < 2 {
+		return nil, nil
+	}
+	valuations := make([]ValuationView, 0, len(series))
+	for _, point := range series {
+		valuations = append(valuations, ValuationView{ValueDate: point.Date, ValueCents: point.ValueCents})
+	}
+	return computeReturnsMetrics(valuations, assetCashFlows(series))
 }
 
 // sharesValueCents 份额 × 价格 → 分（整数运算，四舍五入）。

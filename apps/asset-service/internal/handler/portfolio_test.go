@@ -253,3 +253,29 @@ func TestPortfolioEndpoints(t *testing.T) {
 		t.Fatalf("refresh quotes = %d", w.Code)
 	}
 }
+
+// 收益接口 member_id 参数：非法值拒绝，0 表示只看未归属记录。
+func TestReturnsMemberFilterParam(t *testing.T) {
+	e := setup(t)
+	const uid = 31
+	e.consent(t, uid)
+
+	if w, _ := e.call(t, http.MethodGet, "/api/ledger/returns?member_id=abc", uid, "", nil); w.Code != http.StatusBadRequest {
+		t.Fatalf("bad member_id = %d", w.Code)
+	}
+	w, resp := e.call(t, http.MethodGet, "/api/ledger/returns?member_id=0", uid, "", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("unowned returns: %d %s", w.Code, w.Body.String())
+	}
+	var view struct {
+		Positions []struct {
+			Symbol string `json:"symbol"`
+		} `json:"positions"`
+	}
+	if err := json.Unmarshal(resp.Data, &view); err != nil {
+		t.Fatalf("decode returns: %v", err)
+	}
+	if len(view.Positions) != 0 {
+		t.Fatalf("unowned positions = %+v", view.Positions)
+	}
+}

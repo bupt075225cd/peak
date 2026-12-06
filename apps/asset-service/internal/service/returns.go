@@ -464,10 +464,15 @@ func (s *Service) Returns(ctx context.Context, owner string) (*ReturnsView, erro
 }
 
 // ReturnsRange 按 [from, to] 计算收益；空值表示从首笔记录到今天。
-//
-// 链路：交易 + 资金流水 + 现金调整 + 期初现金 → 持仓与现金 → 每日市值 →
-// 累计收益 / TWR / MWR；行情缺失时按最近可用价前向填充，并在 MissingDates 中暴露。
 func (s *Service) ReturnsRange(ctx context.Context, owner, from, to string) (*ReturnsView, error) {
+	return s.ReturnsRangeForMember(ctx, owner, from, to, nil)
+}
+
+// ReturnsRangeForMember 在 ReturnsRange 基础上按成员过滤。
+//
+// memberID 为 nil 表示组合全部记录；指向 0 表示未归属成员，其余为成员 ID。
+// 成员口径下期初现金与组合级手工校准不属于任何成员，因此不参与计算。
+func (s *Service) ReturnsRangeForMember(ctx context.Context, owner, from, to string, memberID *uint64) (*ReturnsView, error) {
 	if err := s.ensureConsent(ctx, s.repo, owner); err != nil {
 		return nil, err
 	}
@@ -494,6 +499,13 @@ func (s *Service) ReturnsRange(ctx context.Context, owner, from, to string) (*Re
 	overrides, err := s.ListValuations(ctx, owner)
 	if err != nil {
 		return nil, err
+	}
+	if memberID != nil {
+		trades = filterTradesByMember(trades, memberID)
+		flows = filterFlowsByMember(flows, memberID)
+		adjusts = filterAdjustsByMember(adjusts, memberID)
+		opening = &CashAccountView{}
+		overrides = nil
 	}
 
 	view := &ReturnsView{
@@ -623,6 +635,48 @@ func (s *Service) ReturnsRange(ctx context.Context, owner, from, to string) (*Re
 	}
 	view.MWR, view.Annualized = computeReturnsMetrics(pseudo, flows)
 	return view, nil
+}
+
+// memberFilterMatches 判断记录归属是否命中筛选：filter 为 nil 表示不筛选，
+// 指向 0 表示只看未归属记录，其余按成员 ID 精确匹配。
+func memberFilterMatches(id, filter *uint64) bool {
+	if filter == nil {
+		return true
+	}
+	if *filter == 0 {
+		return id == nil
+	}
+	return id != nil && *id == *filter
+}
+
+func filterTradesByMember(items []TradeView, filter *uint64) []TradeView {
+	out := make([]TradeView, 0, len(items))
+	for _, item := range items {
+		if memberFilterMatches(item.MemberID, filter) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func filterFlowsByMember(items []CashFlowView, filter *uint64) []CashFlowView {
+	out := make([]CashFlowView, 0, len(items))
+	for _, item := range items {
+		if memberFilterMatches(item.MemberID, filter) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func filterAdjustsByMember(items []CashAdjustmentView, filter *uint64) []CashAdjustmentView {
+	out := make([]CashAdjustmentView, 0, len(items))
+	for _, item := range items {
+		if memberFilterMatches(item.MemberID, filter) {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 // earliestDate 返回所有事件的首次发生日；无事件返回空串。

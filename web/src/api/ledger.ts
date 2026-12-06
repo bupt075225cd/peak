@@ -450,6 +450,14 @@ export interface AssetReturnsSeries {
   name: string
   kind: AssetKind
   cumulative_return_cents: number
+  /** 期末持仓市值。 */
+  value_cents: number
+  /** 资产自身口径的收益率；数据不足时为空。 */
+  mwr: number | null
+  annualized: number | null
+  twr: number | null
+  /** 资产首个估值日至最后一个估值日的天数（含首尾）。 */
+  days: number
   series: ReturnsPoint[]
 }
 
@@ -505,7 +513,12 @@ export interface CashFlowInput {
 }
 
 /** 收益页聚合：指标 + 累计收益序列 + 资金进出标记 + 持仓。 */
-export async function getReturns(params?: { from?: string; to?: string }): Promise<LedgerReturns> {
+export async function getReturns(params?: {
+  from?: string
+  to?: string
+  /** 归属成员筛选：省略表示全部，0 表示未归属。 */
+  member_id?: number
+}): Promise<LedgerReturns> {
   const { data } = await http.get<ApiResponse<LedgerReturns>>('/ledger/returns', { params })
   const payload = data.data as LedgerReturns
   return {
@@ -513,7 +526,17 @@ export async function getReturns(params?: { from?: string; to?: string }): Promi
     series: payload?.series ?? [],
     flows: payload?.flows ?? [],
     positions: payload?.positions ?? [],
-    asset_series: payload?.asset_series ?? [],
+    asset_series: (payload?.asset_series ?? []).map((item) => {
+      const last = item.series?.[item.series.length - 1]
+      return {
+        ...item,
+        value_cents: item.value_cents ?? last?.value_cents ?? 0,
+        mwr: item.mwr ?? null,
+        annualized: item.annualized ?? null,
+        twr: item.twr ?? null,
+        days: item.days ?? 0,
+      }
+    }),
     missing_dates: payload?.missing_dates ?? [],
     override_dates: payload?.override_dates ?? [],
   }

@@ -111,6 +111,93 @@ func TestReturnsRecordsMemberAttribution(t *testing.T) {
 	}
 }
 
+// 收益聚合按成员过滤：成员口径只含自己的交易/流水，且不继承期初现金与组合校准。
+func TestReturnsRangeFiltersByMember(t *testing.T) {
+	svc, owner := seedService(t)
+	ctx := t.Context()
+
+	zhang, err := svc.CreateMember(ctx, owner, "t", "张三")
+	if err != nil {
+		t.Fatalf("create zhang: %v", err)
+	}
+	li, err := svc.CreateMember(ctx, owner, "t", "李四")
+	if err != nil {
+		t.Fatalf("create li: %v", err)
+	}
+	stock, err := svc.CreateAsset(ctx, owner, "t", AssetInput{Symbol: "600519"})
+	if err != nil {
+		t.Fatalf("create stock: %v", err)
+	}
+	bank, err := svc.CreateAsset(ctx, owner, "t", AssetInput{Symbol: "000001"})
+	if err != nil {
+		t.Fatalf("create bank: %v", err)
+	}
+	if _, err := svc.SetCashAccount(ctx, owner, "t", CashAccountView{
+		Currency: domain.LedgerCurrencyCNY, OpeningDate: "2026-01-01", OpeningCents: 9_999_999,
+	}); err != nil {
+		t.Fatalf("opening: %v", err)
+	}
+	for _, in := range []CashFlowInput{
+		{FlowDate: "2026-01-02", Direction: domain.LedgerFlowIn, AmountCents: 1_000_000, MemberID: &zhang.ID},
+		{FlowDate: "2026-01-02", Direction: domain.LedgerFlowIn, AmountCents: 500_000, MemberID: &li.ID},
+	} {
+		if _, err := svc.CreateCashFlow(ctx, owner, "t", in); err != nil {
+			t.Fatalf("create flow: %v", err)
+		}
+	}
+	if _, err := svc.CreateTrade(ctx, owner, "t", TradeInput{
+		AssetID: stock.ID, TradeDate: "2026-01-05", Direction: domain.LedgerTradeBuy,
+		SharesScaled: 1_000_000, PriceScaled: 500_000, MemberID: &zhang.ID,
+	}); err != nil {
+		t.Fatalf("zhang trade: %v", err)
+	}
+	if _, err := svc.CreateTrade(ctx, owner, "t", TradeInput{
+		AssetID: bank.ID, TradeDate: "2026-01-05", Direction: domain.LedgerTradeBuy,
+		SharesScaled: 500_000, PriceScaled: 100_000, MemberID: &li.ID,
+	}); err != nil {
+		t.Fatalf("li trade: %v", err)
+	}
+
+	zhangView, err := svc.ReturnsRangeForMember(ctx, owner, "", "", &zhang.ID)
+	if err != nil {
+		t.Fatalf("zhang returns: %v", err)
+	}
+	if zhangView.CashCents != 500_000 || zhangView.RecordCount != 1 || zhangView.FlowCount != 1 {
+		t.Fatalf("zhang view = %+v", zhangView)
+	}
+	if len(zhangView.Positions) != 1 || zhangView.Positions[0].Symbol != "600519" {
+		t.Fatalf("zhang positions = %+v", zhangView.Positions)
+	}
+	if len(zhangView.AssetSeries) != 1 || zhangView.AssetSeries[0].Symbol != "600519" {
+		t.Fatalf("zhang asset series = %+v", zhangView.AssetSeries)
+	}
+
+	liView, err := svc.ReturnsRangeForMember(ctx, owner, "", "", &li.ID)
+	if err != nil {
+		t.Fatalf("li returns: %v", err)
+	}
+	if liView.CashCents != 450_000 || len(liView.Positions) != 1 || liView.Positions[0].Symbol != "000001" {
+		t.Fatalf("li view = %+v", liView)
+	}
+
+	unowned := uint64(0)
+	unownedView, err := svc.ReturnsRangeForMember(ctx, owner, "", "", &unowned)
+	if err != nil {
+		t.Fatalf("unowned returns: %v", err)
+	}
+	if unownedView.CashCents != 0 || len(unownedView.Positions) != 0 {
+		t.Fatalf("unowned view = %+v", unownedView)
+	}
+
+	all, err := svc.ReturnsRange(ctx, owner, "", "")
+	if err != nil {
+		t.Fatalf("all returns: %v", err)
+	}
+	if len(all.Positions) != 2 {
+		t.Fatalf("all positions = %+v", all.Positions)
+	}
+}
+
 func TestReturnsRecordsRejectUnknownMember(t *testing.T) {
 	svc, owner := seedService(t)
 	ctx := t.Context()

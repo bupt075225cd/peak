@@ -178,6 +178,11 @@ const returnsFixture: LedgerReturnsView = {
       name: '贵州茅台',
       kind: 'stock',
       cumulative_return_cents: 120_000,
+      value_cents: 900_000,
+      mwr: 0.25,
+      annualized: 0.1,
+      twr: 0.2,
+      days: 3347,
       series: [
         { date: '2017-09-24', value_cents: 100_00, cumulative_return_cents: 0 },
         { date: '2026-11-22', value_cents: 900_000, cumulative_return_cents: 120_000 },
@@ -188,6 +193,11 @@ const returnsFixture: LedgerReturnsView = {
       name: '平安银行',
       kind: 'stock',
       cumulative_return_cents: -5_000,
+      value_cents: 50_000,
+      mwr: null,
+      annualized: null,
+      twr: -0.1,
+      days: 3347,
       series: [
         { date: '2017-09-24', value_cents: 100_00, cumulative_return_cents: 0 },
         { date: '2026-11-22', value_cents: 50_000, cumulative_return_cents: -5_000 },
@@ -300,6 +310,34 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(chart.props('series')).toEqual(returnsFixture.series)
     expect(chart.props('flows')).toEqual(returnsFixture.flows)
     expect(wrapper.text()).toContain('资金投入')
+  })
+
+  it('选择资产后指标卡切换为该资产口径', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="returns-asset-filter"]').setValue('600519')
+
+    expect(wrapper.find('[data-test="returns-asset"]').text()).toBe('9,000.00')
+    expect(wrapper.find('[data-test="returns-cumulative"]').text()).toBe('+1,200.00')
+    expect(wrapper.find('[data-test="returns-twr"]').text()).toBe('+20.00%')
+    expect(wrapper.find('[data-test="returns-mwr"]').text()).toBe('+25.00%')
+    expect(wrapper.find('[data-test="returns-annualized"]').text()).toBe('+10.00%')
+
+    await wrapper.find('[data-test="returns-asset-filter"]').setValue('')
+    expect(wrapper.find('[data-test="returns-asset"]').text()).toBe('7,824,051.31')
+    expect(wrapper.find('[data-test="returns-cumulative"]').text()).toBe('+2,734,716.18')
+  })
+
+  it('按归属人筛选并重新加载收益', async () => {
+    mocks.listTrades.mockResolvedValue([{ ...tradeFixture, member_id: 1, member_name: '张三' }])
+    const wrapper = await mountView()
+    const filter = wrapper.find('[data-test="returns-member-filter"]')
+
+    expect(filter.findAll('option').map((item) => item.text())).toEqual(['全部成员', '张三', '未归属'])
+
+    mocks.getReturns.mockClear()
+    await filter.setValue('1')
+    await flushPromises()
+    expect(mocks.getReturns).toHaveBeenCalledWith({ member_id: 1 })
   })
 
   it('单资产导出图带资产范围标签', async () => {

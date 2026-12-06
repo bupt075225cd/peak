@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ChevronDown, Download, Eye, EyeOff, List, Plus, RefreshCw, TrendingUp } from 'lucide-vue-next'
 import AssetDialog from '../components/ledger/AssetDialog.vue'
 import CashAdjustmentDialog from '../components/ledger/CashAdjustmentDialog.vue'
@@ -82,6 +82,7 @@ const cashAdjustOpen = ref(false)
 const calibrationOpen = ref(false)
 const listOpen = ref(false)
 const selectedSymbol = ref('')
+const selectedMember = ref('')
 
 const saving = ref(false)
 const dialogError = ref('')
@@ -99,19 +100,55 @@ const hasOpening = computed(() => !!cash.value?.opening_date)
 const pendingTrades = computed(() => view.value?.pending_trades ?? 0)
 const missingDates = computed(() => view.value?.missing_dates ?? [])
 const assetOptions = computed(() => view.value?.asset_series ?? [])
+const memberOptions = computed(() => {
+  const options = new Map<string, string>()
+  const add = (id: number | null | undefined, name: string | undefined) => {
+    const key = id == null ? '0' : String(id)
+    if (!options.has(key)) options.set(key, name || '未归属')
+  }
+  for (const item of trades.value) add(item.member_id, item.member_name)
+  for (const item of flows.value) add(item.member_id, item.member_name)
+  for (const item of adjustments.value) add(item.member_id, item.member_name)
+  return [...options.entries()].map(([key, label]) => ({ key, label }))
+})
+const selectedMemberLabel = computed(
+  () => memberOptions.value.find((item) => item.key === selectedMember.value)?.label ?? '',
+)
 const positionSymbolCount = computed(
   () => new Set((view.value?.positions ?? []).map((item) => item.symbol)).size,
 )
 const selectedAsset = computed(
   () => assetOptions.value.find((item) => item.symbol === selectedSymbol.value) ?? null,
 )
+const summaryMetrics = computed(() => {
+  const current = view.value
+  if (!current) return null
+  const asset = selectedAsset.value
+  if (!asset) {
+    return {
+      assetCents: current.asset_cents,
+      cumulativeReturnCents: current.cumulative_return_cents,
+      mwr: current.mwr,
+      twr: current.twr,
+      annualized: current.annualized,
+    }
+  }
+  return {
+    assetCents: asset.value_cents,
+    cumulativeReturnCents: asset.cumulative_return_cents,
+    mwr: asset.mwr,
+    twr: asset.twr,
+    annualized: asset.annualized,
+  }
+})
 const chartSeries = computed(() => selectedAsset.value?.series ?? view.value?.series ?? [])
 const chartFlows = computed(() => (selectedAsset.value ? [] : (view.value?.flows ?? [])))
-const chartScopeLabel = computed(() =>
-  selectedAsset.value
+const chartScopeLabel = computed(() => {
+  const scope = selectedAsset.value
     ? `${selectedAsset.value.name || selectedAsset.value.symbol} 累计收益`
-    : '全部资产累计收益',
-)
+    : '全部资产累计收益'
+  return selectedMember.value ? `${selectedMemberLabel.value} · ${scope}` : scope
+})
 const removeMessage = computed(() =>
   removeTarget.value
     ? `删除「${removeTarget.value.label}」后，相关持仓、市值与收益会立即重算，且无法恢复。`
@@ -131,13 +168,16 @@ async function bootstrap() {
   await loadAll()
 }
 
+const memberParams = () =>
+  selectedMember.value === '' ? {} : { member_id: Number(selectedMember.value) }
+
 async function loadAll() {
   loading.value = true
   error.value = ''
   try {
     const [returns, assetList, tradeList, flowList, adjustList, valuationList, cashAccount, marketStatus] =
       await Promise.all([
-        getReturns(),
+        getReturns(memberParams()),
         listAssets(),
         listTrades(),
         listCashFlows(),
@@ -157,12 +197,29 @@ async function loadAll() {
     valuations.value = valuationList
     cash.value = cashAccount
     status.value = marketStatus
+    if (selectedMember.value && !memberOptions.value.some((item) => item.key === selectedMember.value)) {
+      selectedMember.value = ''
+    }
   } catch (err) {
     error.value = errorMessage(err, '加载收益数据失败，请稍后重试')
   } finally {
     loading.value = false
   }
 }
+
+async function reloadReturns() {
+  try {
+    const returns = await getReturns(memberParams())
+    view.value = returns
+    if (selectedSymbol.value && !returns.asset_series.some((item) => item.symbol === selectedSymbol.value)) {
+      selectedSymbol.value = ''
+    }
+  } catch (err) {
+    error.value = errorMessage(err, '加载收益数据失败，请稍后重试')
+  }
+}
+
+watch(selectedMember, reloadReturns)
 
 async function handleAccept() {
   const ok = await accept()
@@ -317,14 +374,14 @@ async function handleDownload() {
       error.value = '图表尚未绘制完成，请稍后再试'
       return
     }
-    const current = view.value
-    if (!current) return
+    const summary = summaryMetrics.value
+    if (!summary) return
     const composed = await composeReturnsImage(dataUrl, {
-      assetCents: current.asset_cents,
-      cumulativeReturnCents: current.cumulative_return_cents,
-      mwr: current.mwr,
-      twr: current.twr,
-      annualized: current.annualized,
+      assetCents: summary.assetCents,
+      cumulativeReturnCents: summary.cumulativeReturnCents,
+      mwr: summary.mwr,
+      twr: summary.twr,
+      annualized: summary.annualized,
       hidden: hidden.value,
       scopeLabel: chartScopeLabel.value,
     })
@@ -457,11 +514,12 @@ async function handleDownload() {
 
       <div v-else-if="view" class="mt-6 space-y-4">
         <ReturnsSummary
-          :asset-cents="view.asset_cents"
-          :cumulative-return-cents="view.cumulative_return_cents"
-          :mwr="view.mwr"
-          :twr="view.twr"
-          :annualized="view.annualized"
+          v-if="summaryMetrics"
+          :asset-cents="summaryMetrics.assetCents"
+          :cumulative-return-cents="summaryMetrics.cumulativeReturnCents"
+          :mwr="summaryMetrics.mwr"
+          :twr="summaryMetrics.twr"
+          :annualized="summaryMetrics.annualized"
           :hidden="hidden"
           :has-foreign="view.has_foreign"
           @toggle-hidden="toggleHidden"
@@ -470,6 +528,18 @@ async function handleDownload() {
         <section class="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-4 text-xs text-ink-soft">
+              <label v-if="memberOptions.length" class="inline-flex items-center gap-1.5">
+                <span class="text-ink-faint">归属人</span>
+                <select
+                  v-model="selectedMember"
+                  class="cursor-pointer rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-ink outline-none focus:border-ledger-ink"
+                  aria-label="按归属成员筛选收益"
+                  data-test="returns-member-filter"
+                >
+                  <option value="">全部成员</option>
+                  <option v-for="item in memberOptions" :key="item.key" :value="item.key">{{ item.label }}</option>
+                </select>
+              </label>
               <label v-if="assetOptions.length" class="inline-flex items-center gap-1.5">
                 <span class="text-ink-faint">展示</span>
                 <select
