@@ -15,6 +15,9 @@ const maxQuoteHistoryDays = 730
 // maxSeriesPoints 收益曲线最多返回的点数，超出后等距降采样。
 const maxSeriesPoints = 2000
 
+// maxAssetSeriesPoints 单资产曲线最多返回的点数；切换资产时无需全量明细。
+const maxAssetSeriesPoints = 600
+
 // defaultQuoteReadyAt 当日行情就绪时刻（东八区 21:00）：A/HK 已收盘，
 // 场外基金净值大多已更新。可由 marketdata.sync_at 覆盖。
 const defaultQuoteReadyAt = 21 * time.Hour

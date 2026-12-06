@@ -22,6 +22,19 @@ type ReturnsPosition struct {
 	StaleDays    int    `json:"stale_days"`
 }
 
+// AssetReturnsSeries 单个资产的累计收益曲线。
+//
+// Series 的 ValueCents 为该资产当日持仓市值，CumulativeReturnCents 为该资产
+// 自首次交易以来的累计收益（未实现 + 已实现 + 分红/费用），不包含组合层面的
+// 外部出入金与手工校准。
+type AssetReturnsSeries struct {
+	Symbol                string         `json:"symbol"`
+	Name                  string         `json:"name"`
+	Kind                  string         `json:"kind"`
+	CumulativeReturnCents int64          `json:"cumulative_return_cents"`
+	Series                []ReturnsPoint `json:"series"`
+}
+
 // portfolioData 估值引擎的输入（全部为解密后的视图）。
 type portfolioData struct {
 	assets    []AssetView
@@ -40,14 +53,15 @@ type quotePoint struct {
 
 // valuationResult 估值引擎输出。
 type valuationResult struct {
-	points    []ReturnsPoint
-	positions []ReturnsPosition
-	cashCents int64
-	twr       *float64
-	valueDate map[string]string // 各标的最后取价日（诊断用）
+	points      []ReturnsPoint
+	assetSeries []AssetReturnsSeries
+	positions   []ReturnsPosition
+	cashCents   int64
+	twr         *float64
+	valueDate   map[string]string // 各标的最后取价日（诊断用）
 }
 
-// positionState 单标的持仓与成本。
+// positionState 单标的持仓、成本与累计收益曲线。
 type positionState struct {
 	name      string
 	kind      string
@@ -55,6 +69,13 @@ type positionState struct {
 	costCents int64
 	lastPrice int64
 	lastDate  string
+	// netCashCents 该标的买卖与分红/费用的累计净现金流：
+	// 买入为负（含费用），卖出为正（扣费用），分红为正、费用/税为负。
+	netCashCents int64
+	traded       bool
+	series       []ReturnsPoint
+	// lastEvent series 中最后一次交易/调整的下标，用于裁剪已清仓曲线。
+	lastEvent int
 }
 
 // computePortfolio 按日期单遍推进，产出每日市值、期末持仓与 TWR。
@@ -72,7 +93,7 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 
 	state := make(map[string]*positionState, len(data.assets))
 	for _, asset := range data.assets {
-		state[asset.Symbol] = &positionState{name: asset.Alias, kind: asset.Kind}
+		state[asset.Symbol] = &positionState{name: asset.Alias, kind: asset.Kind, lastEvent: -1}
 	}
 
 	cash := int64(0)
@@ -92,6 +113,8 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 		}
 
 		var dailyFlow int64
+		// 当日是否有该标的的交易/分红，用于标记资产曲线的最后一个事件点。
+		touched := map[string]bool{}
 		// 外部资金进出：计入净投入，同时作为 TWR 的现金流（买入卖出属于内部转移，不进这里）。
 		for flowIdx < len(data.flows) && data.flows[flowIdx].FlowDate == date {
 			flow := data.flows[flowIdx]
@@ -103,7 +126,20 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 		}
 		// 分红/票息/费用/税：改变现金但不改变净投入，因此体现为收益。
 		for adjustIdx < len(data.adjusts) && data.adjusts[adjustIdx].AdjustDate == date {
-			cash += signedAdjust(data.adjusts[adjustIdx])
+			adjust := data.adjusts[adjustIdx]
+			delta := signedAdjust(adjust)
+			cash += delta
+			if adjust.Symbol != "" {
+				st := state[adjust.Symbol]
+				if st == nil {
+					st = &positionState{lastEvent: -1}
+					state[adjust.Symbol] = st
+				}
+				st.netCashCents += delta
+				if st.traded {
+					touched[adjust.Symbol] = true
+				}
+			}
 			adjustIdx++
 		}
 		for tradeIdx < len(data.trades) && data.trades[tradeIdx].TradeDate == date {
@@ -114,17 +150,21 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 			}
 			st := state[trade.Symbol]
 			if st == nil {
-				st = &positionState{}
+				st = &positionState{lastEvent: -1}
 				state[trade.Symbol] = st
 			}
 			if trade.Direction == domain.LedgerTradeBuy {
 				cash -= trade.AmountCents + trade.FeeCents
+				st.netCashCents -= trade.AmountCents + trade.FeeCents
 				st.shares += trade.SharesScaled
 				st.costCents += trade.AmountCents + trade.FeeCents
 				st.lastPrice, st.lastDate = trade.PriceScaled, trade.TradeDate
+				st.traded = true
+				touched[trade.Symbol] = true
 				continue
 			}
 			cash += trade.AmountCents - trade.FeeCents
+			st.netCashCents += trade.AmountCents - trade.FeeCents
 			if st.shares > 0 {
 				reduce := st.costCents * trade.SharesScaled / st.shares
 				st.costCents -= reduce
@@ -133,6 +173,8 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 			if st.shares <= 0 {
 				st.shares, st.costCents = 0, 0
 			}
+			st.traded = true
+			touched[trade.Symbol] = true
 		}
 
 		// 推进各标的的取价指针到不晚于当日的最近报价。
@@ -145,8 +187,20 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 				idx++
 			}
 			quoteIdx[symbol] = idx
+			assetValue := int64(0)
 			if st.shares > 0 && st.kind != domain.LedgerAssetCash {
-				valueCents += sharesValueCents(st.shares, st.lastPrice)
+				assetValue = sharesValueCents(st.shares, st.lastPrice)
+				valueCents += assetValue
+			}
+			if st.traded && st.kind != domain.LedgerAssetCash {
+				st.series = append(st.series, ReturnsPoint{
+					Date:                  date,
+					ValueCents:            assetValue,
+					CumulativeReturnCents: assetValue + st.netCashCents,
+				})
+				if touched[symbol] {
+					st.lastEvent = len(st.series) - 1
+				}
 			}
 		}
 		if override, ok := data.overrides[date]; ok {
@@ -189,6 +243,31 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 	}
 	sort.Slice(result.positions, func(i, j int) bool {
 		return result.positions[i].ValueCents > result.positions[j].ValueCents
+	})
+
+	for symbol, st := range state {
+		if !st.traded || st.kind == domain.LedgerAssetCash || len(st.series) == 0 {
+			continue
+		}
+		series := st.series
+		// 已清仓的资产把曲线截到最后一个事件日，避免后面拖一条无意义的平线。
+		if st.shares <= 0 && st.lastEvent >= 0 && st.lastEvent+1 < len(series) {
+			series = series[:st.lastEvent+1]
+		}
+		name := st.name
+		if name == "" {
+			name = symbol
+		}
+		result.assetSeries = append(result.assetSeries, AssetReturnsSeries{
+			Symbol:                symbol,
+			Name:                  name,
+			Kind:                  st.kind,
+			CumulativeReturnCents: series[len(series)-1].CumulativeReturnCents,
+			Series:                series,
+		})
+	}
+	sort.Slice(result.assetSeries, func(i, j int) bool {
+		return result.assetSeries[i].Symbol < result.assetSeries[j].Symbol
 	})
 
 	if len(result.points) >= 2 {

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import LedgerReturns from './LedgerReturns.vue'
+import ReturnsChart from '../components/ledger/ReturnsChart.vue'
 import { resetLedgerMetaCache } from '../composables/useLedgerMeta'
 import { useLedgerPrivacy } from '../composables/useLedgerPrivacy'
 import { todayISODate } from '../utils/returns'
@@ -154,6 +155,28 @@ const returnsFixture: LedgerReturnsView = {
       stale_days: 0,
     },
   ],
+  asset_series: [
+    {
+      symbol: '600519',
+      name: '贵州茅台',
+      kind: 'stock',
+      cumulative_return_cents: 120_000,
+      series: [
+        { date: '2017-09-24', value_cents: 100_00, cumulative_return_cents: 0 },
+        { date: '2026-11-22', value_cents: 900_000, cumulative_return_cents: 120_000 },
+      ],
+    },
+    {
+      symbol: '000001',
+      name: '平安银行',
+      kind: 'stock',
+      cumulative_return_cents: -5_000,
+      series: [
+        { date: '2017-09-24', value_cents: 100_00, cumulative_return_cents: 0 },
+        { date: '2026-11-22', value_cents: 50_000, cumulative_return_cents: -5_000 },
+      ],
+    },
+  ],
   last_quote_date: '2026-11-22',
   missing_dates: [],
   override_dates: [],
@@ -226,6 +249,39 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(wrapper.find('[data-test="returns-chart"]').exists()).toBe(true)
   })
 
+  it('可切换全部资产或单个资产的累计收益曲线', async () => {
+    const wrapper = await mountView()
+    const chart = wrapper.findComponent(ReturnsChart)
+    const filter = wrapper.find('[data-test="returns-asset-filter"]')
+
+    expect(filter.findAll('option').map((item) => item.text())).toEqual(['全部资产', '贵州茅台', '平安银行'])
+    expect(chart.props('series')).toEqual(returnsFixture.series)
+    expect(chart.props('flows')).toEqual(returnsFixture.flows)
+
+    await filter.setValue('600519')
+    expect(chart.props('series')).toEqual(returnsFixture.asset_series[0].series)
+    expect(chart.props('flows')).toEqual([])
+    expect(wrapper.text()).toContain('资产累计收益')
+    expect(wrapper.text()).not.toContain('资金投入')
+
+    await filter.setValue('')
+    expect(chart.props('series')).toEqual(returnsFixture.series)
+    expect(chart.props('flows')).toEqual(returnsFixture.flows)
+    expect(wrapper.text()).toContain('资金投入')
+  })
+
+  it('单资产导出图带资产范围标签', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="returns-asset-filter"]').setValue('600519')
+    await wrapper.find('[data-test="download-returns"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.composeReturnsImage).toHaveBeenCalledWith(
+      'data:image/png;base64,QQ==',
+      expect.objectContaining({ scopeLabel: '贵州茅台 累计收益' }),
+    )
+  })
+
   it('无数据时展示三步引导并禁用下载', async () => {
     mocks.getReturns.mockResolvedValue({
       ...returnsFixture,
@@ -241,10 +297,12 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
       series: [],
       flows: [],
       positions: [],
+      asset_series: [],
     })
     const wrapper = await mountView()
 
     expect(wrapper.find('[data-test="returns-empty"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="returns-asset-filter"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="returns-mwr"]').text()).toBe('—')
     expect(wrapper.find('[data-test="download-returns"]').attributes('disabled')).toBeDefined()
   })
@@ -438,6 +496,7 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
       twr: 0.4123,
       annualized: 0.0498,
       hidden: false,
+      scopeLabel: '全部资产累计收益',
     })
     expect(mocks.watermarkDataURL).toHaveBeenCalledWith('data:image/png;base64,COMPOSED', 'AB12CD · 2026.11.25')
     expect(mocks.downloadBlob).toHaveBeenCalledWith(expect.any(Blob), expect.stringContaining('收益记录-'))

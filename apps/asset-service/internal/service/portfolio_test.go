@@ -196,6 +196,16 @@ func TestReturnsAutoValuation(t *testing.T) {
 	if len(view.Series) < 2 || view.TWR == nil {
 		t.Fatalf("series = %d, twr = %v", len(view.Series), view.TWR)
 	}
+	if len(view.AssetSeries) != 1 || view.AssetSeries[0].Symbol != "600519" || len(view.AssetSeries[0].Series) < 2 {
+		t.Fatalf("asset series = %+v", view.AssetSeries)
+	}
+	trimmed, err := svc.ReturnsRange(ctx, owner, "2026-01-06", "")
+	if err != nil {
+		t.Fatalf("trimmed returns: %v", err)
+	}
+	if len(trimmed.AssetSeries) != 1 || trimmed.AssetSeries[0].Series[0].Date != "2026-01-06" {
+		t.Fatalf("trimmed asset series = %+v", trimmed.AssetSeries)
+	}
 	if view.LastQuoteDate == "" || view.QuoteProvider != "mock" {
 		t.Fatalf("quote state = %q/%q", view.LastQuoteDate, view.QuoteProvider)
 	}

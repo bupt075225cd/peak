@@ -442,6 +442,15 @@ export interface ReturnsPosition {
   stale_days: number
 }
 
+/** 单个资产的累计收益曲线（value 为持仓市值，cumulative 为含已实现/分红的累计收益）。 */
+export interface AssetReturnsSeries {
+  symbol: string
+  name: string
+  kind: AssetKind
+  cumulative_return_cents: number
+  series: ReturnsPoint[]
+}
+
 export interface LedgerReturns {
   scope: 'investment'
   asset_cents: number
@@ -462,6 +471,8 @@ export interface LedgerReturns {
   series: ReturnsPoint[]
   flows: ReturnsFlowMark[]
   positions: ReturnsPosition[]
+  /** 有交易资产的累计收益曲线，用于切换单资产展示。 */
+  asset_series: AssetReturnsSeries[]
   last_quote_date: string
   missing_dates: string[]
   override_dates: string[]
@@ -500,6 +511,7 @@ export async function getReturns(params?: { from?: string; to?: string }): Promi
     series: payload?.series ?? [],
     flows: payload?.flows ?? [],
     positions: payload?.positions ?? [],
+    asset_series: payload?.asset_series ?? [],
     missing_dates: payload?.missing_dates ?? [],
     override_dates: payload?.override_dates ?? [],
   }

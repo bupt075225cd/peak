@@ -78,6 +78,17 @@ describe('composeReturnsImage', () => {
     expect(texts.join(' ')).not.toContain('41.23%')
   })
 
+  it('绘制当前曲线范围标签', async () => {
+    vi.stubGlobal('Image', FakeImage)
+    const ctx = newContext()
+    stubCanvas(ctx)
+
+    await composeReturnsImage('data:image/png;base64,QQ==', { ...data, scopeLabel: '贵州茅台 累计收益' })
+
+    const texts = ctx.fillText.mock.calls.map((call) => call[0])
+    expect(texts).toContain('贵州茅台 累计收益')
+  })
+
   it('画布不可用时退回原始图表', async () => {
     vi.stubGlobal('Image', FakeImage)
     stubCanvas(null)

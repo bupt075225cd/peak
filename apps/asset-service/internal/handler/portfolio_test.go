@@ -134,6 +134,12 @@ func TestPortfolioEndpoints(t *testing.T) {
 			SharesScaled int64  `json:"shares_scaled"`
 			ValueCents   int64  `json:"value_cents"`
 		} `json:"positions"`
+		AssetSeries []struct {
+			Symbol string `json:"symbol"`
+			Series []struct {
+				Date string `json:"date"`
+			} `json:"series"`
+		} `json:"asset_series"`
 	}
 	if err := json.Unmarshal(resp.Data, &view); err != nil {
 		t.Fatalf("decode returns: %v", err)
@@ -143,6 +149,9 @@ func TestPortfolioEndpoints(t *testing.T) {
 	}
 	if len(view.Positions) != 1 || view.Positions[0].SharesScaled != 600_000 {
 		t.Fatalf("positions = %+v", view.Positions)
+	}
+	if len(view.AssetSeries) != 1 || view.AssetSeries[0].Symbol != "600519" || len(view.AssetSeries[0].Series) == 0 {
+		t.Fatalf("asset series = %+v", view.AssetSeries)
 	}
 	if len(view.Series) < 2 || view.TWR == nil {
 		t.Fatalf("series = %d, twr = %v", len(view.Series), view.TWR)

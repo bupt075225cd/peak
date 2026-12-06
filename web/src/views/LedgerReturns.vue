@@ -81,6 +81,7 @@ const openingOpen = ref(false)
 const cashAdjustOpen = ref(false)
 const calibrationOpen = ref(false)
 const listOpen = ref(false)
+const selectedSymbol = ref('')
 
 const saving = ref(false)
 const dialogError = ref('')
@@ -97,6 +98,17 @@ const hasData = computed(() => (view.value?.series.length ?? 0) > 0)
 const hasOpening = computed(() => !!cash.value?.opening_date)
 const pendingTrades = computed(() => view.value?.pending_trades ?? 0)
 const missingDates = computed(() => view.value?.missing_dates ?? [])
+const assetOptions = computed(() => view.value?.asset_series ?? [])
+const selectedAsset = computed(
+  () => assetOptions.value.find((item) => item.symbol === selectedSymbol.value) ?? null,
+)
+const chartSeries = computed(() => selectedAsset.value?.series ?? view.value?.series ?? [])
+const chartFlows = computed(() => (selectedAsset.value ? [] : (view.value?.flows ?? [])))
+const chartScopeLabel = computed(() =>
+  selectedAsset.value
+    ? `${selectedAsset.value.name || selectedAsset.value.symbol} 累计收益`
+    : '全部资产累计收益',
+)
 const removeMessage = computed(() =>
   removeTarget.value
     ? `删除「${removeTarget.value.label}」后，相关持仓、市值与收益会立即重算，且无法恢复。`
@@ -132,6 +144,9 @@ async function loadAll() {
         getMarketStatus(),
       ])
     view.value = returns
+    if (selectedSymbol.value && !(returns.asset_series ?? []).some((item) => item.symbol === selectedSymbol.value)) {
+      selectedSymbol.value = ''
+    }
     assets.value = assetList
     trades.value = tradeList
     flows.value = flowList
@@ -308,6 +323,7 @@ async function handleDownload() {
       twr: current.twr,
       annualized: current.annualized,
       hidden: hidden.value,
+      scopeLabel: chartScopeLabel.value,
     })
     const marked = await watermarkDataURL(composed, ledgerMark())
     downloadBlob(dataURLToBlob(marked), `收益记录-${todayISODate()}.png`)
@@ -451,18 +467,34 @@ async function handleDownload() {
         <section class="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-4 text-xs text-ink-soft">
+              <label v-if="assetOptions.length" class="inline-flex items-center gap-1.5">
+                <span class="text-ink-faint">展示</span>
+                <select
+                  v-model="selectedSymbol"
+                  class="cursor-pointer rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-ink outline-none focus:border-ledger-ink"
+                  aria-label="选择收益曲线范围"
+                  data-test="returns-asset-filter"
+                >
+                  <option value="">全部资产</option>
+                  <option v-for="item in assetOptions" :key="item.symbol" :value="item.symbol">
+                    {{ item.name || item.symbol }}
+                  </option>
+                </select>
+              </label>
               <span class="inline-flex items-center gap-1.5">
                 <span class="h-0.5 w-4 rounded-full bg-[#2E7BE6]" />
-                累计收益
+                {{ selectedAsset ? '资产累计收益' : '累计收益' }}
               </span>
-              <span class="inline-flex items-center gap-1.5">
-                <span class="h-2 w-2 rounded-full bg-[#D95C4A]" />
-                资金投入
-              </span>
-              <span class="inline-flex items-center gap-1.5">
-                <span class="h-2 w-2 rounded-full bg-[#3E9E7E]" />
-                资金转出
-              </span>
+              <template v-if="!selectedAsset">
+                <span class="inline-flex items-center gap-1.5">
+                  <span class="h-2 w-2 rounded-full bg-[#D95C4A]" />
+                  资金投入
+                </span>
+                <span class="inline-flex items-center gap-1.5">
+                  <span class="h-2 w-2 rounded-full bg-[#3E9E7E]" />
+                  资金转出
+                </span>
+              </template>
             </div>
             <button
               type="button"
@@ -475,7 +507,7 @@ async function handleDownload() {
             </button>
           </div>
 
-          <ReturnsChart v-if="hasData" ref="chartRef" :series="view.series" :flows="view.flows" :hidden="hidden" />
+          <ReturnsChart v-if="hasData" ref="chartRef" :series="chartSeries" :flows="chartFlows" :hidden="hidden" />
 
           <div v-else class="flex flex-col items-center px-6 py-16 text-center" data-test="returns-empty">
             <p class="text-sm font-medium text-ink">还没有收益曲线</p>

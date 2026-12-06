@@ -11,6 +11,8 @@ export interface ReturnsImageData {
   twr: number | null
   annualized: number | null
   hidden: boolean
+  /** 当前曲线范围，例如「全部资产累计收益」或「贵州茅台 累计收益」。 */
+  scopeLabel?: string
 }
 
 type Tone = 'up' | 'down' | 'flat'
@@ -94,6 +96,15 @@ export async function composeReturnsImage(chartDataURL: string, data: ReturnsIma
   ctx.fillStyle = '#1E2A44'
   ctx.font = font(600, titleSize)
   ctx.fillText('投资收益', pad, y)
+
+  // 曲线范围放在标题右侧，导出图也能看出当前是全部资产还是单资产。
+  if (data.scopeLabel) {
+    ctx.textAlign = 'right'
+    ctx.fillStyle = '#64748B'
+    ctx.font = font(400, labelSize)
+    ctx.fillText(data.scopeLabel, canvas.width - pad, y, image.width / 2)
+    ctx.textAlign = 'left'
+  }
 
   y += Math.round(18 * scale) + labelSize
   ctx.fillStyle = '#64748B'

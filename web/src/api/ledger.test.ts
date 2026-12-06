@@ -263,6 +263,7 @@ describe('收益接口', () => {
     expect(httpGet).toHaveBeenCalledWith('/ledger/returns', { params: undefined })
     expect(result.series).toEqual([])
     expect(result.flows).toEqual([])
+    expect(result.asset_series).toEqual([])
   })
 
   it('市值与流水的增删查', async () => {

@@ -99,10 +99,12 @@ type ReturnsView struct {
 	Series                []ReturnsPoint    `json:"series"`
 	Flows                 []ReturnsFlowMark `json:"flows"`
 	Positions             []ReturnsPosition `json:"positions"`
-	LastQuoteDate         string            `json:"last_quote_date"`
-	MissingDates          []string          `json:"missing_dates"`
-	OverrideDates         []string          `json:"override_dates"`
-	QuoteProvider         string            `json:"quote_provider"`
+	// AssetSeries 每个有交易资产的累计收益曲线，供前端切换单资产展示。
+	AssetSeries   []AssetReturnsSeries `json:"asset_series"`
+	LastQuoteDate string               `json:"last_quote_date"`
+	MissingDates  []string             `json:"missing_dates"`
+	OverrideDates []string             `json:"override_dates"`
+	QuoteProvider string               `json:"quote_provider"`
 }
 
 // ── 校验 ──────────────────────────────────────────────────
@@ -496,7 +498,8 @@ func (s *Service) ReturnsRange(ctx context.Context, owner, from, to string) (*Re
 
 	view := &ReturnsView{
 		Scope: ReturnsScopeInvestment, Series: []ReturnsPoint{}, Flows: []ReturnsFlowMark{},
-		Positions: []ReturnsPosition{}, MissingDates: []string{}, OverrideDates: []string{},
+		Positions: []ReturnsPosition{}, AssetSeries: []AssetReturnsSeries{},
+		MissingDates: []string{}, OverrideDates: []string{},
 		QuoteProvider: s.QuoteProviderName(),
 	}
 	for _, asset := range assets {
@@ -580,6 +583,7 @@ func (s *Service) ReturnsRange(ctx context.Context, owner, from, to string) (*Re
 		return view, nil
 	}
 	view.Series = downsample(points, maxSeriesPoints)
+	view.AssetSeries = trimAssetSeries(res.assetSeries, displayFrom, maxAssetSeriesPoints)
 	view.FirstDate = view.Series[0].Date
 	view.LastDate = view.Series[len(view.Series)-1].Date
 	view.Days = daysBetween(view.FirstDate, view.LastDate) + 1
@@ -703,6 +707,21 @@ func trimPoints(points []ReturnsPoint, from string) []ReturnsPoint {
 		return nil
 	}
 	return points[idx:]
+}
+
+// trimAssetSeries 把单资产曲线裁剪到展示区间并降采样；区间内没有点的资产不返回。
+func trimAssetSeries(items []AssetReturnsSeries, from string, limit int) []AssetReturnsSeries {
+	out := make([]AssetReturnsSeries, 0, len(items))
+	for _, item := range items {
+		points := trimPoints(item.Series, from)
+		if len(points) == 0 {
+			continue
+		}
+		item.Series = downsample(points, limit)
+		item.CumulativeReturnCents = item.Series[len(item.Series)-1].CumulativeReturnCents
+		out = append(out, item)
+	}
+	return out
 }
 
 // downsample 等距降采样，保证首尾点保留。
