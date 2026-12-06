@@ -528,6 +528,22 @@ async function handleDownload() {
         <section class="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-4 text-xs text-ink-soft">
+              <span class="inline-flex items-center gap-1.5">
+                <span class="h-0.5 w-4 rounded-full bg-[#2E7BE6]" />
+                {{ selectedAsset ? '资产累计收益' : '累计收益' }}
+              </span>
+              <template v-if="!selectedAsset">
+                <span class="inline-flex items-center gap-1.5">
+                  <span class="h-2 w-2 rounded-full bg-[#D95C4A]" />
+                  资金投入
+                </span>
+                <span class="inline-flex items-center gap-1.5">
+                  <span class="h-2 w-2 rounded-full bg-[#3E9E7E]" />
+                  资金转出
+                </span>
+              </template>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 text-xs text-ink-soft">
               <label v-if="memberOptions.length" class="inline-flex items-center gap-1.5">
                 <span class="text-ink-faint">归属人</span>
                 <select
@@ -554,30 +570,16 @@ async function handleDownload() {
                   </option>
                 </select>
               </label>
-              <span class="inline-flex items-center gap-1.5">
-                <span class="h-0.5 w-4 rounded-full bg-[#2E7BE6]" />
-                {{ selectedAsset ? '资产累计收益' : '累计收益' }}
-              </span>
-              <template v-if="!selectedAsset">
-                <span class="inline-flex items-center gap-1.5">
-                  <span class="h-2 w-2 rounded-full bg-[#D95C4A]" />
-                  资金投入
-                </span>
-                <span class="inline-flex items-center gap-1.5">
-                  <span class="h-2 w-2 rounded-full bg-[#3E9E7E]" />
-                  资金转出
-                </span>
-              </template>
+              <button
+                type="button"
+                class="inline-flex items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-1.5 text-xs text-ink-soft transition-colors hover:bg-slate-100 hover:text-ink cursor-pointer"
+                data-test="open-records"
+                @click="listOpen = true"
+              >
+                <List class="h-3.5 w-3.5" />
+                记录明细
+              </button>
             </div>
-            <button
-              type="button"
-              class="inline-flex items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-1.5 text-xs text-ink-soft transition-colors hover:bg-slate-100 hover:text-ink cursor-pointer"
-              data-test="open-records"
-              @click="listOpen = true"
-            >
-              <List class="h-3.5 w-3.5" />
-              记录明细
-            </button>
           </div>
 
           <ReturnsChart v-if="hasData" ref="chartRef" :series="chartSeries" :flows="chartFlows" :hidden="hidden" />
