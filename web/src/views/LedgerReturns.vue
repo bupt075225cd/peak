@@ -99,6 +99,9 @@ const hasOpening = computed(() => !!cash.value?.opening_date)
 const pendingTrades = computed(() => view.value?.pending_trades ?? 0)
 const missingDates = computed(() => view.value?.missing_dates ?? [])
 const assetOptions = computed(() => view.value?.asset_series ?? [])
+const positionSymbolCount = computed(
+  () => new Set((view.value?.positions ?? []).map((item) => item.symbol)).size,
+)
 const selectedAsset = computed(
   () => assetOptions.value.find((item) => item.symbol === selectedSymbol.value) ?? null,
 )
@@ -546,7 +549,7 @@ async function handleDownload() {
           <p class="text-xs text-ink-soft" data-test="returns-stats">
             {{ view.days }} 天，{{ view.record_count }} 笔交易
             <span v-if="view.flow_count" class="text-ink-faint">· {{ view.flow_count }} 笔资金流水</span>
-            <span v-if="view.positions.length" class="text-ink-faint">· 持有 {{ view.positions.length }} 个标的</span>
+            <span v-if="positionSymbolCount" class="text-ink-faint">· 持有 {{ positionSymbolCount }} 个标的</span>
           </p>
           <p class="text-xs text-ink-faint">Peak 家庭账本 · 投资实证</p>
         </footer>

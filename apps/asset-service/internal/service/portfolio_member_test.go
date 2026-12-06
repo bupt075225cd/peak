@@ -85,12 +85,29 @@ func TestReturnsRecordsMemberAttribution(t *testing.T) {
 		t.Fatalf("list adjustments = %+v, %v", list, err)
 	}
 
+	// 收益页持仓明细也要带上成员归属。
+	view, err := svc.Returns(ctx, owner)
+	if err != nil {
+		t.Fatalf("returns: %v", err)
+	}
+	position := findPosition(t, view.Positions, "600519")
+	if position.MemberID == nil || *position.MemberID != member.ID || position.MemberName != "配偶" {
+		t.Fatalf("position member = %+v", position)
+	}
+
 	// 删除成员后历史记录仍展示当时的昵称快照。
 	if err := svc.DeleteMember(ctx, owner, "t", member.ID); err != nil {
 		t.Fatalf("delete member: %v", err)
 	}
 	if list, err := svc.ListTrades(ctx, owner); err != nil || list[0].MemberName != "配偶" {
 		t.Fatalf("trades after member delete = %+v, %v", list, err)
+	}
+	view, err = svc.Returns(ctx, owner)
+	if err != nil {
+		t.Fatalf("returns after member delete: %v", err)
+	}
+	if position := findPosition(t, view.Positions, "600519"); position.MemberName != "配偶" {
+		t.Fatalf("position member after delete = %+v", position)
 	}
 }
 

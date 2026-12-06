@@ -427,12 +427,14 @@ export interface ReturnsFlowMark {
   cumulative_return_cents: number
 }
 
-/** 期末持仓（数量 1e4 定点，金额单位分）。 */
+/** 期末持仓（数量 1e4 定点，金额单位分）。同一标的按成员拆行，member_id 为空表示未归属。 */
 export interface ReturnsPosition {
   asset_id: number
   symbol: string
   name: string
   kind: AssetKind
+  member_id: number | null
+  member_name: string
   shares_scaled: number
   cost_cents: number
   price_scaled: number

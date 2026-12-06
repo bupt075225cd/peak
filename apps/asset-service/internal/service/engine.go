@@ -2,24 +2,29 @@ package service
 
 import (
 	"sort"
+	"strconv"
 	"time"
 
 	"peak/libs/domain"
 )
 
 // ReturnsPosition 期末持仓明细。
+//
+// 同一标的若由多位成员持有，会按成员拆成多行；MemberID 为空表示未归属成员。
 type ReturnsPosition struct {
-	AssetID      uint64 `json:"asset_id"`
-	Symbol       string `json:"symbol"`
-	Name         string `json:"name"`
-	Kind         string `json:"kind"`
-	SharesScaled int64  `json:"shares_scaled"`
-	CostCents    int64  `json:"cost_cents"`
-	PriceScaled  int64  `json:"price_scaled"`
-	PriceDate    string `json:"price_date"`
-	ValueCents   int64  `json:"value_cents"`
-	PnLCents     int64  `json:"pnl_cents"`
-	StaleDays    int    `json:"stale_days"`
+	AssetID      uint64  `json:"asset_id"`
+	Symbol       string  `json:"symbol"`
+	Name         string  `json:"name"`
+	Kind         string  `json:"kind"`
+	MemberID     *uint64 `json:"member_id"`
+	MemberName   string  `json:"member_name"`
+	SharesScaled int64   `json:"shares_scaled"`
+	CostCents    int64   `json:"cost_cents"`
+	PriceScaled  int64   `json:"price_scaled"`
+	PriceDate    string  `json:"price_date"`
+	ValueCents   int64   `json:"value_cents"`
+	PnLCents     int64   `json:"pnl_cents"`
+	StaleDays    int     `json:"stale_days"`
 }
 
 // AssetReturnsSeries 单个资产的累计收益曲线。
@@ -61,6 +66,13 @@ type valuationResult struct {
 	valueDate   map[string]string // 各标的最后取价日（诊断用）
 }
 
+// memberHolding 单个成员在同一标的上的份额归属。
+type memberHolding struct {
+	id     *uint64
+	name   string
+	shares int64
+}
+
 // positionState 单标的持仓、成本与累计收益曲线。
 type positionState struct {
 	name      string
@@ -69,6 +81,8 @@ type positionState struct {
 	costCents int64
 	lastPrice int64
 	lastDate  string
+	// members 按成员拆分当前份额，用于持仓明细的归属展示；键由 memberBucketKey 生成。
+	members map[string]*memberHolding
 	// netCashCents 该标的买卖与分红/费用的累计净现金流：
 	// 买入为负（含费用），卖出为正（扣费用），分红为正、费用/税为负。
 	netCashCents int64
@@ -158,6 +172,7 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 				st.netCashCents -= trade.AmountCents + trade.FeeCents
 				st.shares += trade.SharesScaled
 				st.costCents += trade.AmountCents + trade.FeeCents
+				addMemberShares(st, trade.MemberID, trade.MemberName, trade.SharesScaled)
 				st.lastPrice, st.lastDate = trade.PriceScaled, trade.TradeDate
 				st.traded = true
 				touched[trade.Symbol] = true
@@ -165,11 +180,16 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 			}
 			cash += trade.AmountCents - trade.FeeCents
 			st.netCashCents += trade.AmountCents - trade.FeeCents
+			sold := trade.SharesScaled
+			if sold > st.shares {
+				sold = st.shares
+			}
 			if st.shares > 0 {
 				reduce := st.costCents * trade.SharesScaled / st.shares
 				st.costCents -= reduce
 				st.shares -= trade.SharesScaled
 			}
+			reduceMemberShares(st, trade.MemberID, sold)
 			if st.shares <= 0 {
 				st.shares, st.costCents = 0, 0
 			}
@@ -226,23 +246,60 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 	}
 
 	result.cashCents = cash
+	lastDate := result.points[len(result.points)-1].Date
 	for _, asset := range data.assets {
 		st := state[asset.Symbol]
 		if st == nil || st.shares <= 0 || st.kind == domain.LedgerAssetCash {
 			continue
 		}
-		value := sharesValueCents(st.shares, st.lastPrice)
-		result.positions = append(result.positions, ReturnsPosition{
+		base := ReturnsPosition{
 			AssetID: asset.ID, Symbol: asset.Symbol, Name: asset.Alias, Kind: asset.Kind,
-			SharesScaled: st.shares, CostCents: st.costCents,
 			PriceScaled: st.lastPrice, PriceDate: st.lastDate,
-			ValueCents: value, PnLCents: value - st.costCents,
-			StaleDays: staleDays(st.lastDate, result.points[len(result.points)-1].Date),
-		})
+			StaleDays: staleDays(st.lastDate, lastDate),
+		}
 		result.valueDate[asset.Symbol] = st.lastDate
+		if len(st.members) == 0 {
+			value := sharesValueCents(st.shares, st.lastPrice)
+			base.SharesScaled, base.CostCents = st.shares, st.costCents
+			base.ValueCents, base.PnLCents = value, value-st.costCents
+			result.positions = append(result.positions, base)
+			continue
+		}
+		// 成本按各成员份额占比分摊，余数留给最后一位，保证合计与聚合成本一致。
+		keys := make([]string, 0, len(st.members))
+		for key := range st.members {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		remainingShares, remainingCost := st.shares, st.costCents
+		for _, key := range keys {
+			holding := st.members[key]
+			if holding.shares <= 0 {
+				continue
+			}
+			cost := remainingCost
+			if remainingShares > 0 && holding.shares < remainingShares {
+				cost = remainingCost * holding.shares / remainingShares
+			}
+			remainingCost -= cost
+			remainingShares -= holding.shares
+			value := sharesValueCents(holding.shares, st.lastPrice)
+			row := base
+			row.MemberID, row.MemberName = holding.id, holding.name
+			row.SharesScaled, row.CostCents = holding.shares, cost
+			row.ValueCents, row.PnLCents = value, value-cost
+			result.positions = append(result.positions, row)
+		}
 	}
 	sort.Slice(result.positions, func(i, j int) bool {
-		return result.positions[i].ValueCents > result.positions[j].ValueCents
+		a, b := result.positions[i], result.positions[j]
+		if a.ValueCents != b.ValueCents {
+			return a.ValueCents > b.ValueCents
+		}
+		if a.Symbol != b.Symbol {
+			return a.Symbol < b.Symbol
+		}
+		return a.MemberName < b.MemberName
 	})
 
 	for symbol, st := range state {
@@ -292,6 +349,80 @@ func signedAdjust(adjust CashAdjustmentView) int64 {
 		return -adjust.AmountCents
 	default:
 		return adjust.AmountCents
+	}
+}
+
+// memberBucketKey 把可空的成员 ID 映射为稳定的持仓归属键。
+func memberBucketKey(id *uint64) string {
+	if id == nil {
+		return "none"
+	}
+	return "m:" + strconv.FormatUint(*id, 10)
+}
+
+// addMemberShares 记录买入带来的成员份额归属；成员 ID 为空时归入未归属。
+func addMemberShares(st *positionState, memberID *uint64, memberName string, shares int64) {
+	if shares <= 0 {
+		return
+	}
+	if st.members == nil {
+		st.members = make(map[string]*memberHolding)
+	}
+	key := memberBucketKey(memberID)
+	holding := st.members[key]
+	if holding == nil {
+		var idCopy *uint64
+		if memberID != nil {
+			id := *memberID
+			idCopy = &id
+		}
+		holding = &memberHolding{id: idCopy}
+		st.members[key] = holding
+	}
+	holding.shares += shares
+	if memberName != "" {
+		holding.name = memberName
+	}
+}
+
+// reduceMemberShares 卖出时优先扣减卖出成员自己的份额，不足部分按成员键顺序补齐，
+// 保证各成员份额之和始终等于聚合持仓。
+func reduceMemberShares(st *positionState, memberID *uint64, shares int64) {
+	if shares <= 0 || len(st.members) == 0 {
+		return
+	}
+	remaining := shares
+	if holding := st.members[memberBucketKey(memberID)]; holding != nil {
+		take := holding.shares
+		if take > remaining {
+			take = remaining
+		}
+		holding.shares -= take
+		remaining -= take
+	}
+	if remaining > 0 {
+		keys := make([]string, 0, len(st.members))
+		for key := range st.members {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			if remaining <= 0 {
+				break
+			}
+			holding := st.members[key]
+			take := holding.shares
+			if take > remaining {
+				take = remaining
+			}
+			holding.shares -= take
+			remaining -= take
+		}
+	}
+	for key, holding := range st.members {
+		if holding.shares <= 0 {
+			delete(st.members, key)
+		}
 	}
 }
 

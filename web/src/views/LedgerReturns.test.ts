@@ -146,12 +146,29 @@ const returnsFixture: LedgerReturnsView = {
       symbol: '600519',
       name: '贵州茅台',
       kind: 'stock',
+      member_id: 1,
+      member_name: '张三',
       shares_scaled: 600_000,
       cost_cents: 300_000,
       price_scaled: 1_500_000,
       price_date: '2026-11-22',
       value_cents: 900_000,
       pnl_cents: 600_000,
+      stale_days: 0,
+    },
+    {
+      asset_id: 1,
+      symbol: '600519',
+      name: '贵州茅台',
+      kind: 'stock',
+      member_id: 2,
+      member_name: '李四',
+      shares_scaled: 400_000,
+      cost_cents: 200_000,
+      price_scaled: 1_500_000,
+      price_date: '2026-11-22',
+      value_cents: 600_000,
+      pnl_cents: 400_000,
       stale_days: 0,
     },
   ],
@@ -244,9 +261,24 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(wrapper.find('[data-test="returns-cash"]').text()).toBe('1,234.00')
     expect(wrapper.find('[data-test="returns-positions"]').text()).toContain('贵州茅台')
     expect(wrapper.find('[data-test="returns-positions"]').text()).toContain('60 股')
+    expect(wrapper.find('[data-test="returns-positions"]').text()).toContain('张三')
+    expect(wrapper.find('[data-test="returns-positions"]').text()).toContain('李四')
     expect(wrapper.find('[data-test="returns-stats"]').text()).toContain('553 笔交易')
     expect(wrapper.find('[data-test="returns-stats"]').text()).toContain('持有 1 个标的')
     expect(wrapper.find('[data-test="returns-chart"]').exists()).toBe(true)
+  })
+
+  it('按归属成员筛选持仓明细', async () => {
+    const wrapper = await mountView()
+    const filter = wrapper.find('[data-test="positions-member-filter"]')
+
+    expect(filter.findAll('option').map((item) => item.text())).toEqual(['全部成员', '张三', '李四'])
+
+    await filter.setValue('1')
+    expect(wrapper.findAll('[data-test="position-member"]').map((item) => item.text())).toEqual(['张三'])
+
+    await filter.setValue('2')
+    expect(wrapper.findAll('[data-test="position-member"]').map((item) => item.text())).toEqual(['李四'])
   })
 
   it('可切换全部资产或单个资产的累计收益曲线', async () => {
