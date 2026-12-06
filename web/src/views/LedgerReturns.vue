@@ -117,6 +117,13 @@ const selectedMemberLabel = computed(
 const positionSymbolCount = computed(
   () => new Set((view.value?.positions ?? []).map((item) => item.symbol)).size,
 )
+const visiblePositions = computed(() => {
+  const items = view.value?.positions ?? []
+  return selectedSymbol.value ? items.filter((item) => item.symbol === selectedSymbol.value) : items
+})
+const positionsEmptyText = computed(() =>
+  selectedSymbol.value || selectedMember.value ? '当前筛选范围内没有持仓。' : '',
+)
 const selectedAsset = computed(
   () => assetOptions.value.find((item) => item.symbol === selectedSymbol.value) ?? null,
 )
@@ -615,7 +622,12 @@ async function handleDownload() {
           </div>
         </section>
 
-        <PositionsTable :positions="view.positions" :cash-cents="view.cash_cents" :hidden="hidden" />
+        <PositionsTable
+          :positions="visiblePositions"
+          :cash-cents="view.cash_cents"
+          :hidden="hidden"
+          :empty-text="positionsEmptyText"
+        />
 
         <footer class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/70 bg-white px-5 py-3.5">
           <p class="text-xs text-ink-soft" data-test="returns-stats">

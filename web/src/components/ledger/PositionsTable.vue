@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { formatCents, MONEY_MASK } from '../../utils/money'
 import { formatScaled } from '../../utils/returns'
 import { formatSignedCents, toneOf } from '../../utils/returns'
@@ -9,6 +9,8 @@ const props = defineProps<{
   positions: ReturnsPosition[]
   cashCents: number
   hidden: boolean
+  /** 无持仓时的提示；由页面按当前筛选范围传入。 */
+  emptyText?: string
 }>()
 
 const TONE_CLASS: Record<'up' | 'down' | 'flat', string> = {
@@ -17,27 +19,8 @@ const TONE_CLASS: Record<'up' | 'down' | 'flat', string> = {
   flat: 'text-ink',
 }
 
-const memberFilter = ref('')
-const memberKeyOf = (row: ReturnsPosition) => (row.member_id == null ? 'none' : String(row.member_id))
 const rowKey = (row: ReturnsPosition) => `${row.asset_id}-${row.member_id ?? 'none'}`
-const memberOptions = computed(() => {
-  const options = new Map<string, string>()
-  for (const row of props.positions) {
-    const key = memberKeyOf(row)
-    if (!options.has(key)) options.set(key, row.member_name || '我')
-  }
-  return [...options.entries()].map(([key, label]) => ({ key, label }))
-})
-watch(memberOptions, (options) => {
-  if (memberFilter.value && !options.some((item) => item.key === memberFilter.value)) {
-    memberFilter.value = ''
-  }
-})
-const rows = computed(() =>
-  memberFilter.value
-    ? props.positions.filter((row) => memberKeyOf(row) === memberFilter.value)
-    : props.positions,
-)
+const emptyHint = computed(() => props.emptyText || '还没有持仓，记一笔交易后自动计算。')
 
 const unitOf = (kind: string) => (kind === 'bond' ? '张' : kind === 'stock' ? '股' : '份')
 const cashText = computed(() => (props.hidden ? MONEY_MASK : formatCents(props.cashCents)))
@@ -50,30 +33,13 @@ const scaled = (value: number) => (props.hidden ? MONEY_MASK : formatScaled(valu
   <section class="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]" data-test="returns-positions">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="text-sm font-semibold text-ink">持仓明细</h2>
-      <div class="flex flex-wrap items-center gap-3">
-        <label v-if="positions.length" class="flex items-center gap-1.5 text-xs text-ink-faint">
-          归属成员
-          <select
-            v-model="memberFilter"
-            class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-ink-soft"
-            data-test="positions-member-filter"
-          >
-            <option value="">全部成员</option>
-            <option v-for="item in memberOptions" :key="item.key" :value="item.key">{{ item.label }}</option>
-          </select>
-        </label>
-        <p class="text-xs text-ink-faint">
-          现金 <span class="tabular-nums text-ink-soft" data-test="returns-cash">{{ cashText }}</span> 元
-        </p>
-      </div>
+      <p class="text-xs text-ink-faint">
+        现金 <span class="tabular-nums text-ink-soft" data-test="returns-cash">{{ cashText }}</span> 元
+      </p>
     </div>
 
     <p v-if="!positions.length" class="py-8 text-center text-sm text-ink-faint" data-test="positions-empty">
-      还没有持仓，记一笔交易后自动计算。
-    </p>
-
-    <p v-else-if="!rows.length" class="py-8 text-center text-sm text-ink-faint" data-test="positions-filter-empty">
-      该成员当前没有持仓。
+      {{ emptyHint }}
     </p>
 
     <div v-else class="mt-3 overflow-x-auto">
@@ -90,7 +56,7 @@ const scaled = (value: number) => (props.hidden ? MONEY_MASK : formatScaled(valu
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-100">
-          <tr v-for="row in rows" :key="rowKey(row)">
+          <tr v-for="row in positions" :key="rowKey(row)">
             <td class="py-2.5">
               <p class="text-ink">{{ row.name || row.symbol }}</p>
               <p class="text-[11px] text-ink-faint">

@@ -24,9 +24,14 @@ const positions: ReturnsPosition[] = [
   { ...base, member_id: 1, member_name: '张三', shares_scaled: 400_000, cost_cents: 200_000 },
 ]
 
-function mountTable(hidden = false) {
+function mountTable(props: { positions?: ReturnsPosition[]; hidden?: boolean; emptyText?: string } = {}) {
   return mount(PositionsTable, {
-    props: { positions, cashCents: 123_400, hidden },
+    props: {
+      positions: props.positions ?? positions,
+      cashCents: 123_400,
+      hidden: props.hidden ?? false,
+      emptyText: props.emptyText,
+    },
   })
 }
 
@@ -36,19 +41,14 @@ describe('PositionsTable.vue 持仓明细', () => {
     expect(wrapper.findAll('[data-test="position-member"]').map((item) => item.text())).toEqual(['我', '张三'])
   })
 
-  it('可按归属成员筛选持仓', async () => {
-    const wrapper = mountTable()
-    const filter = wrapper.find('[data-test="positions-member-filter"]')
-
-    expect(filter.findAll('option').map((item) => item.text())).toEqual(['全部成员', '我', '张三'])
-
-    await filter.setValue('1')
-    expect(wrapper.findAll('[data-test="position-member"]').map((item) => item.text())).toEqual(['张三'])
-  })
-
   it('隐藏金额时仍展示成员归属', () => {
-    const wrapper = mountTable(true)
+    const wrapper = mountTable({ hidden: true })
     expect(wrapper.find('[data-test="position-shares"]').text()).toContain('••••••')
     expect(wrapper.findAll('[data-test="position-member"]').map((item) => item.text())).toEqual(['我', '张三'])
+  })
+
+  it('空状态使用页面传入的筛选提示', () => {
+    const wrapper = mountTable({ positions: [], emptyText: '当前筛选范围内没有持仓。' })
+    expect(wrapper.find('[data-test="positions-empty"]').text()).toBe('当前筛选范围内没有持仓。')
   })
 })

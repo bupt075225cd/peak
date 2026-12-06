@@ -278,19 +278,6 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(wrapper.find('[data-test="returns-chart"]').exists()).toBe(true)
   })
 
-  it('按归属成员筛选持仓明细', async () => {
-    const wrapper = await mountView()
-    const filter = wrapper.find('[data-test="positions-member-filter"]')
-
-    expect(filter.findAll('option').map((item) => item.text())).toEqual(['全部成员', '张三', '李四'])
-
-    await filter.setValue('1')
-    expect(wrapper.findAll('[data-test="position-member"]').map((item) => item.text())).toEqual(['张三'])
-
-    await filter.setValue('2')
-    expect(wrapper.findAll('[data-test="position-member"]').map((item) => item.text())).toEqual(['李四'])
-  })
-
   it('可切换全部资产或单个资产的累计收益曲线', async () => {
     const wrapper = await mountView()
     const chart = wrapper.findComponent(ReturnsChart)
@@ -327,17 +314,32 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(wrapper.find('[data-test="returns-cumulative"]').text()).toBe('+2,734,716.18')
   })
 
-  it('按归属人筛选并重新加载收益', async () => {
+  it('按归属人筛选后持仓明细同步更新', async () => {
     mocks.listTrades.mockResolvedValue([{ ...tradeFixture, member_id: 1, member_name: '张三' }])
     const wrapper = await mountView()
     const filter = wrapper.find('[data-test="returns-member-filter"]')
 
     expect(filter.findAll('option').map((item) => item.text())).toEqual(['全部成员', '张三', '我'])
+    expect(wrapper.findAll('[data-test="position-member"]').map((item) => item.text())).toEqual(['张三', '李四'])
 
+    mocks.getReturns.mockResolvedValue({ ...returnsFixture, positions: [returnsFixture.positions[0]] })
     mocks.getReturns.mockClear()
     await filter.setValue('1')
     await flushPromises()
+
     expect(mocks.getReturns).toHaveBeenCalledWith({ member_id: 1 })
+    expect(wrapper.findAll('[data-test="position-member"]').map((item) => item.text())).toEqual(['张三'])
+  })
+
+  it('选择资产后持仓明细同步过滤', async () => {
+    const wrapper = await mountView()
+    expect(wrapper.findAll('[data-test="position-member"]')).toHaveLength(2)
+
+    await wrapper.find('[data-test="returns-asset-filter"]').setValue('000001')
+    expect(wrapper.find('[data-test="positions-empty"]').text()).toBe('当前筛选范围内没有持仓。')
+
+    await wrapper.find('[data-test="returns-asset-filter"]').setValue('600519')
+    expect(wrapper.findAll('[data-test="position-member"]')).toHaveLength(2)
   })
 
   it('单资产导出图带资产范围标签', async () => {
