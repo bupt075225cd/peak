@@ -12,6 +12,7 @@ const {
   acceptConsent,
   listMembers,
   listItems,
+  getSummary,
   createItem,
   updateItem,
   deleteItem,
@@ -20,6 +21,7 @@ const {
   requestDeletion,
   cancelDeletion,
   downloadBlob,
+  watermarkDataURL,
   getMe,
   passwordLogin,
 } = vi.hoisted(() => ({
@@ -28,6 +30,7 @@ const {
   acceptConsent: vi.fn(),
   listMembers: vi.fn(),
   listItems: vi.fn(),
+  getSummary: vi.fn(),
   createItem: vi.fn(),
   updateItem: vi.fn(),
   deleteItem: vi.fn(),
@@ -36,6 +39,7 @@ const {
   requestDeletion: vi.fn(),
   cancelDeletion: vi.fn(),
   downloadBlob: vi.fn(),
+  watermarkDataURL: vi.fn(),
   getMe: vi.fn(),
   passwordLogin: vi.fn(),
 }))
@@ -49,6 +53,7 @@ vi.mock('../api/ledger', async () => {
     acceptConsent,
     listMembers,
     listItems,
+    getSummary,
     createItem,
     updateItem,
     deleteItem,
@@ -59,8 +64,24 @@ vi.mock('../api/ledger', async () => {
   }
 })
 
-vi.mock('../utils/watermark', () => ({ downloadBlob }))
+vi.mock('../utils/watermark', () => ({
+  downloadBlob,
+  watermarkDataURL,
+  dataURLToBlob: () => new Blob(['x'], { type: 'image/png' }),
+  ledgerMark: () => 'AB12CD · 2026.10.23',
+}))
 vi.mock('../api', () => ({ getMe, passwordLogin }))
+
+// 桑基图依赖 canvas，测试用 stub 暴露导出方法。
+vi.mock('vue-echarts', () => ({
+  default: {
+    name: 'VChart',
+    setup(_: unknown, { expose }: { expose: (api: Record<string, unknown>) => void }) {
+      expose({ getDataURL: () => 'data:image/png;base64,QQ==' })
+      return () => null
+    },
+  },
+}))
 
 const meta = {
   categories: [
@@ -104,13 +125,27 @@ function listResult(overrides: Record<string, unknown> = {}) {
   return { items: [item], total: 1, sum_cents: 1_000_000, category_counts: { liquid: 1 }, ...overrides }
 }
 
+const summary = {
+  groups: [
+    { category: 'liquid', label: '流动资金', kind: 'asset', color: '#E9A66B', amount_cents: 1_000_000, count: 1, children: [] },
+    { category: 'fixed', label: '固定资产', kind: 'asset', color: '#9DBCC4', amount_cents: 2_000_000, count: 1, children: [] },
+    { category: 'liability', label: '负债', kind: 'liability', color: '#B9B4C7', amount_cents: 500_000, count: 1, children: [] },
+  ],
+  total_asset_cents: 3_000_000,
+  total_liability_cents: 500_000,
+  net_asset_cents: 2_500_000,
+  item_count: 2,
+  updated_at: '2026-10-01T10:00:00Z',
+  has_foreign: false,
+  consent_required: false,
+}
+
 function buildRouter() {
   return createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/ledger/items', name: 'ledger-items', component: LedgerItems },
       { path: '/ledger', name: 'ledger-dashboard', component: { template: '<div />' } },
-      { path: '/ledger/composition', name: 'ledger-composition', component: { template: '<div />' } },
     ],
   })
 }
@@ -128,12 +163,14 @@ beforeEach(() => {
   resetLedgerMetaCache()
   sessionStorage.clear()
   useLedgerPrivacy().show()
-  Object.values({ getMeta, getConsent, acceptConsent, listMembers, listItems, createItem, updateItem, deleteItem, exportLedger, getDeletion, requestDeletion, cancelDeletion, downloadBlob, getMe, passwordLogin }).forEach((fn) => fn.mockReset())
+  Object.values({ getMeta, getConsent, acceptConsent, listMembers, listItems, getSummary, createItem, updateItem, deleteItem, exportLedger, getDeletion, requestDeletion, cancelDeletion, downloadBlob, watermarkDataURL, getMe, passwordLogin }).forEach((fn) => fn.mockReset())
 
   getMeta.mockResolvedValue(meta)
   getConsent.mockResolvedValue({ policy_version: 'v1', required: false, consented_at: '2026-10-01T00:00:00Z' })
   listMembers.mockResolvedValue([{ id: 3, name: '配偶', sort_order: 1 }])
   listItems.mockResolvedValue(listResult())
+  getSummary.mockResolvedValue(summary)
+  watermarkDataURL.mockResolvedValue('data:image/png;base64,QQ==')
   getDeletion.mockResolvedValue({ status: 'none', requested_at: null, execute_after: null, days_left: 0 })
   createItem.mockResolvedValue({ ...item, id: 9 })
   updateItem.mockResolvedValue({ ...item, version: 2 })
@@ -156,6 +193,35 @@ describe('LedgerItems.vue 明细', () => {
     expect(wrapper.text()).toContain('招行活期')
     expect(wrapper.find('[data-test="items-sum"]').text()).toBe('10,000.00')
     expect(wrapper.text()).toContain('1 / 1')
+  })
+
+  it('桑基图位于明细列表之前，切换成员后按成员重新聚合', async () => {
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-test="items-composition"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="composition-chart"]').exists()).toBe(true)
+
+    const html = wrapper.html()
+    expect(html.indexOf('data-test="items-composition"')).toBeLessThan(html.indexOf('data-test="item-row-1"'))
+
+    getSummary.mockClear()
+    await wrapper.find('[data-test="member-filter"]').setValue('3')
+    await flushPromises()
+    expect(getSummary).toHaveBeenLastCalledWith('3')
+  })
+
+  it('隐藏金额模式与全局隐藏态同步', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="mode-hidden"]').trigger('click')
+    await flushPromises()
+    expect(useLedgerPrivacy().hidden.value).toBe(true)
+  })
+
+  it('下载资产组成图时叠加会话水印', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="download-composition"]').trigger('click')
+    await flushPromises()
+    expect(watermarkDataURL).toHaveBeenCalledWith('data:image/png;base64,QQ==', 'AB12CD · 2026.10.23')
+    expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), expect.stringContaining('资产组成-'))
   })
 
   it('分类筛选带 category 参数重新查询', async () => {

@@ -253,7 +253,7 @@ async function confirmRemoveMember() {
         <section class="lg:col-span-5 animate-fade-up">
           <div class="flex items-end justify-between">
             <h2 class="text-sm font-semibold text-ink">资产结构</h2>
-            <RouterLink to="/ledger/composition" class="inline-flex items-center gap-1 text-xs text-ink-soft hover:text-ledger-ink">
+            <RouterLink to="/ledger/items" class="inline-flex items-center gap-1 text-xs text-ink-soft hover:text-ledger-ink">
               查看流向图
               <ArrowRight class="h-3.5 w-3.5" />
             </RouterLink>

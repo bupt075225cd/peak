@@ -74,9 +74,7 @@ const router = createRouter({
     },
     {
       path: '/ledger/composition',
-      name: 'ledger-composition',
-      component: () => import('../views/LedgerComposition.vue'),
-      meta: { requiresAuth: true },
+      redirect: '/ledger/items',
     },
     {
       path: '/ledger/update',

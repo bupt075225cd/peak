@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Eye, EyeOff, Plus } from 'lucide-vue-next'
+import { Download, Eye, EyeOff, Plus } from 'lucide-vue-next'
 import AssetFormDialog from '../components/ledger/AssetFormDialog.vue'
+import CompositionChart from '../components/ledger/CompositionChart.vue'
 import DeletionDialog from '../components/ledger/DeletionDialog.vue'
 import FixedAssetPickerDialog from '../components/ledger/FixedAssetPickerDialog.vue'
 import LedgerConfirmDialog from '../components/ledger/LedgerConfirmDialog.vue'
@@ -12,20 +13,26 @@ import LedgerPager from '../components/ledger/LedgerPager.vue'
 import LedgerPrivacyPanel from '../components/ledger/LedgerPrivacyPanel.vue'
 import PrivacyConsentDialog from '../components/ledger/PrivacyConsentDialog.vue'
 import ReauthDialog from '../components/ledger/ReauthDialog.vue'
+import type { CompositionMode } from '../components/ledger/ledgerChartOptions'
 import {
+  buildSummaryView,
   createItem,
   createMember,
   deleteItem,
   errorMessage,
+  getSummary,
   updateItem,
   type LedgerCategory,
   type LedgerItem,
   type LedgerItemInput,
+  type LedgerSummary,
+  type MemberScope,
 } from '../api/ledger'
 import { useLedgerItems } from '../composables/useLedgerItems'
 import { useLedgerMeta } from '../composables/useLedgerMeta'
-import { useLedgerPrivacy } from '../composables/useLedgerPrivacy'
+import { isLedgerHidden, useLedgerPrivacy } from '../composables/useLedgerPrivacy'
 import { useLedgerPrivacyActions } from '../composables/useLedgerPrivacyActions'
+import { dataURLToBlob, downloadBlob, ledgerMark, watermarkDataURL } from '../utils/watermark'
 
 const route = useRoute()
 const { meta, members, visibleMembers, accepting, error: metaError, consentRequired, load, loadMembers, accept } =
@@ -35,6 +42,21 @@ const { category, keyword, memberFilter, sort, page, items, total, sumCents, cou
   useLedgerItems((route.query.category as string) ?? '')
 
 const consentGate = computed(() => !!meta.value && consentRequired.value)
+
+// 资产组成桑基图：与明细共用成员筛选，切换后按同一口径重新聚合。
+const summary = ref<LedgerSummary | null>(null)
+const summaryLoading = ref(false)
+const summaryError = ref('')
+const mode = ref<CompositionMode>(isLedgerHidden() ? 'hidden' : 'ratio')
+const compositionExporting = ref(false)
+const chartRef = ref<InstanceType<typeof CompositionChart> | null>(null)
+const compositionView = computed(() => (summary.value ? buildSummaryView(summary.value, false) : null))
+
+const MODES: { key: CompositionMode; label: string }[] = [
+  { key: 'ratio', label: '比例' },
+  { key: 'amount', label: '金额' },
+  { key: 'hidden', label: '隐藏金额' },
+]
 
 const formOpen = ref(false)
 const editing = ref<LedgerItem | null>(null)
@@ -69,12 +91,62 @@ onMounted(bootstrap)
 async function bootstrap() {
   await load()
   if (consentRequired.value) return
-  await Promise.all([start(), loadDeletion()])
+  await Promise.all([start(), loadDeletion(), loadSummary()])
 }
 
 async function handleAccept() {
   const ok = await accept()
-  if (ok) await Promise.all([start(), loadDeletion()])
+  if (ok) await Promise.all([start(), loadDeletion(), loadSummary()])
+}
+
+async function loadSummary() {
+  summaryLoading.value = true
+  summaryError.value = ''
+  try {
+    summary.value = await getSummary(memberFilter.value as MemberScope)
+  } catch (err) {
+    summaryError.value = errorMessage(err, '加载资产组成失败')
+  } finally {
+    summaryLoading.value = false
+  }
+}
+
+watch(memberFilter, () => {
+  if (!consentGate.value) void loadSummary()
+})
+
+// 隐藏金额与明细、总览共享同一开关；桑基图模式跟随全局隐藏态。
+watch(hidden, (value) => {
+  if (value) mode.value = 'hidden'
+  else if (mode.value === 'hidden') mode.value = 'ratio'
+})
+
+function setMode(next: CompositionMode) {
+  mode.value = next
+  if (next === 'hidden') {
+    if (!hidden.value) toggleHidden()
+  } else if (hidden.value) {
+    toggleHidden()
+  }
+}
+
+async function handleCompositionDownload() {
+  if (!chartRef.value || compositionExporting.value) return
+  compositionExporting.value = true
+  try {
+    const dataUrl = chartRef.value.toDataURL()
+    if (!dataUrl) {
+      summaryError.value = '图表尚未绘制完成，请稍后再试'
+      return
+    }
+    const marked = await watermarkDataURL(dataUrl, ledgerMark())
+    downloadBlob(dataURLToBlob(marked), `资产组成-${new Date().toISOString().slice(0, 7)}.png`)
+  } catch (err) {
+    console.error('导出资产组成图失败', err)
+    summaryError.value = '导出图片失败，请稍后重试'
+  } finally {
+    compositionExporting.value = false
+  }
 }
 
 function openCreate() {
@@ -107,7 +179,7 @@ async function submitItem(input: LedgerItemInput) {
     else await createItem(input)
     formOpen.value = false
     editing.value = null
-    await reload()
+    await Promise.all([reload(), loadSummary()])
   } catch (err) {
     const status = (err as { response?: { status?: number } })?.response?.status
     formError.value =
@@ -134,7 +206,7 @@ async function confirmRemove() {
   try {
     await deleteItem(removedId)
     removeTarget.value = null
-    await reloadAfterRemove(removedId)
+    await Promise.all([reloadAfterRemove(removedId), loadSummary()])
   } catch (err) {
     removeError.value = errorMessage(err, '删除失败，请稍后重试')
   } finally {
@@ -150,7 +222,7 @@ async function confirmRemove() {
       <header class="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 class="text-2xl font-semibold tracking-tight text-ink">资产明细</h1>
-          <p class="mt-1.5 text-sm text-ink-soft">逐笔登记家庭资产与负债，金额仅以密文形式落库。</p>
+          <p class="mt-1.5 text-sm text-ink-soft">桑基图看结构，逐笔明细核对；金额仅以密文形式落库。</p>
         </div>
         <div class="flex items-center gap-2">
           <button
@@ -183,6 +255,56 @@ async function confirmRemove() {
           </button>
         </div>
       </header>
+
+      <section
+        v-if="!consentGate"
+        class="mt-6 rounded-2xl border border-slate-200/70 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+        data-test="items-composition"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="text-sm font-semibold text-ink">资产组成</h2>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center rounded-xl bg-slate-50 p-1 ring-1 ring-slate-200">
+              <button
+                v-for="item in MODES"
+                :key="item.key"
+                type="button"
+                class="rounded-lg px-3 py-1.5 text-xs transition-colors cursor-pointer"
+                :class="mode === item.key ? 'bg-ledger-ink text-white' : 'text-ink-soft hover:text-ink'"
+                :data-test="`mode-${item.key}`"
+                @click="setMode(item.key)"
+              >
+                {{ item.label }}
+              </button>
+            </div>
+            <button
+              type="button"
+              class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-ledger-ink text-white transition-colors hover:bg-[#2B3A5C] disabled:cursor-not-allowed disabled:bg-slate-300 cursor-pointer"
+              :disabled="compositionExporting || !summary"
+              :aria-label="compositionExporting ? '正在生成图片' : '下载资产组成图'"
+              :title="compositionExporting ? '正在生成图片' : '下载资产组成图'"
+              :aria-busy="compositionExporting"
+              data-test="download-composition"
+              @click="handleCompositionDownload"
+            >
+              <Download class="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        <p
+          v-if="summaryError"
+          class="mt-3 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-ledger-up"
+          data-test="composition-error"
+        >
+          {{ summaryError }}
+        </p>
+
+        <div v-if="compositionView" class="mt-3">
+          <CompositionChart ref="chartRef" :view="compositionView" :mode="mode" :loading="summaryLoading" />
+        </div>
+        <div v-else class="mt-3 h-[620px] animate-pulse rounded-xl bg-slate-100" />
+      </section>
 
       <div class="mt-6">
         <LedgerFilterBar

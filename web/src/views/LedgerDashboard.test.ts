@@ -113,7 +113,6 @@ function buildRouter() {
     routes: [
       { path: '/ledger', name: 'ledger-dashboard', component: LedgerDashboard },
       { path: '/ledger/items', name: 'ledger-items', component: { template: '<div />' } },
-      { path: '/ledger/composition', name: 'ledger-composition', component: { template: '<div />' } },
       { path: '/ledger/update', name: 'ledger-update', component: { template: '<div />' } },
     ],
   })
