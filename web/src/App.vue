@@ -19,7 +19,7 @@ const { isPoetry, isLedger } = useAppBrand()
 const ledgerNav = [
   { name: 'ledger-dashboard', to: '/ledger', label: '总览', icon: PieChart },
   { name: 'ledger-returns', to: '/ledger/returns', label: '投资收益', icon: TrendingUp },
-  { name: 'ledger-items', to: '/ledger/items', label: '资产明细', icon: List },
+  { name: 'ledger-items', to: '/ledger/items', label: '资产组成', icon: List },
 ]
 
 // 未登录时点「登录」：保留当前所在应用，登录后回到原页面（登录页自身不重复带参）。

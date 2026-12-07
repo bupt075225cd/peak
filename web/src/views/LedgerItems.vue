@@ -221,7 +221,7 @@ async function confirmRemove() {
     <div class="mx-auto max-w-6xl px-6 py-8">
       <header class="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 class="text-2xl font-semibold tracking-tight text-ink">资产明细</h1>
+          <h1 class="text-2xl font-semibold tracking-tight text-ink">资产组成</h1>
           <p class="mt-1.5 text-sm text-ink-soft">桑基图看结构，逐笔明细核对；金额仅以密文形式落库。</p>
         </div>
         <div class="flex items-center gap-2">
