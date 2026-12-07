@@ -195,6 +195,17 @@ describe('LedgerItems.vue 明细', () => {
     expect(wrapper.text()).toContain('1 / 1')
   })
 
+  it('右上角只保留「添加资产」入口，固定资产在弹窗内选择', async () => {
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-test="items-fixed-picker"]').exists()).toBe(false)
+
+    await wrapper.find('[data-test="add-item"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('添加资产')
+    expect(wrapper.findAll('option').map((option) => option.text())).toContain('固定资产')
+  })
+
   it('桑基图位于明细列表之前，切换成员后按成员重新聚合', async () => {
     const wrapper = await mountView()
     expect(wrapper.find('[data-test="items-composition"]').exists()).toBe(true)

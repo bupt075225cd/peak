@@ -5,7 +5,6 @@ import { Download, Eye, EyeOff, Plus } from 'lucide-vue-next'
 import AssetFormDialog from '../components/ledger/AssetFormDialog.vue'
 import CompositionChart from '../components/ledger/CompositionChart.vue'
 import DeletionDialog from '../components/ledger/DeletionDialog.vue'
-import FixedAssetPickerDialog from '../components/ledger/FixedAssetPickerDialog.vue'
 import LedgerConfirmDialog from '../components/ledger/LedgerConfirmDialog.vue'
 import LedgerFilterBar from '../components/ledger/LedgerFilterBar.vue'
 import LedgerItemTable from '../components/ledger/LedgerItemTable.vue'
@@ -64,7 +63,6 @@ const formInitial = ref<{ category?: LedgerCategory; sub_type?: string } | null>
 
 const saving = ref(false)
 const formError = ref('')
-const pickerOpen = ref(false)
 
 const removeTarget = ref<LedgerItem | null>(null)
 const removing = ref(false)
@@ -163,14 +161,6 @@ function openEdit(item: LedgerItem) {
   formOpen.value = true
 }
 
-function pickFixed(subType: string) {
-  pickerOpen.value = false
-  editing.value = null
-  formInitial.value = { category: 'fixed', sub_type: subType }
-  formError.value = ''
-  formOpen.value = true
-}
-
 async function submitItem(input: LedgerItemInput) {
   saving.value = true
   formError.value = ''
@@ -234,15 +224,6 @@ async function confirmRemove() {
           >
             <EyeOff v-if="hidden" class="h-4 w-4" />
             <Eye v-else class="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-ink-soft transition-colors hover:border-ledger-fixed hover:text-ledger-ink cursor-pointer"
-            data-test="items-fixed-picker"
-            @click="pickerOpen = true"
-          >
-            <Plus class="h-4 w-4" />
-            固定资产
           </button>
           <button
             type="button"
@@ -400,7 +381,6 @@ async function confirmRemove() {
       :error="metaError"
       @accept="handleAccept"
     />
-    <FixedAssetPickerDialog :open="pickerOpen" :meta="meta" @close="pickerOpen = false" @pick="pickFixed" />
     <AssetFormDialog
       :open="formOpen"
       :mode="editing ? 'edit' : 'create'"
