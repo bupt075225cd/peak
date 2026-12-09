@@ -44,6 +44,8 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 		api.GET("/snapshots", h.snapshots)
 		// 收益页：组合市值 + 资金投入/转出流水（手动补录）。
 		h.registerReturnsRoutes(api)
+		// 年度收支：固定支出 / 固定收入流水与利润表指标。
+		h.registerIncomeRoutes(api)
 		api.GET("/privacy/consent", h.consentStatus)
 		api.POST("/privacy/consent", h.acceptConsent)
 		api.GET("/privacy/export", h.export)

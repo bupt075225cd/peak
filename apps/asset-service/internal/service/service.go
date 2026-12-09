@@ -145,6 +145,7 @@ func (s *Service) Meta(ctx context.Context, owner string) (*domain.LedgerMeta, e
 	}
 	return &domain.LedgerMeta{
 		Categories:           domain.LedgerCategories(),
+		IncomeCategories:     domain.LedgerIncomeCategories(),
 		RiskTypes:            domain.LedgerRiskTypes(),
 		Currencies:           domain.LedgerCurrencies(),
 		ConsentPolicyVersion: domain.LedgerConsentPolicyVersion,

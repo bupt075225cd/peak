@@ -39,8 +39,31 @@ export interface LedgerCurrencyMeta {
   symbol: string
 }
 
+/** 年度收支大类：固定支出 / 固定收入。 */
+export type IncomeCategory = 'fixed_expense' | 'fixed_income'
+/** 收支类型。 */
+export type IncomeDirection = 'expense' | 'income'
+
+export interface LedgerIncomeSubTypeMeta {
+  key: string
+  label: string
+  /** 被动收入（利息、分红、租金等），用于财务自由度。 */
+  is_passive: boolean
+}
+
+export interface LedgerIncomeCategoryMeta {
+  key: IncomeCategory
+  label: string
+  direction: IncomeDirection
+  color: string
+  description: string
+  sub_types: LedgerIncomeSubTypeMeta[]
+}
+
 export interface LedgerMeta {
   categories: LedgerCategoryMeta[]
+  /** 年度收支分类；老版本服务端可能不返回。 */
+  income_categories?: LedgerIncomeCategoryMeta[]
   risk_types: LedgerRiskMeta[]
   currencies: LedgerCurrencyMeta[]
   consent_policy_version: string
@@ -156,6 +179,57 @@ export interface LedgerItemInput {
   note: string
 }
 
+/** 年度收支流水（金额与备注由服务端加密存储）。 */
+export interface LedgerIncomeEntry {
+  id: number
+  year: string
+  occur_date: string
+  direction: IncomeDirection
+  category: IncomeCategory
+  category_label: string
+  sub_type: string
+  sub_type_label: string
+  amount_cents: number
+  note: string
+  version: number
+  updated_at: string
+}
+
+export interface LedgerIncomeInput {
+  occur_date: string
+  direction: IncomeDirection
+  category: IncomeCategory
+  sub_type: string
+  amount_cents: number
+  note: string
+}
+
+export interface IncomeBreakdownItem {
+  category: IncomeCategory
+  sub_type: string
+  label: string
+  direction: IncomeDirection
+  amount_cents: number
+  count: number
+  is_passive: boolean
+}
+
+/** 年度收支汇总：比率以小数返回，分母为 0 时为 null。 */
+export interface LedgerIncomeSummary {
+  year: string
+  total_income_cents: number
+  total_expense_cents: number
+  fixed_expense_cents: number
+  passive_income_cents: number
+  balance_cents: number
+  fixed_expense_ratio: number | null
+  surplus_ratio: number | null
+  financial_freedom: number | null
+  entry_count: number
+  breakdown: IncomeBreakdownItem[]
+  entries: LedgerIncomeEntry[]
+}
+
 /** 总览视图：排除固定资产后在客户端重算，0 网络请求。 */
 export interface LedgerSummaryView {
   groups: LedgerSummaryGroup[]
@@ -246,6 +320,43 @@ export async function updateItem(id: number, input: LedgerItemInput, version: nu
 
 export async function deleteItem(id: number): Promise<void> {
   await http.delete(`/ledger/items/${id}`)
+}
+
+// ── 年度收支（家庭利润表）─────────────────────────────────
+
+/** 按年度取收支流水与利润表指标。 */
+export async function getIncome(year: string): Promise<LedgerIncomeSummary> {
+  const { data } = await http.get<ApiResponse<LedgerIncomeSummary>>('/ledger/income', { params: { year } })
+  const payload = data.data as LedgerIncomeSummary
+  return {
+    ...payload,
+    breakdown: payload?.breakdown ?? [],
+    entries: payload?.entries ?? [],
+    fixed_expense_ratio: payload?.fixed_expense_ratio ?? null,
+    surplus_ratio: payload?.surplus_ratio ?? null,
+    financial_freedom: payload?.financial_freedom ?? null,
+  }
+}
+
+export async function createIncomeEntry(input: LedgerIncomeInput): Promise<LedgerIncomeEntry> {
+  const { data } = await http.post<ApiResponse<LedgerIncomeEntry>>('/ledger/income/entries', input)
+  return data.data as LedgerIncomeEntry
+}
+
+export async function updateIncomeEntry(
+  id: number,
+  input: LedgerIncomeInput,
+  version: number,
+): Promise<LedgerIncomeEntry> {
+  const { data } = await http.put<ApiResponse<LedgerIncomeEntry>>(`/ledger/income/entries/${id}`, {
+    ...input,
+    version,
+  })
+  return data.data as LedgerIncomeEntry
+}
+
+export async function deleteIncomeEntry(id: number): Promise<void> {
+  await http.delete(`/ledger/income/entries/${id}`)
 }
 
 // ── 成员 ──────────────────────────────────────────────────

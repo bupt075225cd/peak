@@ -236,6 +236,46 @@ func (k *Keys) VerifyCashFlowMAC(row CashFlowRow, mac []byte) bool {
 	return k.VerifyRowMAC(row.legacyCanonical(), mac)
 }
 
+// IncomeRow 年度收支流水参与行 MAC 的字段集合。
+type IncomeRow struct {
+	OwnerRef   string
+	RowUID     string
+	Year       string
+	OccurDate  string
+	Direction  string
+	Category   string
+	KeyVersion int
+	Version    uint32
+	UpdatedAt  time.Time
+	SubCipher  []byte
+	AmtCipher  []byte
+	NoteCipher []byte
+}
+
+// Canonical 生成收支流水的规范化字节串。
+func (r IncomeRow) Canonical() []byte {
+	return Canonical(
+		"income",
+		r.OwnerRef,
+		r.RowUID,
+		r.Year,
+		r.OccurDate,
+		r.Direction,
+		r.Category,
+		strconv.Itoa(r.KeyVersion),
+		strconv.FormatUint(uint64(r.Version), 10),
+		strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10),
+		Digest(r.SubCipher),
+		Digest(r.AmtCipher),
+		Digest(r.NoteCipher),
+	)
+}
+
+// VerifyIncomeMAC 校验收支流水行 MAC。
+func (k *Keys) VerifyIncomeMAC(row IncomeRow, mac []byte) bool {
+	return k.VerifyRowMAC(row.Canonical(), mac)
+}
+
 // hasSubMicrosecond 判断时间是否带亚微秒部分：只有 SQLite 旧数据会保留纳秒。
 func hasSubMicrosecond(t time.Time) bool {
 	return t.Nanosecond()%1000 != 0

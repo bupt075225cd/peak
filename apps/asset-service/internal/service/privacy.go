@@ -62,6 +62,7 @@ type ExportPayload struct {
 	Snapshots     []SnapshotView        `json:"snapshots"`
 	Valuations    []ValuationView       `json:"valuations"`
 	CashFlows     []CashFlowView        `json:"cash_flows"`
+	IncomeEntries []IncomeEntryView     `json:"income_entries"`
 	Consent       *domain.LedgerConsent `json:"consent,omitempty"`
 	Audit         []ExportAuditEntry    `json:"audit"`
 }
@@ -98,6 +99,14 @@ func (s *Service) Export(ctx context.Context, owner, traceID string) ([]byte, st
 	if err != nil {
 		return nil, "", err
 	}
+	incomeRows, err := s.repo.ListAllIncomeEntries(ctx, owner)
+	if err != nil {
+		return nil, "", err
+	}
+	incomeEntries, err := s.openIncomeEntries(ctx, s.repo, owner, incomeRows)
+	if err != nil {
+		return nil, "", err
+	}
 	consent, err := s.repo.GetConsent(ctx, owner, domain.LedgerConsentPolicyVersion)
 	if err != nil {
 		return nil, "", err
@@ -114,7 +123,8 @@ func (s *Service) Export(ctx context.Context, owner, traceID string) ([]byte, st
 		ExportedAt: s.now().UTC(), PolicyVersion: domain.LedgerConsentPolicyVersion,
 		Notice: "本文件含家庭资产明细，请妥善保管；金额按录入币种面值计入，不含汇率换算。",
 		Items:  views, Members: members, Snapshots: snapshots,
-		Valuations: valuations, CashFlows: cashFlows, Consent: consent, Audit: audit,
+		Valuations: valuations, CashFlows: cashFlows, IncomeEntries: incomeEntries,
+		Consent: consent, Audit: audit,
 	}
 	raw, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {

@@ -4,9 +4,11 @@ import {
   buildSummaryView,
   cancelDeletion,
   createCashFlow,
+  createIncomeEntry,
   createItem,
   createMember,
   deleteCashFlow,
+  deleteIncomeEntry,
   deleteItem,
   deleteMember,
   deleteValuation,
@@ -14,6 +16,7 @@ import {
   exportLedger,
   getConsent,
   getDeletion,
+  getIncome,
   getMeta,
   getReturns,
   getSummary,
@@ -29,6 +32,7 @@ import {
   renameMember,
   requestDeletion,
   updateItem,
+  updateIncomeEntry,
   updateMember,
   type LedgerSummary,
 } from './ledger'
@@ -303,6 +307,51 @@ describe('收益接口', () => {
     httpGet.mockResolvedValue({ data: { code: 0, message: 'ok' } })
     await expect(listValuations()).resolves.toEqual([])
     await expect(listCashFlows()).resolves.toEqual([])
+  })
+})
+
+describe('年度收支接口', () => {
+  it('getIncome 按年度查询并补齐缺省数组与空比率', async () => {
+    httpGet.mockResolvedValueOnce(
+      ok({
+        year: '2026',
+        total_income_cents: 1_000_000,
+        total_expense_cents: 300_000,
+        fixed_expense_cents: 300_000,
+        passive_income_cents: 0,
+        balance_cents: 700_000,
+        entry_count: 0,
+      }),
+    )
+    const result = await getIncome('2026')
+    expect(httpGet).toHaveBeenCalledWith('/ledger/income', { params: { year: '2026' } })
+    expect(result.breakdown).toEqual([])
+    expect(result.entries).toEqual([])
+    expect(result.fixed_expense_ratio).toBeNull()
+    expect(result.surplus_ratio).toBeNull()
+    expect(result.financial_freedom).toBeNull()
+  })
+
+  it('收支流水的增改删', async () => {
+    const input = {
+      occur_date: '2026-01-05',
+      direction: 'income' as const,
+      category: 'fixed_income' as const,
+      sub_type: 'salary',
+      amount_cents: 1_000_000,
+      note: '月薪',
+    }
+    httpPost.mockResolvedValueOnce(ok({ id: 7, ...input, version: 1 }))
+    await expect(createIncomeEntry(input)).resolves.toMatchObject({ id: 7 })
+    expect(httpPost).toHaveBeenCalledWith('/ledger/income/entries', input)
+
+    httpPut.mockResolvedValueOnce(ok({ id: 7, ...input, version: 2 }))
+    await expect(updateIncomeEntry(7, input, 1)).resolves.toMatchObject({ version: 2 })
+    expect(httpPut).toHaveBeenCalledWith('/ledger/income/entries/7', { ...input, version: 1 })
+
+    httpDelete.mockResolvedValueOnce({ data: { code: 0 } })
+    await deleteIncomeEntry(7)
+    expect(httpDelete).toHaveBeenCalledWith('/ledger/income/entries/7')
   })
 })
 

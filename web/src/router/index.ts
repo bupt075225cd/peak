@@ -73,6 +73,12 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/ledger/income',
+      name: 'ledger-income',
+      component: () => import('../views/LedgerIncome.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/ledger/composition',
       redirect: '/ledger/items',
     },

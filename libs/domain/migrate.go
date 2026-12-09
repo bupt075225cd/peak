@@ -23,6 +23,8 @@ func Migrate(db *gorm.DB) error {
 		// 收益页数据源：组合市值手工校准 + 资金投入/转出流水。
 		&LedgerValuation{},
 		&LedgerCashFlow{},
+		// 年度收支（家庭利润表）：固定支出 / 固定收入流水。
+		&LedgerIncomeEntry{},
 		// 自动化资产核算：公共资产字典与行情缓存（明文），
 		// 用户资产库、交易流水、期初现金、现金调整（密文）。
 		&MarketSymbol{},

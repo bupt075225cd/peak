@@ -258,11 +258,12 @@ type LedgerCurrencyMeta struct {
 
 // LedgerMeta 账本枚举元数据。
 type LedgerMeta struct {
-	Categories           []LedgerCategoryMeta `json:"categories"`
-	RiskTypes            []LedgerRiskMeta     `json:"risk_types"`
-	Currencies           []LedgerCurrencyMeta `json:"currencies"`
-	ConsentPolicyVersion string               `json:"consent_policy_version"`
-	ConsentRequired      bool                 `json:"consent_required"`
+	Categories           []LedgerCategoryMeta       `json:"categories"`
+	IncomeCategories     []LedgerIncomeCategoryMeta `json:"income_categories"`
+	RiskTypes            []LedgerRiskMeta           `json:"risk_types"`
+	Currencies           []LedgerCurrencyMeta       `json:"currencies"`
+	ConsentPolicyVersion string                     `json:"consent_policy_version"`
+	ConsentRequired      bool                       `json:"consent_required"`
 }
 
 // LedgerCategories 返回分类与子类的唯一真源。
