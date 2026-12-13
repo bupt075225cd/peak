@@ -219,7 +219,12 @@ func (s *Service) ListItems(ctx context.Context, owner string, f ItemFilter) (*I
 			continue
 		}
 		filtered = append(filtered, v)
-		sum += v.AmountCents
+		// 合计为净额：负债金额从资产中扣除。
+		if domain.LedgerIsLiability(v.Category) {
+			sum -= v.AmountCents
+		} else {
+			sum += v.AmountCents
+		}
 	}
 	// 已按 updated_at 倒序（loadItems 保证）。
 	total := len(filtered)

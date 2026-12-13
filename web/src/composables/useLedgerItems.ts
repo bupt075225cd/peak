@@ -71,7 +71,11 @@ export function useLedgerItems(initialCategory = '') {
     }
     total.value = list.length
     counts.value = result.category_counts
-    sumCents.value = list.reduce((sum, item) => sum + item.amount_cents, 0)
+    // 合计为净额：负债金额从资产中扣除，与列表底部的「金额合计」口径一致。
+    sumCents.value = list.reduce(
+      (sum, item) => (item.category === 'liability' ? sum - item.amount_cents : sum + item.amount_cents),
+      0,
+    )
     const start = (page.value - 1) * PAGE_SIZE
     items.value = list.slice(start, start + PAGE_SIZE)
   }

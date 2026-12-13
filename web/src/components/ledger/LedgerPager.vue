@@ -19,7 +19,7 @@ const { money } = useLedgerPrivacy()
 <template>
   <div class="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-soft">
     <p>
-      共 <b class="tabular-nums text-ink">{{ total }}</b> 项，金额合计（含负债）
+      共 <b class="tabular-nums text-ink">{{ total }}</b> 项，金额合计（扣除负债）
       <b class="tabular-nums text-ink" data-test="items-sum">{{ money(sumCents) }}</b>
     </p>
     <div class="flex items-center gap-2">

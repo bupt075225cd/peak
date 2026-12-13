@@ -159,8 +159,13 @@ func TestItemLifecycleAndAggregation(t *testing.T) {
 	}
 
 	list, err := svc.ListItems(ctx, owner, ItemFilter{Category: domain.LedgerCategoryLiability})
-	if err != nil || list.Total != 1 || list.SumCents != liability.AmountCents {
+	if err != nil || list.Total != 1 || list.SumCents != -liability.AmountCents {
 		t.Fatalf("filtered list = %+v, %v", list, err)
+	}
+	// 不筛选时合计为扣减负债后的净额。
+	list, err = svc.ListItems(ctx, owner, ItemFilter{})
+	if err != nil || list.SumCents != in.AmountCents-liability.AmountCents {
+		t.Fatalf("net sum = %+v, %v", list, err)
 	}
 	if list.CategoryCounts[domain.LedgerCategoryLiquid] != 1 {
 		t.Fatalf("category counts = %+v", list.CategoryCounts)

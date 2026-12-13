@@ -191,6 +191,7 @@ describe('LedgerItems.vue 明细', () => {
     expect(wrapper.find('[data-test="item-row-1"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('招行活期')
     expect(wrapper.find('[data-test="items-sum"]').text()).toBe('10,000.00')
+    expect(wrapper.text()).toContain('金额合计（扣除负债）')
     expect(wrapper.text()).toContain('1 / 1')
   })
 
@@ -282,14 +283,16 @@ describe('LedgerItems.vue 明细', () => {
     expect(listItems).toHaveBeenCalledWith(expect.objectContaining({ category: 'fixed', offset: 0, limit: 10 }))
   })
 
-  it('选择成员后改为取回结果集在内存中过滤', async () => {
+  it('选择成员后改为取回结果集在内存中过滤，合计扣除负债', async () => {
     const wrapper = await mountView()
     listItems.mockClear()
-    listItems.mockResolvedValue(listResult())
+    const liability = { ...item, id: 2, name: '房贷', category: 'liability', sub_type: 'mortgage', amount_cents: 400_000 }
+    listItems.mockResolvedValue(listResult({ items: [item, liability], total: 2, sum_cents: 600_000 }))
     await wrapper.find('[data-test="items-member-self"]').trigger('click')
     await flushPromises()
     expect(listItems).toHaveBeenCalledWith(expect.objectContaining({ offset: 0, limit: 500 }))
     expect(wrapper.find('[data-test="item-row-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="items-sum"]').text()).toBe('6,000.00')
   })
 
   it('删除需二次确认，确认后调用删除接口', async () => {
