@@ -1,35 +1,8 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { dataURLToBlob, downloadBlob, ledgerMark, watermarkDataURL } from './watermark'
-
-beforeEach(() => {
-  sessionStorage.clear()
-})
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { dataURLToBlob, downloadBlob, watermarkDataURL } from './watermark'
 
 afterEach(() => {
   vi.restoreAllMocks()
-})
-
-describe('ledgerMark', () => {
-  it('同一会话内稳定，格式为短标记 + 日期', () => {
-    const first = ledgerMark(new Date(2026, 9, 23))
-    const second = ledgerMark(new Date(2026, 9, 23))
-    expect(first).toBe(second)
-    expect(first).toMatch(/^[A-Z0-9]{1,6} · 2026\.10\.23$/)
-  })
-
-  it('标记只写 sessionStorage，不落 localStorage', () => {
-    ledgerMark()
-    expect(sessionStorage.getItem('peak_ledger_mark')).toBeTruthy()
-    expect(localStorage.getItem('peak_ledger_mark')).toBeNull()
-  })
-
-  it('会话清空后重新生成新标记', () => {
-    const first = ledgerMark()
-    sessionStorage.clear()
-    const second = ledgerMark()
-    expect(second).toMatch(/^[A-Z0-9]{1,6} · \d{4}\.\d{2}\.\d{2}$/)
-    expect(first).toMatch(/^[A-Z0-9]{1,6} · \d{4}\.\d{2}\.\d{2}$/)
-  })
 })
 
 describe('downloadBlob', () => {
@@ -77,7 +50,7 @@ describe('watermarkDataURL', () => {
     }) as typeof document.createElement)
   }
 
-  it('在右下角绘制伪名水印并返回新的 dataURL', async () => {
+  it('在右下角绘制固定水印并返回新的 dataURL', async () => {
     vi.stubGlobal('Image', FakeImage)
     const ctx = {
       drawImage: vi.fn(),
@@ -87,18 +60,18 @@ describe('watermarkDataURL', () => {
     }
     stubCanvas(ctx)
 
-    const result = await watermarkDataURL('data:image/png;base64,QQ==', 'AB12CD · 2026.10.23')
+    const result = await watermarkDataURL('data:image/png;base64,QQ==')
 
     expect(result).toBe('data:image/png;base64,MARKED')
     expect(ctx.drawImage).toHaveBeenCalled()
-    expect(ctx.fillText).toHaveBeenCalledWith('家庭资产账本 · AB12CD · 2026.10.23', expect.any(Number), expect.any(Number))
+    expect(ctx.fillText).toHaveBeenCalledWith('家庭记帐本', expect.any(Number), expect.any(Number))
     vi.unstubAllGlobals()
   })
 
   it('画布不可用时原样返回', async () => {
     vi.stubGlobal('Image', FakeImage)
     stubCanvas(null)
-    await expect(watermarkDataURL('data:image/png;base64,QQ==', 'X')).resolves.toBe('data:image/png;base64,QQ==')
+    await expect(watermarkDataURL('data:image/png;base64,QQ==')).resolves.toBe('data:image/png;base64,QQ==')
     vi.unstubAllGlobals()
   })
 })

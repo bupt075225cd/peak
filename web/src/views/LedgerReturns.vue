@@ -55,7 +55,7 @@ import { useLedgerMeta } from '../composables/useLedgerMeta'
 import { useLedgerPrivacy } from '../composables/useLedgerPrivacy'
 import { todayISODate } from '../utils/returns'
 import { composeReturnsImage } from '../utils/returnsImage'
-import { dataURLToBlob, downloadBlob, ledgerMark, watermarkDataURL } from '../utils/watermark'
+import { dataURLToBlob, downloadBlob, watermarkDataURL } from '../utils/watermark'
 
 const { meta, accepting, error: metaError, consentRequired, load, accept, visibleMembers, loadMembers } = useLedgerMeta()
 const { hidden, toggle: toggleHidden } = useLedgerPrivacy()
@@ -100,20 +100,35 @@ const hasOpening = computed(() => !!cash.value?.opening_date)
 const pendingTrades = computed(() => view.value?.pending_trades ?? 0)
 const missingDates = computed(() => view.value?.missing_dates ?? [])
 const assetOptions = computed(() => view.value?.asset_series ?? [])
+// 归属成员下拉覆盖三类来源：家庭组内可见成员、历史记录中的归属快照、以及「我」。
+// 这样即使某成员暂未记过交易，也能选择后看到其空口径页面。
 const memberOptions = computed(() => {
   const options = new Map<string, string>()
   const add = (id: number | null | undefined, name: string | undefined) => {
     const key = id == null ? '0' : String(id)
     if (!options.has(key)) options.set(key, name || '我')
   }
+  for (const member of visibleMembers.value) add(member.id, member.name)
   for (const item of trades.value) add(item.member_id, item.member_name)
   for (const item of flows.value) add(item.member_id, item.member_name)
   for (const item of adjustments.value) add(item.member_id, item.member_name)
+  add(null, '我')
   return [...options.entries()].map(([key, label]) => ({ key, label }))
 })
 const selectedMemberLabel = computed(
   () => memberOptions.value.find((item) => item.key === selectedMember.value)?.label ?? '',
 )
+// 记录明细与收益口径保持一致：选择成员后，期初现金与组合级手工校准不参与成员口径。
+const scopedTrades = computed(() => filterByMember(trades.value))
+const scopedFlows = computed(() => filterByMember(flows.value))
+const scopedAdjustments = computed(() => filterByMember(adjustments.value))
+const scopedValuations = computed(() => (selectedMember.value ? [] : valuations.value))
+
+function filterByMember<T extends { member_id: number | null }>(items: T[]): T[] {
+  if (!selectedMember.value) return items
+  const id = Number(selectedMember.value)
+  return items.filter((item) => (id === 0 ? item.member_id == null : item.member_id === id))
+}
 const positionSymbolCount = computed(
   () => new Set((view.value?.positions ?? []).map((item) => item.symbol)).size,
 )
@@ -392,7 +407,7 @@ async function handleDownload() {
       hidden: hidden.value,
       scopeLabel: chartScopeLabel.value,
     })
-    const marked = await watermarkDataURL(composed, ledgerMark())
+    const marked = await watermarkDataURL(composed)
     downloadBlob(dataURLToBlob(marked), `收益记录-${todayISODate()}.png`)
   } catch (err) {
     console.error('导出收益图失败', err)
@@ -408,7 +423,33 @@ async function handleDownload() {
     <div class="mx-auto max-w-6xl px-6 py-8">
       <header class="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 class="text-2xl font-semibold tracking-tight text-ink">投资收益</h1>
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <h1 class="text-2xl font-semibold tracking-tight text-ink">投资收益</h1>
+            <div class="flex flex-wrap items-center gap-2" role="group" aria-label="按归属成员筛选收益" data-test="returns-member-filter">
+              <button
+                type="button"
+                class="rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer"
+                :class="selectedMember === '' ? 'bg-ledger-invest text-white shadow-sm' : 'bg-slate-100 text-ink-soft hover:bg-slate-200'"
+                :aria-pressed="selectedMember === ''"
+                data-test="returns-member-all"
+                @click="selectedMember = ''"
+              >
+                全部
+              </button>
+              <button
+                v-for="item in memberOptions"
+                :key="item.key"
+                type="button"
+                class="rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer"
+                :class="selectedMember === item.key ? 'bg-ledger-invest text-white shadow-sm' : 'bg-slate-100 text-ink-soft hover:bg-slate-200'"
+                :aria-pressed="selectedMember === item.key"
+                :data-test="`returns-member-${item.key}`"
+                @click="selectedMember = item.key"
+              >
+                {{ item.label }}
+              </button>
+            </div>
+          </div>
           <p class="mt-1.5 text-sm text-ink-soft">记交易与资金，行情、市值与收益自动核算。</p>
         </div>
         <div class="relative flex flex-wrap items-center gap-2">
@@ -537,7 +578,7 @@ async function handleDownload() {
             <div class="flex flex-wrap items-center gap-4 text-xs text-ink-soft">
               <span class="inline-flex items-center gap-1.5">
                 <span class="h-0.5 w-4 rounded-full bg-[#2E7BE6]" />
-                {{ selectedAsset ? '资产累计收益' : '累计收益' }}
+                {{ selectedMemberLabel ? `${selectedMemberLabel} · ` : '' }}{{ selectedAsset ? '资产累计收益' : '累计收益' }}
               </span>
               <template v-if="!selectedAsset">
                 <span class="inline-flex items-center gap-1.5">
@@ -551,18 +592,6 @@ async function handleDownload() {
               </template>
             </div>
             <div class="flex flex-wrap items-center gap-3 text-xs text-ink-soft">
-              <label v-if="memberOptions.length" class="inline-flex items-center gap-1.5">
-                <span class="text-ink-faint">归属人</span>
-                <select
-                  v-model="selectedMember"
-                  class="cursor-pointer rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-ink outline-none focus:border-ledger-ink"
-                  aria-label="按归属成员筛选收益"
-                  data-test="returns-member-filter"
-                >
-                  <option value="">全部成员</option>
-                  <option v-for="item in memberOptions" :key="item.key" :value="item.key">{{ item.label }}</option>
-                </select>
-              </label>
               <label v-if="assetOptions.length" class="inline-flex items-center gap-1.5">
                 <span class="text-ink-faint">展示</span>
                 <select
@@ -699,12 +728,13 @@ async function handleDownload() {
     />
     <ReturnsRecordList
       :open="listOpen"
-      :trades="trades"
-      :flows="flows"
-      :adjustments="adjustments"
-      :valuations="valuations"
+      :trades="scopedTrades"
+      :flows="scopedFlows"
+      :adjustments="scopedAdjustments"
+      :valuations="scopedValuations"
       :hidden="hidden"
       :loading="loading"
+      :scope-label="selectedMemberLabel"
       @close="listOpen = false"
       @delete-trade="askRemoveTrade"
       @delete-cashflow="askRemoveFlow"

@@ -23,8 +23,9 @@ func Migrate(db *gorm.DB) error {
 		// 收益页数据源：组合市值手工校准 + 资金投入/转出流水。
 		&LedgerValuation{},
 		&LedgerCashFlow{},
-		// 年度收支（家庭利润表）：固定支出 / 固定收入流水。
-		&LedgerIncomeEntry{},
+		// 年度现金流：预算项 + 项目级月度实际记录。
+		&LedgerCashflowItem{},
+		&LedgerCashflowEntry{},
 		// 自动化资产核算：公共资产字典与行情缓存（明文），
 		// 用户资产库、交易流水、期初现金、现金调整（密文）。
 		&MarketSymbol{},
@@ -40,7 +41,29 @@ func Migrate(db *gorm.DB) error {
 	); err != nil {
 		return err
 	}
+	if err := dropLegacyTables(db); err != nil {
+		return err
+	}
 	return seedAppClients(db)
+}
+
+// legacyTables 已下线的历史表：代码不再读写，迁移时直接清理。
+var legacyTables = []string{
+	// 旧版月度汇总（按方向记总额），已被项目级 LedgerCashflowEntry 取代。
+	"ledger_cashflow_months",
+}
+
+// dropLegacyTables 幂等删除已下线的历史表，避免留下无人读写的孤儿数据。
+func dropLegacyTables(db *gorm.DB) error {
+	for _, table := range legacyTables {
+		if !db.Migrator().HasTable(table) {
+			continue
+		}
+		if err := db.Migrator().DropTable(table); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // seedAppClients 应用注册表幂等播种：表为空时写入默认应用，

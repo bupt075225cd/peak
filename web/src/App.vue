@@ -20,7 +20,7 @@ const ledgerNav = [
   { name: 'ledger-dashboard', to: '/ledger', label: '总览', icon: PieChart },
   { name: 'ledger-returns', to: '/ledger/returns', label: '投资收益', icon: TrendingUp },
   { name: 'ledger-items', to: '/ledger/items', label: '资产组成', icon: List },
-  { name: 'ledger-income', to: '/ledger/income', label: '年度收支', icon: ReceiptText },
+  { name: 'ledger-cashflow', to: '/ledger/cashflow', label: '现金流', icon: ReceiptText },
 ]
 
 // 未登录时点「登录」：保留当前所在应用，登录后回到原页面（登录页自身不重复带参）。
@@ -144,7 +144,7 @@ async function handleSaveName() {
               :key="item.name"
               :to="item.to"
               class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors"
-              :class="active === item.name ? 'bg-ledger-ink/10 text-ledger-ink' : 'text-ink-soft hover:bg-slate-100'"
+              :class="(route.meta.nav ?? active) === item.name ? 'bg-ledger-ink/10 text-ledger-ink' : 'text-ink-soft hover:bg-slate-100'"
             >
               <component :is="item.icon" class="w-4 h-4" />
               {{ item.label }}

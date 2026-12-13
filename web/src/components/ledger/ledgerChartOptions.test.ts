@@ -273,12 +273,12 @@ describe('buildSankeyOption', () => {
 
     expect(at('负债合计').itemStyle?.shadowOffsetX).toBeLessThan(0)
     expect(at('总资产').itemStyle?.shadowOffsetX).toBeGreaterThan(0)
-    // 竖条宽度：出口/总资产 13（加粗，最粗 = 2×基准-1），源列与分类列同为 10，
-    // 明细列最细 7。差额由同色阴影补出（偏移量 = 目标宽度 - 7）。
+    // 竖条宽度：出口/总资产 16（加粗，最粗 = 2×基准-1），源列与分类列同为 12，
+    // 明细列最细 9。差额由同色阴影补出（偏移量 = 目标宽度 - 9）。
     expect(at('净资产').itemStyle?.shadowOffsetX).toBe(3)
     expect(at('流动资金').itemStyle?.shadowOffsetX).toBe(3)
-    expect(at('负债合计').itemStyle?.shadowOffsetX).toBe(-6)
-    expect(at('总资产').itemStyle?.shadowOffsetX).toBe(6)
+    expect(at('负债合计').itemStyle?.shadowOffsetX).toBe(-7)
+    expect(at('总资产').itemStyle?.shadowOffsetX).toBe(7)
     expect(at('子类0').itemStyle?.shadowOffsetX).toBeUndefined()
     // 总资产竖条比第一级流带淡一档，避免过亮。
     expect(at('总资产').itemStyle?.color).toBe('#7A85C9')
@@ -324,7 +324,7 @@ describe('buildSankeyOption', () => {
     const series = sankey(option)
 
     // 基准宽度取最细的明细列，其余列靠阴影补厚（逐级变粗）。
-    expect(series.nodeWidth).toBe(7)
+    expect(series.nodeWidth).toBe(9)
     expect(series.nodeAlign).toBe('justify')
     // 所有节点都不描边：白描边会在流带与竖条的接缝处留出一道白线。
     for (const node of series.data) {
@@ -369,14 +369,14 @@ describe('buildSankeyOption', () => {
     for (let i = 1; i < column.length; i += 2) expect(column[i]).toMatch(/^间隔/)
   })
 
-  it('出口列与总资产列之间保留一段空白', () => {
+  it('出口列与总资产列之间保留一段窄空白', () => {
     const series = sankey(buildSankeyOption(view([30_000_000], [11_500_000]), 'amount'))
     const depthOf = (name: string) => series.data.find((n) => n.name === name)!.depth ?? 0
     const nodeWidth = series.nodeWidth ?? 0
-    // 出口列在总资产列左侧，且间隔明显大于一个竖条宽度（不是贴齐）。
+    // 出口列在总资产列左侧，留出约一列宽度 10% 的空白（比更早的 12% 更窄）。
     const gapInColumnWidths = depthOf('总资产') - depthOf('净资产出口')
-    expect(gapInColumnWidths).toBeGreaterThan(0.1)
-    expect(gapInColumnWidths).toBeLessThan(0.2)
+    expect(gapInColumnWidths).toBeGreaterThan(0.08)
+    expect(gapInColumnWidths).toBeLessThan(0.13)
     // 净资产出口与负债出口竖条同列，两者右缘仍然齐平。
     expect(depthOf('净资产出口')).toBe(depthOf('负债合计'))
     expect(nodeWidth).toBeGreaterThan(0)

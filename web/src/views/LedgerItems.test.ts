@@ -68,7 +68,6 @@ vi.mock('../utils/watermark', () => ({
   downloadBlob,
   watermarkDataURL,
   dataURLToBlob: () => new Blob(['x'], { type: 'image/png' }),
-  ledgerMark: () => 'AB12CD · 2026.10.23',
 }))
 vi.mock('../api', () => ({ getMe, passwordLogin }))
 
@@ -195,18 +194,33 @@ describe('LedgerItems.vue 明细', () => {
     expect(wrapper.text()).toContain('1 / 1')
   })
 
-  it('右上角只保留「添加资产」入口，固定资产在弹窗内选择', async () => {
+  it('右上角只保留「添加资产」入口，分类与子类在弹窗内选择', async () => {
     const wrapper = await mountView()
     expect(wrapper.find('[data-test="items-fixed-picker"]').exists()).toBe(false)
 
     await wrapper.find('[data-test="add-item"]').trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('添加资产')
-    expect(wrapper.findAll('option').map((option) => option.text())).toContain('固定资产')
+    expect(wrapper.find('[data-test="asset-flow-title"]').text()).toBe('添加资产')
+    expect(wrapper.findAll('[data-test^="update-step-"]').map((item) => item.find('span').text())).toEqual([
+      '流动资金',
+      '固定资产',
+    ])
+
+    // 已添加条目按成员分组展示名称、金额与更新日期。
+    const group = wrapper.find('[data-test="asset-flow-group-self"]')
+    expect(group.text()).toContain('我')
+    expect(group.text()).toContain('招行活期')
+    expect(group.text()).toContain('¥ 10,000.00')
+    expect(group.text()).toContain('10月01日')
+
+    await wrapper.find('[data-test="asset-flow-more"]').trigger('click')
+    expect(wrapper.find('[data-test="subtype-sheet"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="subtype-title"]').text()).toBe('更多流动资金')
+    expect(wrapper.find('[data-test="subtype-bank_current"]').text()).toContain('银行活期')
   })
 
-  it('桑基图位于明细列表之前，切换成员后按成员重新聚合', async () => {
+  it('桑基图位于明细列表之前，页头成员下拉同时聚合图表与明细', async () => {
     const wrapper = await mountView()
     expect(wrapper.find('[data-test="items-composition"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="composition-chart"]').exists()).toBe(true)
@@ -214,10 +228,29 @@ describe('LedgerItems.vue 明细', () => {
     const html = wrapper.html()
     expect(html.indexOf('data-test="items-composition"')).toBeLessThan(html.indexOf('data-test="item-row-1"'))
 
+    // 归属成员下拉在页头「资产组成」标题右侧。
+    const select = wrapper.find('header [data-test="member-filter"]')
+    expect(select.exists()).toBe(true)
+    expect((select.element as HTMLSelectElement).value).toBe('')
+    expect(select.findAll('option').map((item) => item.text())).toEqual(['全部成员', '我', '配偶'])
+
+    const spouseItem = { ...item, id: 2, name: '配偶车产', member_id: 3, member_name: '配偶', amount_cents: 200000 }
+    listItems.mockResolvedValue(listResult({ items: [item, spouseItem], total: 2, sum_cents: 1_200_000 }))
     getSummary.mockClear()
-    await wrapper.find('[data-test="member-filter"]').setValue('3')
+    listItems.mockClear()
+    await select.setValue('3')
     await flushPromises()
     expect(getSummary).toHaveBeenLastCalledWith('3')
+    // 明细列表与资产组成共用同一成员筛选，改为取回结果集在内存中过滤。
+    expect(listItems).toHaveBeenCalledWith(expect.objectContaining({ offset: 0, limit: 500 }))
+    expect(wrapper.find('[data-test="item-row-1"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="item-row-2"]').exists()).toBe(true)
+
+    await select.setValue('self')
+    await flushPromises()
+    expect(getSummary).toHaveBeenLastCalledWith('self')
+    expect(wrapper.find('[data-test="item-row-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="item-row-2"]').exists()).toBe(false)
   })
 
   it('隐藏金额模式与全局隐藏态同步', async () => {
@@ -231,7 +264,7 @@ describe('LedgerItems.vue 明细', () => {
     const wrapper = await mountView()
     await wrapper.find('[data-test="download-composition"]').trigger('click')
     await flushPromises()
-    expect(watermarkDataURL).toHaveBeenCalledWith('data:image/png;base64,QQ==', 'AB12CD · 2026.10.23')
+    expect(watermarkDataURL).toHaveBeenCalledWith('data:image/png;base64,QQ==')
     expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), expect.stringContaining('资产组成-'))
   })
 
@@ -265,17 +298,60 @@ describe('LedgerItems.vue 明细', () => {
     expect(wrapper.text()).not.toContain('删除这条记录？')
   })
 
-  it('新增资产提交后刷新列表', async () => {
+  it('新增资产按「分类 → 子类 → 录入」流程提交后刷新列表', async () => {
     const wrapper = await mountView()
     await wrapper.find('[data-test="add-item"]').trigger('click')
     await flushPromises()
 
-    await wrapper.find('input[placeholder="如：招商银行活期"]').setValue('招行定期')
-    await wrapper.find('input[placeholder="点击输入金额"]').setValue('5000')
-    await wrapper.find('[data-test="ledger-submit"]').trigger('click')
+    await wrapper.find('[data-test="asset-flow-more"]').trigger('click')
+    await wrapper.find('[data-test="subtype-bank_current"]').trigger('click')
     await flushPromises()
 
-    expect(createItem).toHaveBeenCalledWith(expect.objectContaining({ name: '招行定期', amount_cents: 500000 }))
+    expect(wrapper.find('[data-test="asset-title"]').text()).toBe('添加银行活期')
+    await wrapper.find('[data-test="asset-name"]').setValue('招行定期')
+    await wrapper.find('[data-test="asset-amount"]').setValue('5000')
+
+    listItems.mockResolvedValue(
+      listResult({
+        items: [{ ...item, id: 2, name: '招行定期', amount_cents: 500000 }],
+      }),
+    )
+    await wrapper.find('[data-test="asset-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(createItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: '招行定期',
+        category: 'liquid',
+        sub_type: 'bank_current',
+        amount_cents: 500000,
+      }),
+    )
+    // 新增后弹窗保留，录入层收起，分组列表出现新条目。
+    expect(wrapper.find('[data-test="asset-flow"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="asset-sheet"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="asset-flow-group-self"]').text()).toContain('招行定期')
+
+    // 下一步切到固定资产，而不是回到资产组成页。
+    await wrapper.find('[data-test="asset-flow-next"]').trigger('click')
+    expect(wrapper.find('[data-test="update-step-fixed"]').attributes('aria-current')).toBe('step')
+    expect(wrapper.find('[data-test="asset-flow"]').exists()).toBe(true)
+  })
+
+  it('点击条目进入「更新资产」录入弹层并按 version 提交', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="edit-1"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="asset-flow-title"]').text()).toBe('更新资产')
+    expect(wrapper.find('[data-test="asset-title"]').text()).toBe('编辑银行活期')
+    expect((wrapper.find('[data-test="asset-name"]').element as HTMLInputElement).value).toBe('招行活期')
+
+    await wrapper.find('[data-test="asset-amount"]').setValue('6000')
+    await wrapper.find('[data-test="asset-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(updateItem).toHaveBeenCalledWith(1, expect.objectContaining({ amount_cents: 600000 }), 1)
   })
 
   it('导出遇到 428 时弹出重认证，验证成功后自动重试', async () => {

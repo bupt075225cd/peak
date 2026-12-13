@@ -4,19 +4,21 @@ import {
   buildSummaryView,
   cancelDeletion,
   createCashFlow,
-  createIncomeEntry,
+  createCashflowItem,
+  createCashflowEntry,
   createItem,
   createMember,
   deleteCashFlow,
-  deleteIncomeEntry,
+  deleteCashflowEntry,
+  deleteCashflowItem,
   deleteItem,
   deleteMember,
   deleteValuation,
   errorMessage,
   exportLedger,
   getConsent,
+  getCashflow,
   getDeletion,
-  getIncome,
   getMeta,
   getReturns,
   getSummary,
@@ -30,9 +32,12 @@ import {
   parseFilename,
   purgeNow,
   renameMember,
+  reorderCashflowItems,
   requestDeletion,
+  saveCashflowIncomeMonth,
+  updateCashflowEntry,
+  updateCashflowItem,
   updateItem,
-  updateIncomeEntry,
   updateMember,
   type LedgerSummary,
 } from './ledger'
@@ -310,48 +315,97 @@ describe('收益接口', () => {
   })
 })
 
-describe('年度收支接口', () => {
-  it('getIncome 按年度查询并补齐缺省数组与空比率', async () => {
+describe('年度现金流接口', () => {
+  it('getCashflow 按年度查询并补齐缺省数组', async () => {
     httpGet.mockResolvedValueOnce(
       ok({
         year: '2026',
-        total_income_cents: 1_000_000,
-        total_expense_cents: 300_000,
-        fixed_expense_cents: 300_000,
-        passive_income_cents: 0,
-        balance_cents: 700_000,
-        entry_count: 0,
+        planned: {
+          income_cents: 3_600_000,
+          expense_cents: 6_000_000,
+          balance_cents: -2_400_000,
+          balance_rate: -0.67,
+          passive_income_cents: 0,
+          stable_expense_cents: 6_000_000,
+          financial_freedom: 0,
+        },
       }),
     )
-    const result = await getIncome('2026')
-    expect(httpGet).toHaveBeenCalledWith('/ledger/income', { params: { year: '2026' } })
-    expect(result.breakdown).toEqual([])
+    const result = await getCashflow('2026')
+    expect(httpGet).toHaveBeenCalledWith('/ledger/cashflow', { params: { year: '2026' } })
+    expect(result.items).toEqual([])
+    expect(result.months).toEqual([])
     expect(result.entries).toEqual([])
-    expect(result.fixed_expense_ratio).toBeNull()
-    expect(result.surplus_ratio).toBeNull()
-    expect(result.financial_freedom).toBeNull()
+    expect(result.planned.stable_expense_cents).toBe(6_000_000)
   })
 
-  it('收支流水的增改删', async () => {
+  it('预算项的增改删与排序', async () => {
     const input = {
-      occur_date: '2026-01-05',
-      direction: 'income' as const,
-      category: 'fixed_income' as const,
-      sub_type: 'salary',
-      amount_cents: 1_000_000,
-      note: '月薪',
+      direction: 'expense' as const,
+      kind: 'mortgage',
+      name: '房贷',
+      amount_cents: 500_000,
+      frequency: 'monthly' as const,
+      expense_type: 'stable' as const,
+      is_passive: false,
     }
-    httpPost.mockResolvedValueOnce(ok({ id: 7, ...input, version: 1 }))
-    await expect(createIncomeEntry(input)).resolves.toMatchObject({ id: 7 })
-    expect(httpPost).toHaveBeenCalledWith('/ledger/income/entries', input)
+    httpPost.mockResolvedValueOnce(ok({ id: 7, ...input, annual_cents: 6_000_000, version: 1 }))
+    await expect(createCashflowItem(input)).resolves.toMatchObject({ id: 7, annual_cents: 6_000_000 })
+    expect(httpPost).toHaveBeenCalledWith('/ledger/cashflow/items', input)
 
     httpPut.mockResolvedValueOnce(ok({ id: 7, ...input, version: 2 }))
-    await expect(updateIncomeEntry(7, input, 1)).resolves.toMatchObject({ version: 2 })
-    expect(httpPut).toHaveBeenCalledWith('/ledger/income/entries/7', { ...input, version: 1 })
+    await expect(updateCashflowItem(7, input, 1)).resolves.toMatchObject({ version: 2 })
+    expect(httpPut).toHaveBeenCalledWith('/ledger/cashflow/items/7', { ...input, version: 1 })
+
+    httpPut.mockResolvedValueOnce(ok({ reordered: true }))
+    await reorderCashflowItems([7, 3])
+    expect(httpPut).toHaveBeenCalledWith('/ledger/cashflow/order', { ids: [7, 3] })
 
     httpDelete.mockResolvedValueOnce({ data: { code: 0 } })
-    await deleteIncomeEntry(7)
-    expect(httpDelete).toHaveBeenCalledWith('/ledger/income/entries/7')
+    await deleteCashflowItem(7)
+    expect(httpDelete).toHaveBeenCalledWith('/ledger/cashflow/items/7')
+  })
+
+  it('收入整月保存与支出记录的增改删', async () => {
+    const incomeEntry = {
+      id: 1,
+      item_id: 7,
+      direction: 'income' as const,
+      month: '2026-03',
+      amount_cents: 250_000,
+      note: '',
+      version: 1,
+      updated_at: '',
+    }
+    httpPut.mockResolvedValueOnce(ok({ entries: [incomeEntry] }))
+    await expect(
+      saveCashflowIncomeMonth('2026-03', { items: [{ item_id: 7, amount_cents: 250_000 }] }),
+    ).resolves.toEqual([incomeEntry])
+    expect(httpPut).toHaveBeenCalledWith('/ledger/cashflow/months/2026-03/income', {
+      items: [{ item_id: 7, amount_cents: 250_000 }],
+    })
+
+    const expenseInput = { month: '2026-03', amount_cents: 12_000, note: '首笔' }
+    httpPost.mockResolvedValueOnce(
+      ok({ id: 9, item_id: 7, direction: 'expense', ...expenseInput, version: 1, updated_at: '' }),
+    )
+    await expect(createCashflowEntry(7, expenseInput)).resolves.toMatchObject({ id: 9, item_id: 7 })
+    expect(httpPost).toHaveBeenCalledWith('/ledger/cashflow/items/7/entries', expenseInput)
+
+    httpPut.mockResolvedValueOnce(ok({ id: 9, version: 2 }))
+    await expect(
+      updateCashflowEntry(9, { month: '2026-03', amount_cents: 13_000, note: '', version: 1 }),
+    ).resolves.toMatchObject({ version: 2 })
+    expect(httpPut).toHaveBeenCalledWith('/ledger/cashflow/entries/9', {
+      month: '2026-03',
+      amount_cents: 13_000,
+      note: '',
+      version: 1,
+    })
+
+    httpDelete.mockResolvedValueOnce({ data: { code: 0 } })
+    await deleteCashflowEntry(9)
+    expect(httpDelete).toHaveBeenCalledWith('/ledger/cashflow/entries/9')
   })
 })
 

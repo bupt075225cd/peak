@@ -73,10 +73,22 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
-      path: '/ledger/income',
-      name: 'ledger-income',
-      component: () => import('../views/LedgerIncome.vue'),
+      path: '/ledger/cashflow',
+      name: 'ledger-cashflow',
+      component: () => import('../views/LedgerCashflow.vue'),
       meta: { requiresAuth: true },
+    },
+    {
+      path: '/ledger/cashflow/setup',
+      name: 'ledger-cashflow-setup',
+      component: () => import('../views/LedgerCashflowSetup.vue'),
+      // 设置页与追踪页共用同一个导航高亮（nav 覆盖 active）。
+      meta: { requiresAuth: true, nav: 'ledger-cashflow' },
+    },
+    {
+      // 旧链接兼容：年度收支已重构为年度现金流。
+      path: '/ledger/income',
+      redirect: '/ledger/cashflow',
     },
     {
       path: '/ledger/composition',

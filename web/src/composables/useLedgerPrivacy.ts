@@ -1,5 +1,5 @@
 import { readonly, ref } from 'vue'
-import { MONEY_MASK, formatCents, formatWan } from '../utils/money'
+import { MONEY_MASK, formatCashflowAmount, formatCents, formatWan } from '../utils/money'
 
 // 金额隐藏状态：模块级单例，总览/明细/桑基图共享同一开关。
 //
@@ -43,6 +43,8 @@ export function useLedgerPrivacy() {
     money: (cents: number) => (hidden.value ? MONEY_MASK : formatCents(cents)),
     /** 以「万」展示并脱敏。 */
     wan: (cents: number) => (hidden.value ? MONEY_MASK : formatWan(cents)),
+    /** 现金流金额：不足 1 万元按「元」、达到 1 万元按「万」，均带单位。 */
+    flowMoney: (cents: number) => (hidden.value ? MONEY_MASK : formatCashflowAmount(cents)),
   }
 }
 

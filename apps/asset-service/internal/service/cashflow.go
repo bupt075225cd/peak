@@ -1,0 +1,1013 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"peak/apps/asset-service/internal/repository"
+	"peak/libs/domain"
+	bizerr "peak/libs/errors"
+	"peak/libs/security"
+)
+
+// MaxCashflowItems 预算项条数上限。
+const MaxCashflowItems = 200
+
+// CashflowItemInput 新增/更新预算项的输入。
+type CashflowItemInput struct {
+	// Year 预算所属年度（YYYY）；创建时留空默认当前年度。
+	Year        string `json:"year"`
+	Direction   string `json:"direction"`
+	Kind        string `json:"kind"`
+	Name        string `json:"name"`
+	AmountCents int64  `json:"amount_cents"`
+	Frequency   string `json:"frequency"`
+	ExpenseType string `json:"expense_type"`
+	IsPassive   bool   `json:"is_passive"`
+}
+
+// CashflowItemUpdate 更新输入，携带客户端版本号做乐观锁。
+type CashflowItemUpdate struct {
+	CashflowItemInput
+	Version uint32 `json:"version"`
+}
+
+// CashflowItemView 解密后的预算项视图。
+type CashflowItemView struct {
+	ID               uint64    `json:"id"`
+	Year             string    `json:"year"`
+	Direction        string    `json:"direction"`
+	Kind             string    `json:"kind"`
+	KindLabel        string    `json:"kind_label"`
+	Icon             string    `json:"icon"`
+	Name             string    `json:"name"`
+	AmountCents      int64     `json:"amount_cents"`
+	Frequency        string    `json:"frequency"`
+	FrequencyLabel   string    `json:"frequency_label"`
+	AnnualCents      int64     `json:"annual_cents"`
+	ExpenseType      string    `json:"expense_type"`
+	ExpenseTypeLabel string    `json:"expense_type_label"`
+	IsPassive        bool      `json:"is_passive"`
+	SortOrder        int       `json:"sort_order"`
+	Version          uint32    `json:"version"`
+	UpdatedAt        time.Time `json:"updated_at"`
+}
+
+// CashflowPlanned 年度预估与派生指标。
+type CashflowPlanned struct {
+	IncomeCents  int64 `json:"income_cents"`
+	ExpenseCents int64 `json:"expense_cents"`
+	BalanceCents int64 `json:"balance_cents"`
+	// BalanceRate 结余率 = 结余 ÷ 收入；收入为 0 时为 null。
+	BalanceRate        *float64 `json:"balance_rate"`
+	PassiveIncomeCents int64    `json:"passive_income_cents"`
+	StableExpenseCents int64    `json:"stable_expense_cents"`
+	// FinancialFreedom 财务自由度 = 被动收入 ÷ 稳定支出；稳定支出为 0 时为 null。
+	FinancialFreedom *float64 `json:"financial_freedom"`
+}
+
+// CashflowMonthView 某月的计划金额与实际总额（由项目级记录聚合）。
+type CashflowMonthView struct {
+	Month               string `json:"month"`
+	PlannedIncomeCents  int64  `json:"planned_income_cents"`
+	PlannedExpenseCents int64  `json:"planned_expense_cents"`
+	ActualIncomeCents   int64  `json:"actual_income_cents"`
+	ActualExpenseCents  int64  `json:"actual_expense_cents"`
+	Recorded            bool   `json:"recorded"`
+}
+
+// CashflowEntryView 项目级月度收支记录。
+type CashflowEntryView struct {
+	ID          uint64    `json:"id"`
+	ItemID      uint64    `json:"item_id"`
+	Direction   string    `json:"direction"`
+	Month       string    `json:"month"`
+	AmountCents int64     `json:"amount_cents"`
+	Note        string    `json:"note"`
+	Version     uint32    `json:"version"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// CashflowSummary 年度现金流汇总。
+type CashflowSummary struct {
+	Year    string              `json:"year"`
+	Items   []CashflowItemView  `json:"items"`
+	Planned CashflowPlanned     `json:"planned"`
+	Months  []CashflowMonthView `json:"months"`
+	// Entries 该年度全部项目级月度记录，前端按项目/月份分组渲染追踪区。
+	Entries []CashflowEntryView `json:"entries"`
+}
+
+// CashflowIncomeMonthItem 修正某月某个收入项目的金额；0 表示删除该月记录。
+type CashflowIncomeMonthItem struct {
+	ItemID      uint64 `json:"item_id"`
+	AmountCents int64  `json:"amount_cents"`
+}
+
+// CashflowIncomeMonthInput 批量修正某月收入（收入追踪弹层一次保存整月）。
+type CashflowIncomeMonthInput struct {
+	Items []CashflowIncomeMonthItem `json:"items"`
+}
+
+// CashflowEntryInput 新增/修正一条项目级月度记录。
+type CashflowEntryInput struct {
+	Month       string `json:"month"`
+	AmountCents int64  `json:"amount_cents"`
+	Note        string `json:"note"`
+	Version     uint32 `json:"version"`
+}
+
+// CashflowSummary 汇总某年度预算、指标与 12 个月的计划/实际。
+func (s *Service) CashflowSummary(ctx context.Context, owner, year string) (*CashflowSummary, error) {
+	if err := s.ensureConsent(ctx, s.repo, owner); err != nil {
+		return nil, err
+	}
+	year = normalizeCashflowYear(year, s.now())
+	items, err := s.loadCashflowItemsForYear(ctx, s.repo, owner, year)
+	if err != nil {
+		return nil, err
+	}
+	out := &CashflowSummary{Year: year, Items: items, Months: make([]CashflowMonthView, 0, 12)}
+	planned := CashflowPlanned{}
+	for _, item := range items {
+		if item.Direction == domain.CashflowDirectionIncome {
+			planned.IncomeCents += item.AnnualCents
+			if item.IsPassive {
+				planned.PassiveIncomeCents += item.AnnualCents
+			}
+			continue
+		}
+		planned.ExpenseCents += item.AnnualCents
+		if item.ExpenseType == domain.CashflowExpenseTypeStable {
+			planned.StableExpenseCents += item.AnnualCents
+		}
+	}
+	planned.BalanceCents = planned.IncomeCents - planned.ExpenseCents
+	planned.BalanceRate = ratioOrNil(planned.BalanceCents, planned.IncomeCents)
+	planned.FinancialFreedom = ratioOrNil(planned.PassiveIncomeCents, planned.StableExpenseCents)
+	out.Planned = planned
+
+	incomeByMonth := splitAnnualCents(planned.IncomeCents)
+	expenseByMonth := splitAnnualCents(planned.ExpenseCents)
+	actualIncome := map[string]int64{}
+	actualExpense := map[string]int64{}
+	rows, err := s.repo.ListCashflowEntries(ctx, owner, year)
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]CashflowEntryView, 0, len(rows))
+	if len(rows) > 0 {
+		dek, _, err := s.dekFor(ctx, s.repo, owner)
+		if err != nil {
+			return nil, err
+		}
+		for i := range rows {
+			entry, err := s.openCashflowEntry(dek, &rows[i])
+			if err != nil {
+				return nil, err
+			}
+			if entry.Direction == domain.CashflowDirectionIncome {
+				actualIncome[entry.Month] += entry.AmountCents
+			} else {
+				actualExpense[entry.Month] += entry.AmountCents
+			}
+			entries = append(entries, *entry)
+		}
+	}
+	out.Entries = entries
+	for i := 0; i < 12; i++ {
+		month := fmt.Sprintf("%s-%02d", year, i+1)
+		view := CashflowMonthView{
+			Month:               month,
+			PlannedIncomeCents:  incomeByMonth[i],
+			PlannedExpenseCents: expenseByMonth[i],
+			ActualIncomeCents:   actualIncome[month],
+			ActualExpenseCents:  actualExpense[month],
+		}
+		view.Recorded = actualIncome[month] > 0 || actualExpense[month] > 0
+		out.Months = append(out.Months, view)
+	}
+	return out, nil
+}
+
+// CreateCashflowItem 新增预算项。
+func (s *Service) CreateCashflowItem(ctx context.Context, owner, traceID string, in CashflowItemInput) (*CashflowItemView, error) {
+	in.Year = normalizeCashflowYearField(in.Year, s.now())
+	if err := validateCashflowItem(&in); err != nil {
+		return nil, err
+	}
+	var view *CashflowItemView
+	err := s.repo.Transaction(ctx, func(tx *repository.Repository) error {
+		if err := s.ensureConsent(ctx, tx, owner); err != nil {
+			return err
+		}
+		count, err := tx.CountCashflowItemsByYear(ctx, owner, in.Year)
+		if err != nil {
+			return err
+		}
+		if count >= MaxCashflowItems {
+			return bizerr.New(bizerr.CodeInvalidArgument, "该年度预算项数量已达上限，请先删除不用的项目")
+		}
+		rows, err := tx.ListCashflowItemsByYear(ctx, owner, in.Year)
+		if err != nil {
+			return err
+		}
+		sortOrder := 0
+		for _, row := range rows {
+			if row.Direction == in.Direction && row.SortOrder >= sortOrder {
+				sortOrder = row.SortOrder + 1
+			}
+		}
+		dek, keyVersion, err := s.dekFor(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		rowUID, err := security.NewRowUID()
+		if err != nil {
+			return err
+		}
+		now := s.nowUTC()
+		row := &domain.LedgerCashflowItem{
+			OwnerRef: owner, RowUID: rowUID, Year: in.Year,
+			Direction: in.Direction, Kind: in.Kind, Frequency: in.Frequency,
+			ExpenseType: in.ExpenseType, IsPassive: in.IsPassive, SortOrder: sortOrder,
+			KeyVersion: keyVersion, Version: 1, CreatedAt: now, UpdatedAt: now,
+		}
+		if err := s.fillCashflowItemCiphers(row, dek, in); err != nil {
+			return err
+		}
+		row.RowMAC = s.keys.RowMAC(s.cashflowItemRow(row).Canonical())
+		if err := tx.CreateCashflowItem(ctx, row); err != nil {
+			return err
+		}
+		if err := tx.AppendAudit(ctx, owner, "cashflow.item.create", "cashflow_item",
+			strconv.FormatUint(row.ID, 10), traceID); err != nil {
+			return err
+		}
+		view = cashflowItemView(row, in)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return view, nil
+}
+
+// UpdateCashflowItem 更新预算项（乐观锁）；所属年度不可修改。
+func (s *Service) UpdateCashflowItem(ctx context.Context, owner, traceID string, id uint64, in CashflowItemUpdate) (*CashflowItemView, error) {
+	var view *CashflowItemView
+	err := s.repo.Transaction(ctx, func(tx *repository.Repository) error {
+		if err := s.ensureConsent(ctx, tx, owner); err != nil {
+			return err
+		}
+		row, err := tx.GetCashflowItem(ctx, owner, id)
+		if err != nil {
+			return err
+		}
+		if row == nil {
+			return notFound()
+		}
+		if in.Version != 0 && row.Version != in.Version {
+			return bizerr.New(bizerr.CodeConflict, "该预算项已被修改，请刷新后重试")
+		}
+		if year := strings.TrimSpace(in.Year); year != "" && year != row.Year {
+			return bizerr.New(bizerr.CodeInvalidArgument, "预算所属年度不可修改")
+		}
+		in.Year = row.Year
+		if err := validateCashflowItem(&in.CashflowItemInput); err != nil {
+			return err
+		}
+		dek, keyVersion, err := s.dekFor(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		expect := row.Version
+		row.Direction = in.Direction
+		row.Kind = in.Kind
+		row.Frequency = in.Frequency
+		row.ExpenseType = in.ExpenseType
+		row.IsPassive = in.IsPassive
+		row.KeyVersion = keyVersion
+		row.Version = expect + 1
+		row.UpdatedAt = s.nowUTC()
+		if err := s.fillCashflowItemCiphers(row, dek, in.CashflowItemInput); err != nil {
+			return err
+		}
+		row.RowMAC = s.keys.RowMAC(s.cashflowItemRow(row).Canonical())
+		ok, err := tx.UpdateCashflowItem(ctx, row, expect)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return bizerr.New(bizerr.CodeConflict, "该预算项已被修改，请刷新后重试")
+		}
+		if err := tx.AppendAudit(ctx, owner, "cashflow.item.update", "cashflow_item",
+			strconv.FormatUint(row.ID, 10), traceID); err != nil {
+			return err
+		}
+		view = cashflowItemView(row, in.CashflowItemInput)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return view, nil
+}
+
+// DeleteCashflowItem 删除预算项（已记录的月度实际金额保留）。
+func (s *Service) DeleteCashflowItem(ctx context.Context, owner, traceID string, id uint64) error {
+	return s.repo.Transaction(ctx, func(tx *repository.Repository) error {
+		if err := s.ensureConsent(ctx, tx, owner); err != nil {
+			return err
+		}
+		row, err := tx.GetCashflowItem(ctx, owner, id)
+		if err != nil {
+			return err
+		}
+		if row == nil {
+			return notFound()
+		}
+		if err := tx.DeleteCashflowItem(ctx, owner, id); err != nil {
+			return err
+		}
+		// 预算项删除后其月度记录一并清理，避免留下无法归属的孤儿数据。
+		if err := tx.DeleteCashflowEntriesByItem(ctx, owner, id); err != nil {
+			return err
+		}
+		return tx.AppendAudit(ctx, owner, "cashflow.item.delete", "cashflow_item",
+			strconv.FormatUint(id, 10), traceID)
+	})
+}
+
+// ReorderCashflowItems 按传入顺序重排预算项。
+func (s *Service) ReorderCashflowItems(ctx context.Context, owner, traceID string, ids []uint64) error {
+	if len(ids) == 0 || len(ids) > MaxCashflowItems {
+		return bizerr.New(bizerr.CodeInvalidArgument, "排序列表不合法")
+	}
+	return s.repo.Transaction(ctx, func(tx *repository.Repository) error {
+		if err := s.ensureConsent(ctx, tx, owner); err != nil {
+			return err
+		}
+		rows, err := tx.ListCashflowItems(ctx, owner)
+		if err != nil {
+			return err
+		}
+		owned := make(map[uint64]int, len(rows))
+		for i := range rows {
+			owned[rows[i].ID] = i
+		}
+		seen := make(map[uint64]bool, len(ids))
+		for i, id := range ids {
+			idx, ok := owned[id]
+			if !ok {
+				return bizerr.New(bizerr.CodeInvalidArgument, "排序列表包含不存在的预算项")
+			}
+			if seen[id] {
+				return bizerr.New(bizerr.CodeInvalidArgument, "排序列表存在重复的预算项")
+			}
+			seen[id] = true
+			rows[idx].SortOrder = i
+			rows[idx].RowMAC = s.keys.RowMAC(s.cashflowItemRow(&rows[idx]).Canonical())
+		}
+		changed := make([]domain.LedgerCashflowItem, 0, len(ids))
+		for _, id := range ids {
+			changed = append(changed, rows[owned[id]])
+		}
+		if err := tx.ReorderCashflowItems(ctx, owner, changed); err != nil {
+			return err
+		}
+		return tx.AppendAudit(ctx, owner, "cashflow.item.reorder", "cashflow_item", owner[:8], traceID)
+	})
+}
+
+// SaveCashflowIncomeMonth 批量修正某月各收入项目的金额；金额为 0 表示删除该项目该月记录。
+func (s *Service) SaveCashflowIncomeMonth(ctx context.Context, owner, traceID, month string, in CashflowIncomeMonthInput) ([]CashflowEntryView, error) {
+	month = strings.TrimSpace(month)
+	if err := validateCashflowMonth(month, s.now()); err != nil {
+		return nil, err
+	}
+	if len(in.Items) == 0 || len(in.Items) > MaxCashflowItems {
+		return nil, bizerr.New(bizerr.CodeInvalidArgument, "收入项目列表不合法")
+	}
+	out := make([]CashflowEntryView, 0, len(in.Items))
+	err := s.repo.Transaction(ctx, func(tx *repository.Repository) error {
+		if err := s.ensureConsent(ctx, tx, owner); err != nil {
+			return err
+		}
+		rows, err := tx.ListCashflowItemsByYear(ctx, owner, month[:4])
+		if err != nil {
+			return err
+		}
+		owned := make(map[uint64]bool, len(rows))
+		for i := range rows {
+			if rows[i].Direction == domain.CashflowDirectionIncome {
+				owned[rows[i].ID] = true
+			}
+		}
+		seen := make(map[uint64]bool, len(in.Items))
+		for _, item := range in.Items {
+			if !owned[item.ItemID] {
+				return bizerr.New(bizerr.CodeInvalidArgument, "收入项目不存在或不属于该年度")
+			}
+			if seen[item.ItemID] {
+				return bizerr.New(bizerr.CodeInvalidArgument, "收入项目重复")
+			}
+			seen[item.ItemID] = true
+			if item.AmountCents < 0 || item.AmountCents > MaxAmountCents {
+				return bizerr.New(bizerr.CodeInvalidArgument, "金额需在 0~1 亿元之间")
+			}
+		}
+		dek, keyVersion, err := s.dekFor(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		now := s.nowUTC()
+		for _, item := range in.Items {
+			row, err := tx.GetCashflowEntryByItemMonth(ctx, owner, item.ItemID, month)
+			if err != nil {
+				return err
+			}
+			if item.AmountCents == 0 {
+				if row != nil {
+					if err := tx.DeleteCashflowEntry(ctx, owner, row.ID); err != nil {
+						return err
+					}
+				}
+				continue
+			}
+			if row == nil {
+				rowUID, err := security.NewRowUID()
+				if err != nil {
+					return err
+				}
+				row = &domain.LedgerCashflowEntry{
+					OwnerRef: owner, RowUID: rowUID, ItemID: item.ItemID,
+					Direction: domain.CashflowDirectionIncome, Month: month,
+					KeyVersion: keyVersion, Version: 1, CreatedAt: now, UpdatedAt: now,
+				}
+				if err := s.fillCashflowEntryCiphers(row, dek, item.AmountCents, ""); err != nil {
+					return err
+				}
+				row.RowMAC = s.keys.RowMAC(s.cashflowEntryRow(row).Canonical())
+				if err := tx.CreateCashflowEntry(ctx, row); err != nil {
+					return err
+				}
+			} else {
+				row.KeyVersion = keyVersion
+				row.Version++
+				row.UpdatedAt = now
+				if err := s.fillCashflowEntryCiphers(row, dek, item.AmountCents, ""); err != nil {
+					return err
+				}
+				row.RowMAC = s.keys.RowMAC(s.cashflowEntryRow(row).Canonical())
+				ok, err := tx.UpdateCashflowEntry(ctx, row, row.Version-1)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return bizerr.New(bizerr.CodeConflict, "该月收入已被修改，请刷新后重试")
+				}
+			}
+			out = append(out, *cashflowEntryView(row, item.AmountCents, ""))
+		}
+		return tx.AppendAudit(ctx, owner, "cashflow.income.save", "cashflow_month", month, traceID)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// CreateCashflowEntry 为某预算项新增一条月度记录（支出可同日多笔）。
+func (s *Service) CreateCashflowEntry(ctx context.Context, owner, traceID string, itemID uint64, in CashflowEntryInput) (*CashflowEntryView, error) {
+	month := strings.TrimSpace(in.Month)
+	if err := validateCashflowMonth(month, s.now()); err != nil {
+		return nil, err
+	}
+	if in.AmountCents <= 0 || in.AmountCents > MaxAmountCents {
+		return nil, bizerr.New(bizerr.CodeInvalidArgument, "金额需大于 0 且不超过 1 亿元")
+	}
+	note, err := normalizeCashflowNote(in.Note)
+	if err != nil {
+		return nil, err
+	}
+	var out *CashflowEntryView
+	err = s.repo.Transaction(ctx, func(tx *repository.Repository) error {
+		if err := s.ensureConsent(ctx, tx, owner); err != nil {
+			return err
+		}
+		item, err := tx.GetCashflowItem(ctx, owner, itemID)
+		if err != nil {
+			return err
+		}
+		if item == nil {
+			return notFound()
+		}
+		if month[:4] != item.Year {
+			return bizerr.New(bizerr.CodeInvalidArgument, "记录月份与预算所属年度不一致")
+		}
+		dek, keyVersion, err := s.dekFor(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		rowUID, err := security.NewRowUID()
+		if err != nil {
+			return err
+		}
+		now := s.nowUTC()
+		row := &domain.LedgerCashflowEntry{
+			OwnerRef: owner, RowUID: rowUID, ItemID: item.ID, Direction: item.Direction,
+			Month: month, KeyVersion: keyVersion, Version: 1, CreatedAt: now, UpdatedAt: now,
+		}
+		if err := s.fillCashflowEntryCiphers(row, dek, in.AmountCents, note); err != nil {
+			return err
+		}
+		row.RowMAC = s.keys.RowMAC(s.cashflowEntryRow(row).Canonical())
+		if err := tx.CreateCashflowEntry(ctx, row); err != nil {
+			return err
+		}
+		target := strconv.FormatUint(row.ID, 10)
+		if err := tx.AppendAudit(ctx, owner, "cashflow.entry.create", "cashflow_entry", target, traceID); err != nil {
+			return err
+		}
+		out = cashflowEntryView(row, in.AmountCents, note)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// UpdateCashflowEntry 修正一条月度记录（乐观锁）。
+func (s *Service) UpdateCashflowEntry(ctx context.Context, owner, traceID string, entryID uint64, in CashflowEntryInput) (*CashflowEntryView, error) {
+	month := strings.TrimSpace(in.Month)
+	if err := validateCashflowMonth(month, s.now()); err != nil {
+		return nil, err
+	}
+	if in.AmountCents <= 0 || in.AmountCents > MaxAmountCents {
+		return nil, bizerr.New(bizerr.CodeInvalidArgument, "金额需大于 0 且不超过 1 亿元")
+	}
+	note, err := normalizeCashflowNote(in.Note)
+	if err != nil {
+		return nil, err
+	}
+	var out *CashflowEntryView
+	err = s.repo.Transaction(ctx, func(tx *repository.Repository) error {
+		if err := s.ensureConsent(ctx, tx, owner); err != nil {
+			return err
+		}
+		row, err := tx.GetCashflowEntry(ctx, owner, entryID)
+		if err != nil {
+			return err
+		}
+		if row == nil {
+			return notFound()
+		}
+		if in.Version != 0 && row.Version != in.Version {
+			return bizerr.New(bizerr.CodeConflict, "该记录已被修改，请刷新后重试")
+		}
+		item, err := tx.GetCashflowItem(ctx, owner, row.ItemID)
+		if err != nil {
+			return err
+		}
+		if item == nil {
+			return notFound()
+		}
+		if month[:4] != item.Year {
+			return bizerr.New(bizerr.CodeInvalidArgument, "记录月份与预算所属年度不一致")
+		}
+		dek, keyVersion, err := s.dekFor(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		expect := row.Version
+		row.Month = month
+		row.KeyVersion = keyVersion
+		row.Version = expect + 1
+		row.UpdatedAt = s.nowUTC()
+		if err := s.fillCashflowEntryCiphers(row, dek, in.AmountCents, note); err != nil {
+			return err
+		}
+		row.RowMAC = s.keys.RowMAC(s.cashflowEntryRow(row).Canonical())
+		ok, err := tx.UpdateCashflowEntry(ctx, row, expect)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return bizerr.New(bizerr.CodeConflict, "该记录已被修改，请刷新后重试")
+		}
+		target := strconv.FormatUint(row.ID, 10)
+		if err := tx.AppendAudit(ctx, owner, "cashflow.entry.update", "cashflow_entry", target, traceID); err != nil {
+			return err
+		}
+		out = cashflowEntryView(row, in.AmountCents, note)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// DeleteCashflowEntry 删除一条月度记录。
+func (s *Service) DeleteCashflowEntry(ctx context.Context, owner, traceID string, entryID uint64) error {
+	return s.repo.Transaction(ctx, func(tx *repository.Repository) error {
+		if err := s.ensureConsent(ctx, tx, owner); err != nil {
+			return err
+		}
+		row, err := tx.GetCashflowEntry(ctx, owner, entryID)
+		if err != nil {
+			return err
+		}
+		if row == nil {
+			return notFound()
+		}
+		if err := tx.DeleteCashflowEntry(ctx, owner, entryID); err != nil {
+			return err
+		}
+		target := strconv.FormatUint(entryID, 10)
+		return tx.AppendAudit(ctx, owner, "cashflow.entry.delete", "cashflow_entry", target, traceID)
+	})
+}
+
+// normalizeCashflowNote 校验并归一化备注；不允许直接标识信息。
+func normalizeCashflowNote(raw string) (string, error) {
+	note := strings.TrimSpace(raw)
+	if len([]rune(note)) > MaxNoteLen {
+		return "", bizerr.New(bizerr.CodeInvalidArgument, "备注不超过 200 个字符")
+	}
+	if hit := containsDirectIdentifier(note); hit != "" {
+		return "", bizerr.New(bizerr.CodeInvalidArgument, "请勿填写身份证号、银行卡号或手机号等直接标识信息（"+hit+"）")
+	}
+	return note, nil
+}
+
+// loadCashflowItems 读取并解密全部年度的预算项（导出用）。
+func (s *Service) loadCashflowItems(ctx context.Context, repo *repository.Repository, owner string) ([]CashflowItemView, error) {
+	rows, err := repo.ListCashflowItems(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	return s.decryptCashflowItems(ctx, repo, owner, rows)
+}
+
+// loadCashflowItemsForYear 读取并解密指定年度的预算项。
+func (s *Service) loadCashflowItemsForYear(ctx context.Context, repo *repository.Repository, owner, year string) ([]CashflowItemView, error) {
+	rows, err := repo.ListCashflowItemsByYear(ctx, owner, year)
+	if err != nil {
+		return nil, err
+	}
+	return s.decryptCashflowItems(ctx, repo, owner, rows)
+}
+
+func (s *Service) decryptCashflowItems(
+	ctx context.Context,
+	repo *repository.Repository,
+	owner string,
+	rows []domain.LedgerCashflowItem,
+) ([]CashflowItemView, error) {
+	out := make([]CashflowItemView, 0, len(rows))
+	if len(rows) == 0 {
+		return out, nil
+	}
+	dek, _, err := s.dekFor(ctx, repo, owner)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		view, err := s.openCashflowItem(dek, &rows[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *view)
+	}
+	return out, nil
+}
+
+// loadAllCashflowEntries 读取全部年度的项目级月度记录（导出用）。
+func (s *Service) loadAllCashflowEntries(ctx context.Context, repo *repository.Repository, owner string) ([]CashflowEntryView, error) {
+	rows, err := repo.ListAllCashflowEntries(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]CashflowEntryView, 0, len(rows))
+	if len(rows) == 0 {
+		return out, nil
+	}
+	dek, _, err := s.dekFor(ctx, repo, owner)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		view, err := s.openCashflowEntry(dek, &rows[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *view)
+	}
+	return out, nil
+}
+
+// openCashflowItem 校验行 MAC 后解密预算项。
+func (s *Service) openCashflowItem(dek []byte, row *domain.LedgerCashflowItem) (*CashflowItemView, error) {
+	if !s.keys.VerifyCashflowItemMAC(s.cashflowItemRow(row), row.RowMAC) {
+		return nil, bizerr.New(bizerr.CodeInternal, "数据完整性校验失败")
+	}
+	name, err := s.openCashflowField(dek, row.OwnerRef, row.RowUID, row.NameCipher, "name")
+	if err != nil {
+		return nil, err
+	}
+	amountRaw, err := s.openCashflowField(dek, row.OwnerRef, row.RowUID, row.AmountCipher, "amount")
+	if err != nil {
+		return nil, err
+	}
+	amount, err := strconv.ParseInt(amountRaw, 10, 64)
+	if err != nil {
+		return nil, bizerr.New(bizerr.CodeInternal, "数据格式损坏")
+	}
+	in := CashflowItemInput{
+		Year: row.Year, Direction: row.Direction, Kind: row.Kind, Name: name, AmountCents: amount,
+		Frequency: row.Frequency, ExpenseType: row.ExpenseType, IsPassive: row.IsPassive,
+	}
+	view := cashflowItemView(row, in)
+	return view, nil
+}
+
+// openCashflowEntry 校验行 MAC 后解密项目级月度记录。
+func (s *Service) openCashflowEntry(dek []byte, row *domain.LedgerCashflowEntry) (*CashflowEntryView, error) {
+	if !s.keys.VerifyCashflowEntryMAC(s.cashflowEntryRow(row), row.RowMAC) {
+		return nil, bizerr.New(bizerr.CodeInternal, "数据完整性校验失败")
+	}
+	amountRaw, err := s.openCashflowField(dek, row.OwnerRef, row.RowUID, row.AmountCipher, "amount")
+	if err != nil {
+		return nil, err
+	}
+	note, err := s.openCashflowField(dek, row.OwnerRef, row.RowUID, row.NoteCipher, "note")
+	if err != nil {
+		return nil, err
+	}
+	amount, err := strconv.ParseInt(amountRaw, 10, 64)
+	if err != nil {
+		return nil, bizerr.New(bizerr.CodeInternal, "数据格式损坏")
+	}
+	return cashflowEntryView(row, amount, note), nil
+}
+
+func (s *Service) openCashflowField(dek []byte, owner, rowUID string, cipher []byte, field string) (string, error) {
+	plain, err := s.keys.Open(dek, cipher, security.BuildAAD(owner, rowUID, field))
+	if err != nil {
+		return "", bizerr.New(bizerr.CodeInternal, "数据解密失败")
+	}
+	return string(plain), nil
+}
+
+// fillCashflowItemCiphers 加密预算项名称与每期金额。
+func (s *Service) fillCashflowItemCiphers(row *domain.LedgerCashflowItem, dek []byte, in CashflowItemInput) error {
+	seal := func(plain, field string) ([]byte, error) {
+		return s.keys.Seal(dek, []byte(plain), security.BuildAAD(row.OwnerRef, row.RowUID, field))
+	}
+	var err error
+	if row.NameCipher, err = seal(strings.TrimSpace(in.Name), "name"); err != nil {
+		return err
+	}
+	row.AmountCipher, err = seal(strconv.FormatInt(in.AmountCents, 10), "amount")
+	return err
+}
+
+// fillCashflowEntryCiphers 加密月度记录金额与备注。
+func (s *Service) fillCashflowEntryCiphers(row *domain.LedgerCashflowEntry, dek []byte, amountCents int64, note string) error {
+	seal := func(plain, field string) ([]byte, error) {
+		return s.keys.Seal(dek, []byte(plain), security.BuildAAD(row.OwnerRef, row.RowUID, field))
+	}
+	var err error
+	if row.AmountCipher, err = seal(strconv.FormatInt(amountCents, 10), "amount"); err != nil {
+		return err
+	}
+	row.NoteCipher, err = seal(note, "note")
+	return err
+}
+
+func (s *Service) cashflowItemRow(row *domain.LedgerCashflowItem) security.CashflowItemRow {
+	return security.CashflowItemRow{
+		OwnerRef: row.OwnerRef, RowUID: row.RowUID, Year: row.Year,
+		Direction: row.Direction, Kind: row.Kind, Frequency: row.Frequency,
+		ExpenseType: row.ExpenseType, IsPassive: row.IsPassive, SortOrder: row.SortOrder,
+		KeyVersion: row.KeyVersion, Version: row.Version, UpdatedAt: row.UpdatedAt,
+		NameCipher: row.NameCipher, AmountCipher: row.AmountCipher,
+	}
+}
+
+func (s *Service) cashflowEntryRow(row *domain.LedgerCashflowEntry) security.CashflowEntryRow {
+	return security.CashflowEntryRow{
+		OwnerRef: row.OwnerRef, RowUID: row.RowUID, ItemID: row.ItemID,
+		Direction: row.Direction, Month: row.Month,
+		KeyVersion: row.KeyVersion, Version: row.Version, UpdatedAt: row.UpdatedAt,
+		AmountCipher: row.AmountCipher, NoteCipher: row.NoteCipher,
+	}
+}
+
+// cashflowEntryView 组装解密后的月度记录视图。
+func cashflowEntryView(row *domain.LedgerCashflowEntry, amountCents int64, note string) *CashflowEntryView {
+	return &CashflowEntryView{
+		ID: row.ID, ItemID: row.ItemID, Direction: row.Direction, Month: row.Month,
+		AmountCents: amountCents, Note: note, Version: row.Version, UpdatedAt: row.UpdatedAt,
+	}
+}
+
+func cashflowItemView(row *domain.LedgerCashflowItem, in CashflowItemInput) *CashflowItemView {
+	kindMeta := domain.CashflowKindMetaByKey(row.Direction, row.Kind)
+	icon := ""
+	if kindMeta != nil {
+		icon = kindMeta.Icon
+	}
+	return &CashflowItemView{
+		ID: row.ID, Year: row.Year, Direction: row.Direction, Kind: row.Kind,
+		KindLabel: domain.CashflowKindLabel(row.Kind), Icon: icon,
+		Name: in.Name, AmountCents: in.AmountCents,
+		Frequency: row.Frequency, FrequencyLabel: cashflowFrequencyLabel(row.Frequency),
+		AnnualCents: domain.CashflowAnnualCents(in.AmountCents, row.Frequency),
+		ExpenseType: row.ExpenseType, ExpenseTypeLabel: cashflowExpenseTypeLabel(row.ExpenseType),
+		IsPassive: row.IsPassive, SortOrder: row.SortOrder,
+		Version: row.Version, UpdatedAt: row.UpdatedAt,
+	}
+}
+
+// validateCashflowItem 校验并归一化预算项输入。
+func validateCashflowItem(in *CashflowItemInput) error {
+	in.Year = strings.TrimSpace(in.Year)
+	if err := validateCashflowYear(in.Year); err != nil {
+		return err
+	}
+	in.Direction = strings.TrimSpace(in.Direction)
+	in.Kind = strings.TrimSpace(in.Kind)
+	in.Frequency = strings.TrimSpace(in.Frequency)
+	in.ExpenseType = strings.TrimSpace(in.ExpenseType)
+	if in.Direction != domain.CashflowDirectionIncome && in.Direction != domain.CashflowDirectionExpense {
+		return bizerr.New(bizerr.CodeInvalidArgument, "收支类型不合法")
+	}
+	kind := domain.CashflowKindMetaByKey(in.Direction, in.Kind)
+	if kind == nil {
+		return bizerr.New(bizerr.CodeInvalidArgument, "收支子类与收支类型不匹配")
+	}
+	if domain.CashflowFrequencyMonths(in.Frequency) == 0 {
+		return bizerr.New(bizerr.CodeInvalidArgument, "请选择有效的收支频率")
+	}
+	if in.Direction == domain.CashflowDirectionExpense {
+		if !cashflowExpenseTypeValid(in.ExpenseType) {
+			return bizerr.New(bizerr.CodeInvalidArgument, "请选择支出类型")
+		}
+		in.IsPassive = false
+	} else {
+		in.ExpenseType = ""
+		if !kind.AllowsPassive && !kind.DefaultPassive {
+			in.IsPassive = false
+		}
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" {
+		return bizerr.New(bizerr.CodeInvalidArgument, "请填写项目名称")
+	}
+	if len([]rune(in.Name)) > MaxNameLen {
+		return bizerr.New(bizerr.CodeInvalidArgument, "项目名称不超过 64 个字符")
+	}
+	if hit := containsDirectIdentifier(in.Name); hit != "" {
+		return bizerr.New(bizerr.CodeInvalidArgument, "请勿在名称中填写证件号、银行卡号或手机号（"+hit+"）")
+	}
+	if in.AmountCents <= 0 || in.AmountCents > MaxAmountCents {
+		return bizerr.New(bizerr.CodeInvalidArgument, "金额需大于 0 且不超过 1 亿元")
+	}
+	return nil
+}
+
+func validateCashflowMonth(month string, now time.Time) error {
+	t, err := time.Parse("2006-01", month)
+	if err != nil {
+		return bizerr.New(bizerr.CodeInvalidArgument, "月份格式应为 YYYY-MM")
+	}
+	if t.Year() < 2000 || t.Year() > 2100 {
+		return bizerr.New(bizerr.CodeInvalidArgument, "月份需在 2000~2100 年之间")
+	}
+	if month > now.Format("2006-01") {
+		return bizerr.New(bizerr.CodeInvalidArgument, "未来月份暂不可记录")
+	}
+	return nil
+}
+
+// validateCashflowYear 校验预算所属年度（YYYY，2000~2100）。
+func validateCashflowYear(year string) error {
+	if len(year) != 4 {
+		return bizerr.New(bizerr.CodeInvalidArgument, "年度格式应为 YYYY")
+	}
+	n, err := strconv.Atoi(year)
+	if err != nil || n < 2000 || n > 2100 {
+		return bizerr.New(bizerr.CodeInvalidArgument, "年度需在 2000~2100 年之间")
+	}
+	return nil
+}
+
+// normalizeCashflowYearField 创建预算项时留空默认当前年度。
+func normalizeCashflowYearField(raw string, now time.Time) string {
+	year := strings.TrimSpace(raw)
+	if year == "" {
+		return now.Format("2006")
+	}
+	return year
+}
+
+// BackfillCashflowItemYears 把年维度上线前的历史预算项归入指定年度并重算行 MAC。
+//
+// 旧行没有 Year 字段，归入当前年度后按新 canonical（含年度）重算 MAC；
+// 该迁移必须在服务开始处理请求前执行，避免旧 MAC 与新算法并存。
+func (s *Service) BackfillCashflowItemYears(ctx context.Context, year string) (int, error) {
+	if validateCashflowYear(strings.TrimSpace(year)) != nil {
+		year = s.now().Format("2006")
+	}
+	year = strings.TrimSpace(year)
+	rows, err := s.repo.ListCashflowItemsWithoutYear(ctx)
+	if err != nil {
+		return 0, err
+	}
+	done := 0
+	for i := range rows {
+		row := &rows[i]
+		row.Year = year
+		row.RowMAC = s.keys.RowMAC(s.cashflowItemRow(row).Canonical())
+		updated, err := s.repo.UpdateCashflowItemYear(ctx, row)
+		if err != nil {
+			return done, err
+		}
+		if updated {
+			done++
+		}
+	}
+	return done, nil
+}
+
+// splitAnnualCents 把年度金额平均分摊到 12 个月，余数补到 12 月。
+func splitAnnualCents(annual int64) [12]int64 {
+	var out [12]int64
+	if annual == 0 {
+		return out
+	}
+	base := annual / 12
+	remainder := annual % 12
+	for i := range out {
+		out[i] = base
+	}
+	out[11] += remainder
+	return out
+}
+
+func normalizeCashflowYear(year string, now time.Time) string {
+	year = strings.TrimSpace(year)
+	if len(year) != 4 {
+		return now.Format("2006")
+	}
+	if _, err := strconv.Atoi(year); err != nil {
+		return now.Format("2006")
+	}
+	return year
+}
+
+func cashflowFrequencyLabel(key string) string {
+	for _, item := range domain.LedgerCashflowMeta().Frequencies {
+		if item.Key == key {
+			return item.Label
+		}
+	}
+	return key
+}
+
+func cashflowExpenseTypeLabel(key string) string {
+	if key == "" {
+		return ""
+	}
+	for _, item := range domain.LedgerCashflowMeta().ExpenseTypes {
+		if item.Key == key {
+			return item.Label
+		}
+	}
+	return key
+}
+
+func cashflowExpenseTypeValid(key string) bool {
+	for _, item := range domain.LedgerCashflowMeta().ExpenseTypes {
+		if item.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
+// ratioOrNil 返回 numerator / denominator；分母非正时返回 nil。
+func ratioOrNil(numerator, denominator int64) *float64 {
+	if denominator <= 0 {
+		return nil
+	}
+	value := float64(numerator) / float64(denominator)
+	return &value
+}

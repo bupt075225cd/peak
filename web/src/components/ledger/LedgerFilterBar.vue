@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import { Search } from 'lucide-vue-next'
-import type { LedgerCategory, LedgerMember, LedgerMeta } from '../../api/ledger'
+import type { LedgerCategory, LedgerMeta } from '../../api/ledger'
 import type { LedgerSort } from '../../composables/useLedgerItems'
 
 defineProps<{
   meta: LedgerMeta | null
-  members: LedgerMember[]
   category: string
   keyword: string
-  memberFilter: string
   sort: LedgerSort
   counts: Partial<Record<LedgerCategory, number>>
 }>()
@@ -16,7 +14,6 @@ defineProps<{
 const emit = defineEmits<{
   (e: 'update:category', value: string): void
   (e: 'update:keyword', value: string): void
-  (e: 'update:memberFilter', value: string): void
   (e: 'update:sort', value: LedgerSort): void
 }>()
 
@@ -41,16 +38,6 @@ const SORTS: { key: LedgerSort; label: string }[] = [
           @input="emit('update:keyword', ($event.target as HTMLInputElement).value)"
         />
       </div>
-      <select
-        :value="memberFilter"
-        class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-ink-soft outline-none cursor-pointer"
-        data-test="member-filter"
-        @change="emit('update:memberFilter', ($event.target as HTMLSelectElement).value)"
-      >
-        <option value="">全部成员</option>
-        <option value="self">我</option>
-        <option v-for="member in members" :key="member.id" :value="String(member.id)">{{ member.name }}</option>
-      </select>
       <select
         :value="sort"
         class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-ink-soft outline-none cursor-pointer"

@@ -25,6 +25,16 @@ export function formatWan(cents: number): string {
   return `${wan.toFixed(2)}万`
 }
 
+/**
+ * 现金流金额展示：不足 1 万元按「元」，达到 1 万元按「万」，始终带单位。
+ * 800000 → "8,000.00元"，1200000 → "1.20万"。
+ */
+export function formatCashflowAmount(cents: number): string {
+  const rounded = Math.round(Number.isFinite(cents) ? cents : 0)
+  if (Math.abs(rounded) >= 1_000_000) return formatWan(rounded)
+  return `${formatCents(rounded)}元`
+}
+
 /** 隐藏态统一占位符。 */
 export const MONEY_MASK = '••••••'
 

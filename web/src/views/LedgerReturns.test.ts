@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import LedgerReturns from './LedgerReturns.vue'
 import ReturnsChart from '../components/ledger/ReturnsChart.vue'
+import ReturnsRecordList from '../components/ledger/ReturnsRecordList.vue'
 import { resetLedgerMetaCache } from '../composables/useLedgerMeta'
 import { useLedgerPrivacy } from '../composables/useLedgerPrivacy'
 import { todayISODate } from '../utils/returns'
@@ -50,7 +51,6 @@ vi.mock('../utils/watermark', () => ({
   downloadBlob: mocks.downloadBlob,
   watermarkDataURL: mocks.watermarkDataURL,
   dataURLToBlob: () => new Blob(['x'], { type: 'image/png' }),
-  ledgerMark: () => 'AB12CD · 2026.11.25',
 }))
 
 vi.mock('../utils/returnsImage', () => ({
@@ -314,21 +314,66 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(wrapper.find('[data-test="returns-cumulative"]').text()).toBe('+2,734,716.18')
   })
 
-  it('按归属人筛选后持仓明细同步更新', async () => {
-    mocks.listTrades.mockResolvedValue([{ ...tradeFixture, member_id: 1, member_name: '张三' }])
+  it('页面级归属成员胶囊联动收益、持仓与记录明细', async () => {
+    mocks.listTrades.mockResolvedValue([
+      { ...tradeFixture, id: 1, member_id: 1, member_name: '张三' },
+      { ...tradeFixture, id: 2, member_id: 2, member_name: '李四' },
+    ])
     const wrapper = await mountView()
-    const filter = wrapper.find('[data-test="returns-member-filter"]')
+    const group = wrapper.find('[data-test="returns-member-filter"]')
+    const all = wrapper.find('[data-test="returns-member-all"]')
 
-    expect(filter.findAll('option').map((item) => item.text())).toEqual(['全部成员', '张三', '我'])
+    expect(group.findAll('button').map((item) => item.text())).toEqual(['全部', '张三', '李四', '我'])
+    expect(all.attributes('aria-pressed')).toBe('true')
+    expect(all.classes()).toContain('bg-ledger-invest')
     expect(wrapper.findAll('[data-test="position-member"]').map((item) => item.text())).toEqual(['张三', '李四'])
+
+    const records = wrapper.findComponent(ReturnsRecordList)
+    expect(records.props('trades')).toHaveLength(2)
+    expect(records.props('scopeLabel')).toBe('')
 
     mocks.getReturns.mockResolvedValue({ ...returnsFixture, positions: [returnsFixture.positions[0]] })
     mocks.getReturns.mockClear()
-    await filter.setValue('1')
+    await wrapper.find('[data-test="returns-member-1"]').trigger('click')
     await flushPromises()
 
     expect(mocks.getReturns).toHaveBeenCalledWith({ member_id: 1 })
     expect(wrapper.findAll('[data-test="position-member"]').map((item) => item.text())).toEqual(['张三'])
+    expect(all.attributes('aria-pressed')).toBe('false')
+    expect(wrapper.find('[data-test="returns-member-1"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('[data-test="returns-member-1"]').classes()).toContain('bg-ledger-invest')
+    expect(records.props('trades')).toHaveLength(1)
+    expect(records.props('trades')[0].member_id).toBe(1)
+    expect(records.props('flows')).toHaveLength(0)
+    expect(records.props('valuations')).toEqual([])
+    expect(records.props('scopeLabel')).toBe('张三')
+  })
+
+  it('家庭组内暂无记录的成员也可选，选中后按该成员口径请求', async () => {
+    mocks.listMembers.mockResolvedValue([{ id: 3, name: '王五', sort_order: 0, visible: true }])
+    const wrapper = await mountView()
+
+    expect(wrapper.find('[data-test="returns-member-filter"]').findAll('button').map((item) => item.text())).toContain('王五')
+
+    mocks.getReturns.mockResolvedValue({
+      ...returnsFixture,
+      asset_cents: 0,
+      cumulative_return_cents: 0,
+      days: 0,
+      record_count: 0,
+      flow_count: 0,
+      series: [],
+      flows: [],
+      positions: [],
+      asset_series: [],
+    })
+    mocks.getReturns.mockClear()
+    await wrapper.find('[data-test="returns-member-3"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.getReturns).toHaveBeenCalledWith({ member_id: 3 })
+    expect(wrapper.find('[data-test="returns-empty"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="positions-empty"]').text()).toBe('当前筛选范围内没有持仓。')
   })
 
   it('选择资产后持仓明细同步过滤', async () => {
@@ -570,7 +615,7 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
       hidden: false,
       scopeLabel: '全部资产累计收益',
     })
-    expect(mocks.watermarkDataURL).toHaveBeenCalledWith('data:image/png;base64,COMPOSED', 'AB12CD · 2026.11.25')
+    expect(mocks.watermarkDataURL).toHaveBeenCalledWith('data:image/png;base64,COMPOSED')
     expect(mocks.downloadBlob).toHaveBeenCalledWith(expect.any(Blob), expect.stringContaining('收益记录-'))
   })
 

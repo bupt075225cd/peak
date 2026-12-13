@@ -1,0 +1,693 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
+import { Download, Eye, EyeOff, Settings } from 'lucide-vue-next'
+import CashflowSankey from '../components/ledger/CashflowSankey.vue'
+import ExpenseItemSheet from '../components/ledger/ExpenseItemSheet.vue'
+import ExpenseRecordDialog from '../components/ledger/ExpenseRecordDialog.vue'
+import IncomeMonthSheet from '../components/ledger/IncomeMonthSheet.vue'
+import PrivacyConsentDialog from '../components/ledger/PrivacyConsentDialog.vue'
+import type { CompositionMode } from '../components/ledger/ledgerChartOptions'
+import type { CashflowTrendPoint } from '../components/ledger/cashflowChartOptions'
+import CashflowTrendChart from '../components/ledger/CashflowTrendChart.vue'
+import {
+  createCashflowEntry,
+  errorMessage,
+  getCashflow,
+  saveCashflowIncomeMonth,
+  type CashflowEntry,
+  type CashflowIncomeMonthItem,
+  type CashflowItem,
+  type CashflowPlanned,
+  type CashflowSummary,
+} from '../api/ledger'
+import { useLedgerMeta } from '../composables/useLedgerMeta'
+import { isLedgerHidden, useLedgerPrivacy } from '../composables/useLedgerPrivacy'
+import { dataURLToBlob, downloadBlob, watermarkDataURL } from '../utils/watermark'
+import { formatPercent } from '../utils/money'
+
+const { meta, accepting, error: metaError, consentRequired, load, accept } = useLedgerMeta()
+const { hidden, toggle: toggleHidden, flowMoney } = useLedgerPrivacy()
+
+const currentYear = String(new Date().getFullYear())
+const currentMonthNumber = new Date().getMonth() + 1
+// 年度列表从 2024 年起，包含下一年度以便提前编排来年预算。
+const FIRST_YEAR = 2024
+const year = ref(currentYear)
+const years = computed(() => {
+  const base = Number(currentYear)
+  const list: string[] = []
+  for (let value = base + 1; value >= FIRST_YEAR; value -= 1) list.push(String(value))
+  return list.includes(year.value) ? list : [year.value, ...list]
+})
+
+const summary = ref<CashflowSummary | null>(null)
+const loading = ref(false)
+const error = ref('')
+
+// 历年指标趋势：结余率与财务自由度需要多个年度的计划数据。
+const trendPoints = ref<CashflowTrendPoint[]>([])
+const trendLoading = ref(false)
+const trendExporting = ref(false)
+const trendRef = ref<InstanceType<typeof CashflowTrendChart> | null>(null)
+const hasTrendData = computed(() =>
+  trendPoints.value.some((point) => point.balanceRate !== null || point.financialFreedom !== null),
+)
+
+const mode = ref<CompositionMode>(isLedgerHidden() ? 'hidden' : 'ratio')
+const exporting = ref(false)
+const chartRef = ref<InstanceType<typeof CashflowSankey> | null>(null)
+
+// ── 收入追踪：按月修正各收入项目 ──────────────────────────
+const activeIncomeMonth = ref('')
+const incomeSaving = ref(false)
+const incomeError = ref('')
+
+// ── 支出预算追踪：项目详情 + 逐笔支出记录 ──────────────────
+const activeExpenseId = ref<number | null>(null)
+const expenseError = ref('')
+
+const recordTarget = ref<CashflowItem | null>(null)
+const recordSaving = ref(false)
+const recordError = ref('')
+
+const MODES: { key: CompositionMode; label: string }[] = [
+  { key: 'ratio', label: '比例' },
+  { key: 'amount', label: '金额' },
+  { key: 'hidden', label: '隐藏金额' },
+]
+
+const EMPTY_PLANNED: CashflowPlanned = {
+  income_cents: 0,
+  expense_cents: 0,
+  balance_cents: 0,
+  balance_rate: null,
+  passive_income_cents: 0,
+  stable_expense_cents: 0,
+  financial_freedom: null,
+}
+
+const consentGate = computed(() => !!meta.value && consentRequired.value)
+const planned = computed(() => summary.value?.planned ?? EMPTY_PLANNED)
+const months = computed(() => summary.value?.months ?? [])
+const entries = computed(() => summary.value?.entries ?? [])
+const items = computed(() => summary.value?.items ?? [])
+const hasItems = computed(() => items.value.length > 0)
+
+/** 当前自然月（YYYY-MM）。 */
+const monthKey = computed(() => `${currentYear}-${String(currentMonthNumber).padStart(2, '0')}`)
+
+const incomeItems = computed(() => items.value.filter((item) => item.direction === 'income'))
+const expenseItems = computed(() => items.value.filter((item) => item.direction === 'expense'))
+
+/** 收入记录按月份合计（收入每个项目每月至多一条）。 */
+const incomeByMonth = computed(() => {
+  const map = new Map<string, number>()
+  for (const entry of entries.value) {
+    if (entry.direction !== 'income') continue
+    map.set(entry.month, (map.get(entry.month) ?? 0) + entry.amount_cents)
+  }
+  return map
+})
+
+/** 12 个月卡片的展示数据：已记录金额 / 未记录。 */
+const incomeMonths = computed(() =>
+  months.value.map((month) => ({
+    ...month,
+    totalCents: incomeByMonth.value.get(month.month) ?? 0,
+    recorded: incomeByMonth.value.has(month.month),
+  })),
+)
+
+const incomeSheetEntries = computed<CashflowEntry[]>(() =>
+  entries.value.filter((entry) => entry.direction === 'income' && entry.month === activeIncomeMonth.value),
+)
+
+const activeExpenseItem = computed<CashflowItem | null>(
+  () => expenseItems.value.find((item) => item.id === activeExpenseId.value) ?? null,
+)
+const activeExpenseRecords = computed<CashflowEntry[]>(() =>
+  entries.value.filter((entry) => entry.item_id === activeExpenseId.value),
+)
+
+onMounted(bootstrap)
+watch(year, () => {
+  if (!consentGate.value) void loadSummary()
+})
+watch(hidden, (value) => {
+  if (value) mode.value = 'hidden'
+  else if (mode.value === 'hidden') mode.value = 'ratio'
+})
+
+async function bootstrap() {
+  await load()
+  if (consentRequired.value) return
+  await loadSummary()
+}
+
+async function handleAccept() {
+  const ok = await accept()
+  if (ok) await loadSummary()
+}
+
+async function loadSummary() {
+  loading.value = true
+  error.value = ''
+  try {
+    summary.value = await getCashflow(year.value)
+  } catch (err) {
+    error.value = errorMessage(err, '加载年度现金流失败，请稍后重试')
+  } finally {
+    loading.value = false
+  }
+  await loadTrend()
+}
+
+function trendPoint(targetYear: string, plannedValue: CashflowPlanned): CashflowTrendPoint {
+  return {
+    year: targetYear,
+    balanceRate: plannedValue.balance_rate,
+    financialFreedom: plannedValue.financial_freedom,
+  }
+}
+
+/** 拉取年份列表内各年度的计划指标，供历年趋势图使用；单年失败留空不影响页面。 */
+async function loadTrend() {
+  if (trendLoading.value) return
+  trendLoading.value = true
+  try {
+    const current = summary.value
+    const points = await Promise.all(
+      [...years.value].reverse().map(async (targetYear) => {
+        if (current && current.year === targetYear) return trendPoint(targetYear, current.planned)
+        try {
+          return trendPoint(targetYear, (await getCashflow(targetYear)).planned)
+        } catch {
+          return { year: targetYear, balanceRate: null, financialFreedom: null }
+        }
+      }),
+    )
+    trendPoints.value = points
+  } finally {
+    trendLoading.value = false
+  }
+}
+
+function setMode(next: CompositionMode) {
+  mode.value = next
+  if (next === 'hidden') {
+    if (!hidden.value) toggleHidden()
+  } else if (hidden.value) {
+    toggleHidden()
+  }
+}
+
+async function downloadChart() {
+  if (!chartRef.value || exporting.value) return
+  exporting.value = true
+  try {
+    const dataUrl = chartRef.value.toDataURL()
+    if (!dataUrl) {
+      error.value = '图表尚未绘制完成，请稍后再试'
+      return
+    }
+    const marked = await watermarkDataURL(dataUrl)
+    downloadBlob(dataURLToBlob(marked), `年度现金流-${year.value}.png`)
+  } catch (err) {
+    console.error('导出现金流图失败', err)
+    error.value = '导出图片失败，请稍后重试'
+  } finally {
+    exporting.value = false
+  }
+}
+
+async function downloadTrend() {
+  if (!trendRef.value || trendExporting.value) return
+  trendExporting.value = true
+  try {
+    const dataUrl = trendRef.value.toDataURL()
+    if (!dataUrl) {
+      error.value = '图表尚未绘制完成，请稍后再试'
+      return
+    }
+    const marked = await watermarkDataURL(dataUrl)
+    downloadBlob(dataURLToBlob(marked), `现金流年度趋势-${year.value}.png`)
+  } catch (err) {
+    console.error('导出年度趋势图失败', err)
+    error.value = '导出图片失败，请稍后重试'
+  } finally {
+    trendExporting.value = false
+  }
+}
+
+function ratioText(value: number | null): string {
+  if (hidden.value) return '••'
+  return value === null ? '—' : formatPercent(value)
+}
+
+function monthNumber(month: string): number {
+  return Number(month.slice(5, 7))
+}
+
+function isFutureMonth(month: string): boolean {
+  return month > monthKey.value
+}
+
+function monthLabel(month: string): string {
+  return `${monthNumber(month)} 月`
+}
+
+function isCurrentMonth(month: string): boolean {
+  return year.value === currentYear && monthNumber(month) === currentMonthNumber
+}
+
+// ── 收入追踪交互 ─────────────────────────────────────────
+
+function openIncomeMonth(month: string) {
+  if (isFutureMonth(month)) return
+  activeIncomeMonth.value = month
+  incomeError.value = ''
+}
+
+async function submitIncomeMonth(payload: { items: CashflowIncomeMonthItem[] }) {
+  if (!activeIncomeMonth.value) return
+  incomeSaving.value = true
+  incomeError.value = ''
+  try {
+    await saveCashflowIncomeMonth(activeIncomeMonth.value, { items: payload.items })
+    activeIncomeMonth.value = ''
+    await loadSummary()
+  } catch (err) {
+    incomeError.value = errorMessage(err, '保存收入失败，请稍后重试')
+  } finally {
+    incomeSaving.value = false
+  }
+}
+
+// ── 支出追踪交互 ─────────────────────────────────────────
+
+/** 全年 12 个月的序号，用于年度口径的支出统计。 */
+const ALL_MONTHS = Array.from({ length: 12 }, (_, index) => index + 1)
+
+/** 支出项目的展示口径：月度项目看当月，季度项目看本季，年度项目看全年。 */
+type ExpensePeriod = 'month' | 'quarter' | 'year'
+
+function expensePeriod(item: CashflowItem): ExpensePeriod {
+  if (item.frequency === 'monthly') return 'month'
+  if (item.frequency === 'quarterly') return 'quarter'
+  return 'year'
+}
+
+/** 项目预算频率的中文标签（不随卡片查看周期变化）。 */
+function periodLabelOf(item: CashflowItem): string {
+  if (item.frequency === 'monthly') return '月度'
+  if (item.frequency === 'quarterly') return '季度'
+  return '年度'
+}
+
+function spentInMonths(item: CashflowItem, monthNumbers: number[]): number {
+  const allowed = new Set(monthNumbers.map((m) => String(m).padStart(2, '0')))
+  let sum = 0
+  for (const entry of entries.value) {
+    if (entry.item_id !== item.id) continue
+    if (allowed.has(entry.month.slice(5, 7))) sum += entry.amount_cents
+  }
+  return sum
+}
+
+/** 当前周期覆盖的月份序号：月度=当月，季度=本季三个月，年度=全年。 */
+function periodMonthNumbers(item: CashflowItem): number[] {
+  const period = expensePeriod(item)
+  if (period === 'month') return [currentMonthNumber]
+  if (period === 'quarter') {
+    const first = Math.floor((currentMonthNumber - 1) / 3) * 3 + 1
+    return [first, first + 1, first + 2]
+  }
+  return ALL_MONTHS
+}
+
+/** 周期支出：只累计该周期内的月度记录。 */
+function periodSpent(item: CashflowItem): number {
+  return spentInMonths(item, periodMonthNumbers(item))
+}
+
+/** 周期预算：每期金额即该周期的预算（月度=当月、季度=本季、年度=全年）。 */
+function periodBudget(item: CashflowItem): number {
+  return item.amount_cents
+}
+
+function periodRemaining(item: CashflowItem): number {
+  return periodBudget(item) - periodSpent(item)
+}
+
+/** 周期进度（0~1，超支按 1 截断）。 */
+function periodProgress(item: CashflowItem): number {
+  const budget = periodBudget(item)
+  if (budget <= 0) return 0
+  return Math.min(Math.max(periodSpent(item) / budget, 0), 1)
+}
+
+function periodProgressWidth(item: CashflowItem): string {
+  return `${(periodProgress(item) * 100).toFixed(1)}%`
+}
+
+function periodSpentLabel(item: CashflowItem): string {
+  const period = expensePeriod(item)
+  // 月度项目显示当前月份的实际支出，如「12月支出」。
+  if (period === 'month') return `${currentMonthNumber}月支出`
+  if (period === 'quarter') return '本季支出'
+  return '年度支出'
+}
+
+function periodRemainingLabel(item: CashflowItem): string {
+  const period = expensePeriod(item)
+  if (period === 'month') return '月度剩余'
+  if (period === 'quarter') return '季度剩余'
+  return '年度剩余'
+}
+
+function openExpenseItem(item: CashflowItem) {
+  activeExpenseId.value = item.id
+  expenseError.value = ''
+}
+
+function openExpenseRecord(item: CashflowItem) {
+  recordTarget.value = item
+  recordError.value = ''
+}
+
+function addRecordFromSheet() {
+  const item = activeExpenseItem.value
+  if (item) openExpenseRecord(item)
+}
+
+async function submitExpenseRecord(payload: { month: string; amount_cents: number; note: string }) {
+  const target = recordTarget.value
+  if (!target) return
+  recordSaving.value = true
+  recordError.value = ''
+  try {
+    await createCashflowEntry(target.id, payload)
+    recordTarget.value = null
+    await loadSummary()
+  } catch (err) {
+    recordError.value = errorMessage(err, '保存支出记录失败，请稍后重试')
+  } finally {
+    recordSaving.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="min-h-screen bg-[#F7F8FA]">
+    <div class="mx-auto max-w-6xl px-6 py-8">
+      <header class="flex flex-wrap items-center justify-between gap-4">
+        <div class="flex flex-wrap items-center gap-3">
+          <h1 class="text-2xl font-semibold tracking-tight text-ink">年度现金流</h1>
+          <select
+            v-model="year"
+            class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-ink outline-none focus:border-ledger-ink cursor-pointer"
+            aria-label="选择年度"
+            data-test="cashflow-year"
+          >
+            <option v-for="item in years" :key="item" :value="item">{{ item }} 年</option>
+          </select>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            class="rounded-xl p-2.5 text-ink-soft transition-colors hover:bg-white hover:text-ledger-ink cursor-pointer"
+            :aria-label="hidden ? '显示金额' : '隐藏金额'"
+            data-test="cashflow-eye"
+            @click="toggleHidden"
+          >
+            <EyeOff v-if="hidden" class="h-4 w-4" />
+            <Eye v-else class="h-4 w-4" />
+          </button>
+          <RouterLink
+            :to="{ path: '/ledger/cashflow/setup', query: { year } }"
+            class="inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-slate-500/20 transition-colors hover:bg-[#2B3A5C]"
+            data-test="cashflow-setup-link"
+          >
+            <Settings class="h-4 w-4" />
+            设置项目
+          </RouterLink>
+        </div>
+      </header>
+
+      <div
+        v-if="consentGate"
+        class="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ledger-ink/15 bg-white px-5 py-4"
+        data-test="cashflow-consent-banner"
+      >
+        <div>
+          <p class="text-sm font-medium text-ink">记账前需要你单独同意敏感个人信息处理告知</p>
+          <p class="mt-0.5 text-xs text-ink-faint">收支金额同样加密存储，仅你本人可见。</p>
+        </div>
+        <button
+          type="button"
+          class="rounded-xl bg-ledger-ink px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#2B3A5C] cursor-pointer"
+          @click="handleAccept"
+        >
+          阅读并同意
+        </button>
+      </div>
+
+      <p v-if="error || metaError" class="mt-4 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-ledger-up" data-test="cashflow-error">
+        {{ error || metaError }}
+      </p>
+
+      <div v-if="loading" class="mt-6 space-y-4" data-test="cashflow-skeleton">
+        <div class="h-28 animate-pulse rounded-2xl bg-white" />
+        <div class="h-[460px] animate-pulse rounded-2xl bg-white" />
+      </div>
+
+      <template v-else>
+        <section class="mt-6 grid gap-3 sm:grid-cols-2" data-test="cashflow-metrics">
+          <div class="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <p class="text-xs text-ink-soft">预估收入</p>
+            <p class="mt-2 text-2xl font-semibold tracking-tight text-ledger-down" data-test="cashflow-metric-income">
+              {{ flowMoney(planned.income_cents) }}
+            </p>
+            <p class="mt-1 text-[11px] text-ink-faint">其中被动收入 {{ flowMoney(planned.passive_income_cents) }}</p>
+          </div>
+          <div class="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <p class="text-xs text-ink-soft">预估支出</p>
+            <p class="mt-2 text-2xl font-semibold tracking-tight text-ledger-up" data-test="cashflow-metric-expense">
+              {{ flowMoney(planned.expense_cents) }}
+            </p>
+            <p class="mt-1 text-[11px] text-ink-faint">其中稳定支出 {{ flowMoney(planned.stable_expense_cents) }}</p>
+          </div>
+        </section>
+
+        <section class="mt-3 grid gap-3 sm:grid-cols-2" data-test="cashflow-ratios">
+          <div class="rounded-2xl border border-slate-200/70 bg-white p-5">
+            <p class="text-xs text-ink-soft">结余率</p>
+            <p class="mt-2 text-xl font-semibold text-ink" data-test="cashflow-ratio-balance">{{ ratioText(planned.balance_rate) }}</p>
+            <p class="mt-1 text-[11px] text-ink-faint">（预估收入 − 预估支出）÷ 预估收入</p>
+          </div>
+          <div class="rounded-2xl border border-slate-200/70 bg-white p-5">
+            <p class="text-xs text-ink-soft">财务自由度</p>
+            <p class="mt-2 text-xl font-semibold text-ink" data-test="cashflow-ratio-freedom">{{ ratioText(planned.financial_freedom) }}</p>
+            <p class="mt-1 text-[11px] text-ink-faint">
+              被动收入 {{ flowMoney(planned.passive_income_cents) }} ÷ 稳定支出 {{ flowMoney(planned.stable_expense_cents) }}
+            </p>
+          </div>
+        </section>
+
+        <section class="mt-6 rounded-2xl border border-slate-200/70 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]" data-test="cashflow-chart">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="text-sm font-semibold text-ink" data-test="cashflow-chart-title">{{ year }} 年度现金流</h2>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="flex items-center rounded-xl bg-slate-50 p-1 ring-1 ring-slate-200">
+                <button
+                  v-for="item in MODES"
+                  :key="item.key"
+                  type="button"
+                  class="rounded-lg px-3 py-1.5 text-xs transition-colors cursor-pointer"
+                  :class="mode === item.key ? 'bg-ledger-ink text-white' : 'text-ink-soft hover:text-ink'"
+                  :data-test="`cashflow-mode-${item.key}`"
+                  @click="setMode(item.key)"
+                >
+                  {{ item.label }}
+                </button>
+              </div>
+              <button
+                type="button"
+                class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-ledger-ink text-white transition-colors hover:bg-[#2B3A5C] disabled:cursor-not-allowed disabled:bg-slate-300 cursor-pointer"
+                :disabled="exporting || !summary || !hasItems"
+                :aria-label="exporting ? '正在生成图片' : '下载现金流图'"
+                :aria-busy="exporting"
+                data-test="cashflow-download"
+                @click="downloadChart"
+              >
+                <Download class="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+          <div class="mt-3">
+            <CashflowSankey v-if="summary" ref="chartRef" :summary="summary" :mode="mode" :loading="loading" />
+            <div v-else class="h-[460px] animate-pulse rounded-xl bg-slate-100" />
+          </div>
+        </section>
+
+        <p
+          v-if="!hasItems"
+          class="mt-6 rounded-2xl border border-dashed border-slate-200 bg-white px-4 py-5 text-center text-xs text-ink-faint"
+          data-test="cashflow-tracking-empty"
+        >
+          还没有预算项目，先去
+          <RouterLink to="/ledger/cashflow/setup" class="text-ledger-ink underline">设置项目</RouterLink>
+          后再记录月度实际。
+        </p>
+
+        <template v-else>
+          <section class="mt-8" data-test="cashflow-income-tracking">
+            <div class="flex flex-wrap items-end justify-between gap-2">
+              <h2 class="text-lg font-semibold tracking-tight text-ink">收入追踪</h2>
+              <p class="text-xs text-ink-faint">{{ year }} 年度收入 {{ flowMoney(planned.income_cents) }}</p>
+            </div>
+
+            <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+              <button
+                v-for="month in incomeMonths"
+                :key="month.month"
+                type="button"
+                class="flex flex-col justify-between rounded-2xl border bg-white px-3.5 py-3.5 text-left transition-colors"
+                :class="[
+                  isCurrentMonth(month.month) && !month.recorded && !isFutureMonth(month.month)
+                    ? 'border-dashed border-slate-300'
+                    : 'border-slate-200/70',
+                  isFutureMonth(month.month) ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:border-ledger-ink/30',
+                ]"
+                :disabled="isFutureMonth(month.month)"
+                :data-test="`cashflow-income-month-${month.month}`"
+                @click="openIncomeMonth(month.month)"
+              >
+                <span class="text-xs text-ink-soft">{{ monthLabel(month.month) }}</span>
+                <span v-if="isFutureMonth(month.month)" class="mt-3 text-xs text-ink-faint">未到月份</span>
+                <span
+                  v-else-if="month.recorded"
+                  class="mt-3 text-lg font-semibold text-ink"
+                  :data-test="`cashflow-income-total-${month.month}`"
+                >
+                  {{ flowMoney(month.totalCents) }}
+                </span>
+                <span v-else-if="isCurrentMonth(month.month)" class="mt-3 text-sm text-ink-soft">记录本月收入</span>
+                <span v-else class="mt-3 text-sm text-ink-faint">暂无记录</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="mt-8" data-test="cashflow-expense-tracking">
+            <div class="flex flex-wrap items-end justify-between gap-2">
+              <h2 class="text-lg font-semibold tracking-tight text-ink">支出预算追踪</h2>
+              <p class="text-xs text-ink-faint">{{ year }} 年度支出 {{ flowMoney(planned.expense_cents) }}</p>
+            </div>
+
+            <div class="mt-3 space-y-3">
+              <button
+                v-for="item in expenseItems"
+                :key="item.id"
+                type="button"
+                class="block w-full rounded-2xl border border-slate-200/70 bg-white px-5 py-4 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:border-ledger-ink/25 cursor-pointer"
+                :data-test="`cashflow-expense-item-${item.id}`"
+                @click="openExpenseItem(item)"
+              >
+                <div class="flex flex-wrap items-baseline justify-between gap-2">
+                  <span class="flex min-w-0 items-center gap-2">
+                    <span class="rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] text-indigo-500">
+                      {{ periodLabelOf(item) }}
+                    </span>
+                    <span class="truncate text-base font-semibold text-ink">{{ item.name }}</span>
+                  </span>
+                  <span class="text-xs text-ink-soft">{{ periodRemainingLabel(item) }}
+                    <span
+                      class="ml-1 text-sm font-semibold"
+                      :class="periodRemaining(item) < 0 ? 'text-ledger-up' : 'text-ink'"
+                      :data-test="`cashflow-expense-remaining-${item.id}`"
+                    >{{ flowMoney(periodRemaining(item)) }}</span>
+                  </span>
+                </div>
+                <p class="mt-3 text-xs text-ink-soft">{{ periodSpentLabel(item) }}
+                  <span
+                    class="ml-1 text-sm font-semibold text-[#E07A38]"
+                    :data-test="`cashflow-expense-spent-${item.id}`"
+                  >{{ flowMoney(periodSpent(item)) }}</span>
+                </p>
+                <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#EFF1F3]">
+                  <div
+                    class="h-full rounded-full"
+                    :class="periodProgress(item) >= 1 ? 'bg-[#D9776F]' : 'bg-[#F08A55]'"
+                    :style="{ width: periodProgressWidth(item) }"
+                    :data-test="`cashflow-expense-progress-${item.id}`"
+                  />
+                </div>
+              </button>
+            </div>
+          </section>
+
+          <section class="mt-8 rounded-2xl border border-slate-200/70 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]" data-test="cashflow-trend">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <h2 class="text-lg font-semibold tracking-tight text-ink">现金流年度趋势</h2>
+              <button
+                type="button"
+                class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-ledger-ink text-white transition-colors hover:bg-[#2B3A5C] disabled:cursor-not-allowed disabled:bg-slate-300 cursor-pointer"
+                :disabled="trendExporting || trendLoading || !hasTrendData"
+                :aria-label="trendExporting ? '正在生成图片' : '下载年度趋势图'"
+                :aria-busy="trendExporting"
+                data-test="cashflow-trend-download"
+                @click="downloadTrend"
+              >
+                <Download class="h-4 w-4" />
+              </button>
+            </div>
+            <div v-if="trendLoading" class="mt-4 h-[300px] animate-pulse rounded-xl bg-slate-100" />
+            <CashflowTrendChart v-else ref="trendRef" :points="trendPoints" />
+          </section>
+        </template>
+      </template>
+    </div>
+
+    <PrivacyConsentDialog
+      :open="consentGate"
+      :version="meta?.consent_policy_version ?? ''"
+      :saving="accepting"
+      :error="metaError"
+      @accept="handleAccept"
+    />
+
+    <IncomeMonthSheet
+      :open="!!activeIncomeMonth"
+      :month="activeIncomeMonth"
+      :items="incomeItems"
+      :entries="incomeSheetEntries"
+      :saving="incomeSaving"
+      :error="incomeError"
+      @close="activeIncomeMonth = ''"
+      @submit="submitIncomeMonth"
+    />
+
+    <ExpenseItemSheet
+      :open="!!activeExpenseItem"
+      :year="year"
+      :item="activeExpenseItem"
+      :records="activeExpenseRecords"
+      :saving="false"
+      :error="expenseError"
+      @close="activeExpenseId = null"
+      @add-record="addRecordFromSheet"
+    />
+
+    <ExpenseRecordDialog
+      :open="!!recordTarget"
+      :year="year"
+      :item-name="recordTarget?.name ?? ''"
+      :default-month="monthKey"
+      :saving="recordSaving"
+      :error="recordError"
+      @close="recordTarget = null"
+      @submit="submitExpenseRecord"
+    />
+  </div>
+</template>

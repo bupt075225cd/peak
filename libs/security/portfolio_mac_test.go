@@ -124,6 +124,52 @@ func TestPortfolioRowCanonicalStableAndSensitive(t *testing.T) {
 	}
 }
 
+func TestCashflowEntryRowMAC(t *testing.T) {
+	keys, err := LoadKeys(KeyConfig{AllowDev: true})
+	if err != nil {
+		t.Fatalf("keys: %v", err)
+	}
+	row := CashflowEntryRow{
+		OwnerRef: "owner", RowUID: "row", ItemID: 7, Direction: "income", Month: "2026-03",
+		KeyVersion: 1, Version: 1, UpdatedAt: macTestTime,
+		AmountCipher: []byte("amount"), NoteCipher: []byte("note"),
+	}
+	if !bytes.Equal(row.Canonical(), row.Canonical()) {
+		t.Fatal("cashflow entry canonical should be stable")
+	}
+	mac := keys.RowMAC(row.Canonical())
+	if !keys.VerifyCashflowEntryMAC(row, mac) {
+		t.Fatal("cashflow entry mac must verify")
+	}
+
+	item := row
+	item.ItemID = 8
+	if bytes.Equal(row.Canonical(), item.Canonical()) {
+		t.Fatal("item id must affect cashflow entry canonical")
+	}
+	if keys.VerifyCashflowEntryMAC(item, mac) {
+		t.Fatal("mac must not verify a cashflow entry with another item id")
+	}
+
+	month := row
+	month.Month = "2026-04"
+	if bytes.Equal(row.Canonical(), month.Canonical()) {
+		t.Fatal("month must affect cashflow entry canonical")
+	}
+
+	amount := row
+	amount.AmountCipher = []byte("amount-2")
+	if bytes.Equal(row.Canonical(), amount.Canonical()) {
+		t.Fatal("amount cipher must affect cashflow entry canonical")
+	}
+
+	direction := row
+	direction.Direction = "expense"
+	if bytes.Equal(row.Canonical(), direction.Canonical()) {
+		t.Fatal("direction must affect cashflow entry canonical")
+	}
+}
+
 func TestCashFlowRowMemberMAC(t *testing.T) {
 	keys, err := LoadKeys(KeyConfig{AllowDev: true})
 	if err != nil {
@@ -145,5 +191,41 @@ func TestCashFlowRowMemberMAC(t *testing.T) {
 	}
 	if bytes.Equal(row.Canonical(), withMember.Canonical()) {
 		t.Fatal("member attribution must affect cash flow canonical")
+	}
+}
+
+func TestCashflowItemRowYearMAC(t *testing.T) {
+	keys, err := LoadKeys(KeyConfig{AllowDev: true})
+	if err != nil {
+		t.Fatalf("keys: %v", err)
+	}
+	row := CashflowItemRow{
+		OwnerRef: "owner", RowUID: "row", Year: "2026",
+		Direction: "income", Kind: "salary", Frequency: "monthly",
+		KeyVersion: 1, Version: 1, UpdatedAt: macTestTime,
+		NameCipher: []byte("name"), AmountCipher: []byte("amount"),
+	}
+	mac := keys.RowMAC(row.Canonical())
+	if !keys.VerifyCashflowItemMAC(row, mac) {
+		t.Fatal("year-scoped cashflow item mac must verify")
+	}
+	other := row
+	other.Year = "2027"
+	if bytes.Equal(row.Canonical(), other.Canonical()) {
+		t.Fatal("year must affect cashflow item canonical")
+	}
+	if keys.VerifyCashflowItemMAC(other, mac) {
+		t.Fatal("mac must not verify a cashflow item from another year")
+	}
+
+	// 年维度上线前的旧行（Year 为空）仍可用不含年度的旧算法校验。
+	legacy := row
+	legacy.Year = ""
+	legacyMAC := keys.RowMAC(legacy.legacyCanonical())
+	if !keys.VerifyCashflowItemMAC(legacy, legacyMAC) {
+		t.Fatal("legacy cashflow item mac must verify")
+	}
+	if keys.VerifyCashflowItemMAC(other, legacyMAC) {
+		t.Fatal("legacy mac must not verify a row with a year")
 	}
 }

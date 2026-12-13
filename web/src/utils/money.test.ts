@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   debtRatio,
   deltaPercent,
+  formatCashflowAmount,
   formatCents,
   formatDate,
   formatMonthLabel,
@@ -31,6 +32,20 @@ describe('formatWan', () => {
   it('以万为单位保留两位', () => {
     expect(formatWan(588_290_000)).toBe('588.29万')
     expect(formatWan(0)).toBe('0.00万')
+  })
+})
+
+describe('formatCashflowAmount', () => {
+  it('不足 1 万元按元、达到 1 万元按万，均带单位', () => {
+    expect(formatCashflowAmount(0)).toBe('0.00元')
+    expect(formatCashflowAmount(999_999)).toBe('9,999.99元')
+    expect(formatCashflowAmount(1_000_000)).toBe('1.00万')
+    expect(formatCashflowAmount(6_000_000)).toBe('6.00万')
+  })
+
+  it('负数沿用同一阈值与符号', () => {
+    expect(formatCashflowAmount(-12_345)).toBe('-123.45元')
+    expect(formatCashflowAmount(-1_200_000)).toBe('-1.20万')
   })
 })
 

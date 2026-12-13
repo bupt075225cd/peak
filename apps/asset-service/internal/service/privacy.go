@@ -54,17 +54,19 @@ func (s *Service) AcceptConsent(ctx context.Context, owner, version, ip, traceID
 
 // ExportPayload 全量导出载荷（个人信息可携带权）。
 type ExportPayload struct {
-	ExportedAt    time.Time             `json:"exported_at"`
-	PolicyVersion string                `json:"policy_version"`
-	Notice        string                `json:"notice"`
-	Items         []ItemView            `json:"items"`
-	Members       []MemberView          `json:"members"`
-	Snapshots     []SnapshotView        `json:"snapshots"`
-	Valuations    []ValuationView       `json:"valuations"`
-	CashFlows     []CashFlowView        `json:"cash_flows"`
-	IncomeEntries []IncomeEntryView     `json:"income_entries"`
-	Consent       *domain.LedgerConsent `json:"consent,omitempty"`
-	Audit         []ExportAuditEntry    `json:"audit"`
+	ExportedAt    time.Time       `json:"exported_at"`
+	PolicyVersion string          `json:"policy_version"`
+	Notice        string          `json:"notice"`
+	Items         []ItemView      `json:"items"`
+	Members       []MemberView    `json:"members"`
+	Snapshots     []SnapshotView  `json:"snapshots"`
+	Valuations    []ValuationView `json:"valuations"`
+	CashFlows     []CashFlowView  `json:"cash_flows"`
+	// CashflowItems / CashflowEntries 年度现金流预算项与项目级月度记录。
+	CashflowItems   []CashflowItemView    `json:"cashflow_items"`
+	CashflowEntries []CashflowEntryView   `json:"cashflow_entries"`
+	Consent         *domain.LedgerConsent `json:"consent,omitempty"`
+	Audit           []ExportAuditEntry    `json:"audit"`
 }
 
 // ExportAuditEntry 导出时的审计摘要（不含金额）。
@@ -99,11 +101,11 @@ func (s *Service) Export(ctx context.Context, owner, traceID string) ([]byte, st
 	if err != nil {
 		return nil, "", err
 	}
-	incomeRows, err := s.repo.ListAllIncomeEntries(ctx, owner)
+	cashflowItems, err := s.loadCashflowItems(ctx, s.repo, owner)
 	if err != nil {
 		return nil, "", err
 	}
-	incomeEntries, err := s.openIncomeEntries(ctx, s.repo, owner, incomeRows)
+	cashflowEntries, err := s.loadAllCashflowEntries(ctx, s.repo, owner)
 	if err != nil {
 		return nil, "", err
 	}
@@ -123,7 +125,8 @@ func (s *Service) Export(ctx context.Context, owner, traceID string) ([]byte, st
 		ExportedAt: s.now().UTC(), PolicyVersion: domain.LedgerConsentPolicyVersion,
 		Notice: "本文件含家庭资产明细，请妥善保管；金额按录入币种面值计入，不含汇率换算。",
 		Items:  views, Members: members, Snapshots: snapshots,
-		Valuations: valuations, CashFlows: cashFlows, IncomeEntries: incomeEntries,
+		Valuations: valuations, CashFlows: cashFlows,
+		CashflowItems: cashflowItems, CashflowEntries: cashflowEntries,
 		Consent: consent, Audit: audit,
 	}
 	raw, err := json.MarshalIndent(payload, "", "  ")

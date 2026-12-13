@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Download, Eye, EyeOff, Plus } from 'lucide-vue-next'
-import AssetFormDialog from '../components/ledger/AssetFormDialog.vue'
+import AssetFlowDialog from '../components/ledger/AssetFlowDialog.vue'
 import CompositionChart from '../components/ledger/CompositionChart.vue'
 import DeletionDialog from '../components/ledger/DeletionDialog.vue'
 import LedgerConfirmDialog from '../components/ledger/LedgerConfirmDialog.vue'
@@ -20,6 +20,7 @@ import {
   deleteItem,
   errorMessage,
   getSummary,
+  listItems,
   updateItem,
   type LedgerCategory,
   type LedgerItem,
@@ -31,7 +32,7 @@ import { useLedgerItems } from '../composables/useLedgerItems'
 import { useLedgerMeta } from '../composables/useLedgerMeta'
 import { isLedgerHidden, useLedgerPrivacy } from '../composables/useLedgerPrivacy'
 import { useLedgerPrivacyActions } from '../composables/useLedgerPrivacyActions'
-import { dataURLToBlob, downloadBlob, ledgerMark, watermarkDataURL } from '../utils/watermark'
+import { dataURLToBlob, downloadBlob, watermarkDataURL } from '../utils/watermark'
 
 const route = useRoute()
 const { meta, members, visibleMembers, accepting, error: metaError, consentRequired, load, loadMembers, accept } =
@@ -42,7 +43,7 @@ const { category, keyword, memberFilter, sort, page, items, total, sumCents, cou
 
 const consentGate = computed(() => !!meta.value && consentRequired.value)
 
-// 资产组成桑基图：与明细共用成员筛选，切换后按同一口径重新聚合。
+// 归属成员：页头的单一筛选源，同时驱动资产组成图与下方明细列表。
 const summary = ref<LedgerSummary | null>(null)
 const summaryLoading = ref(false)
 const summaryError = ref('')
@@ -50,6 +51,17 @@ const mode = ref<CompositionMode>(isLedgerHidden() ? 'hidden' : 'ratio')
 const compositionExporting = ref(false)
 const chartRef = ref<InstanceType<typeof CompositionChart> | null>(null)
 const compositionView = computed(() => (summary.value ? buildSummaryView(summary.value, false) : null))
+// 弹窗顶部步进条沿用总览汇总的分类合计与条目数。
+const categoryTotals = computed(() => {
+  const totals: Partial<Record<LedgerCategory, number>> = {}
+  for (const group of summary.value?.groups ?? []) totals[group.category] = group.amount_cents
+  return totals
+})
+const categoryCounts = computed(() => {
+  const counts: Partial<Record<LedgerCategory, number>> = {}
+  for (const group of summary.value?.groups ?? []) counts[group.category] = group.count
+  return counts
+})
 
 const MODES: { key: CompositionMode; label: string }[] = [
   { key: 'ratio', label: '比例' },
@@ -59,7 +71,10 @@ const MODES: { key: CompositionMode; label: string }[] = [
 
 const formOpen = ref(false)
 const editing = ref<LedgerItem | null>(null)
-const formInitial = ref<{ category?: LedgerCategory; sub_type?: string } | null>(null)
+const formCategory = ref<LedgerCategory>('liquid')
+// 弹窗内按成员分组展示用：不受列表分页与成员筛选影响，取全量条目。
+const flowItems = ref<LedgerItem[]>([])
+const savedSeq = ref(0)
 
 const saving = ref(false)
 const formError = ref('')
@@ -109,6 +124,24 @@ async function loadSummary() {
   }
 }
 
+// 弹窗需要展示各分类下的全部条目，列表接口单页最多 100 条，循环取完。
+async function loadFlowItems() {
+  try {
+    const all: LedgerItem[] = []
+    let offset = 0
+    const limit = 100
+    for (;;) {
+      const result = await listItems({ offset, limit })
+      all.push(...result.items)
+      offset += result.items.length
+      if (result.items.length === 0 || offset >= result.total) break
+    }
+    flowItems.value = all
+  } catch (err) {
+    console.error('加载资产条目失败', err)
+  }
+}
+
 watch(memberFilter, () => {
   if (!consentGate.value) void loadSummary()
 })
@@ -137,7 +170,7 @@ async function handleCompositionDownload() {
       summaryError.value = '图表尚未绘制完成，请稍后再试'
       return
     }
-    const marked = await watermarkDataURL(dataUrl, ledgerMark())
+    const marked = await watermarkDataURL(dataUrl)
     downloadBlob(dataURLToBlob(marked), `资产组成-${new Date().toISOString().slice(0, 7)}.png`)
   } catch (err) {
     console.error('导出资产组成图失败', err)
@@ -149,27 +182,35 @@ async function handleCompositionDownload() {
 
 function openCreate() {
   editing.value = null
-  formInitial.value = { category: (category.value || 'liquid') as LedgerCategory }
+  formCategory.value = (category.value || 'liquid') as LedgerCategory
   formError.value = ''
   formOpen.value = true
+  void loadFlowItems()
 }
 
 function openEdit(item: LedgerItem) {
   editing.value = item
-  formInitial.value = { category: item.category, sub_type: item.sub_type }
+  formCategory.value = item.category
   formError.value = ''
   formOpen.value = true
+  void loadFlowItems()
 }
 
 async function submitItem(input: LedgerItemInput) {
   saving.value = true
   formError.value = ''
   try {
-    if (editing.value) await updateItem(editing.value.id, input, editing.value.version)
-    else await createItem(input)
-    formOpen.value = false
-    editing.value = null
-    await Promise.all([reload(), loadSummary()])
+    if (editing.value) {
+      await updateItem(editing.value.id, input, editing.value.version)
+      formOpen.value = false
+      editing.value = null
+    } else {
+      // 新增后保持弹窗打开：收起录入层、刷新分组列表，便于继续添加或进入下一分类。
+      await createItem(input)
+      savedSeq.value += 1
+      editing.value = null
+    }
+    await Promise.all([reload(), loadSummary(), loadFlowItems()])
   } catch (err) {
     const status = (err as { response?: { status?: number } })?.response?.status
     formError.value =
@@ -210,9 +251,23 @@ async function confirmRemove() {
   <div class="min-h-screen bg-[#F7F8FA]">
     <div class="mx-auto max-w-6xl px-6 py-8">
       <header class="flex flex-wrap items-end justify-between gap-4">
-        <div>
+        <div class="flex flex-wrap items-end gap-3">
           <h1 class="text-2xl font-semibold tracking-tight text-ink">资产组成</h1>
-          <p class="mt-1.5 text-sm text-ink-soft">桑基图看结构，逐笔明细核对；金额仅以密文形式落库。</p>
+          <label class="mb-1 inline-flex items-center gap-1.5 text-xs text-ink-soft">
+            <span class="text-ink-faint">归属成员</span>
+            <select
+              v-model="memberFilter"
+              class="cursor-pointer rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-ink outline-none focus:border-ledger-ink"
+              aria-label="按归属成员筛选资产组成与明细"
+              data-test="member-filter"
+            >
+              <option value="">全部成员</option>
+              <option value="self">我</option>
+              <option v-for="member in visibleMembers" :key="member.id" :value="String(member.id)">
+                {{ member.name }}
+              </option>
+            </select>
+          </label>
         </div>
         <div class="flex items-center gap-2">
           <button
@@ -290,15 +345,12 @@ async function confirmRemove() {
       <div class="mt-6">
         <LedgerFilterBar
           :meta="meta"
-          :members="visibleMembers"
           :category="category"
           :keyword="keyword"
-          :member-filter="memberFilter"
           :sort="sort"
           :counts="counts"
           @update:category="category = $event"
           @update:keyword="keyword = $event"
-          @update:memberFilter="memberFilter = $event"
           @update:sort="sort = $event"
         />
       </div>
@@ -381,12 +433,17 @@ async function confirmRemove() {
       :error="metaError"
       @accept="handleAccept"
     />
-    <AssetFormDialog
+    <AssetFlowDialog
       :open="formOpen"
       :mode="editing ? 'edit' : 'create'"
       :meta="meta"
       :members="members"
-      :initial="formInitial ?? {}"
+      :initial="editing"
+      :initial-category="formCategory"
+      :items="flowItems"
+      :totals="categoryTotals"
+      :counts="categoryCounts"
+      :saved-seq="savedSeq"
       :saving="saving"
       :error="formError"
       @close="formOpen = false"

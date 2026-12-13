@@ -236,43 +236,102 @@ func (k *Keys) VerifyCashFlowMAC(row CashFlowRow, mac []byte) bool {
 	return k.VerifyRowMAC(row.legacyCanonical(), mac)
 }
 
-// IncomeRow 年度收支流水参与行 MAC 的字段集合。
-type IncomeRow struct {
-	OwnerRef   string
-	RowUID     string
-	Year       string
-	OccurDate  string
-	Direction  string
-	Category   string
-	KeyVersion int
-	Version    uint32
-	UpdatedAt  time.Time
-	SubCipher  []byte
-	AmtCipher  []byte
-	NoteCipher []byte
+// CashflowItemRow 现金流预算项参与行 MAC 的字段集合。
+type CashflowItemRow struct {
+	OwnerRef     string
+	RowUID       string
+	Year         string
+	Direction    string
+	Kind         string
+	Frequency    string
+	ExpenseType  string
+	IsPassive    bool
+	SortOrder    int
+	KeyVersion   int
+	Version      uint32
+	UpdatedAt    time.Time
+	NameCipher   []byte
+	AmountCipher []byte
 }
 
-// Canonical 生成收支流水的规范化字节串。
-func (r IncomeRow) Canonical() []byte {
+// Canonical 生成现金流预算项的规范化字节串。
+func (r CashflowItemRow) Canonical() []byte {
+	return r.canonicalWith(strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10), true)
+}
+
+// legacyCanonical 年维度上线前的算法：不含所属年度，供旧行校验兜底。
+func (r CashflowItemRow) legacyCanonical() []byte {
+	return r.canonicalWith(strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10), false)
+}
+
+func (r CashflowItemRow) canonicalWith(at string, withYear bool) []byte {
+	parts := []string{"cashflow_item", r.OwnerRef, r.RowUID}
+	if withYear {
+		parts = append(parts, r.Year)
+	}
+	parts = append(parts,
+		r.Direction,
+		r.Kind,
+		r.Frequency,
+		r.ExpenseType,
+		strconv.FormatBool(r.IsPassive),
+		strconv.Itoa(r.SortOrder),
+		strconv.Itoa(r.KeyVersion),
+		strconv.FormatUint(uint64(r.Version), 10),
+		at,
+		Digest(r.NameCipher),
+		Digest(r.AmountCipher),
+	)
+	return Canonical(parts...)
+}
+
+// VerifyCashflowItemMAC 校验现金流预算项行 MAC。
+//
+// 年维度上线前的旧行没有 Year：先按新算法校验，失败时回退到不含年度的旧算法，
+// 保证升级后历史预算项仍可读取；启动时会把旧行归入当前年度并重算 MAC。
+func (k *Keys) VerifyCashflowItemMAC(row CashflowItemRow, mac []byte) bool {
+	if k.VerifyRowMAC(row.Canonical(), mac) {
+		return true
+	}
+	if row.Year != "" {
+		return false
+	}
+	return k.VerifyRowMAC(row.legacyCanonical(), mac)
+}
+
+// CashflowEntryRow 项目级月度收支记录参与行 MAC 的字段集合。
+type CashflowEntryRow struct {
+	OwnerRef     string
+	RowUID       string
+	ItemID       uint64
+	Direction    string
+	Month        string
+	KeyVersion   int
+	Version      uint32
+	UpdatedAt    time.Time
+	AmountCipher []byte
+	NoteCipher   []byte
+}
+
+// Canonical 生成项目级月度记录的规范化字节串。
+func (r CashflowEntryRow) Canonical() []byte {
 	return Canonical(
-		"income",
+		"cashflow_entry",
 		r.OwnerRef,
 		r.RowUID,
-		r.Year,
-		r.OccurDate,
+		strconv.FormatUint(r.ItemID, 10),
 		r.Direction,
-		r.Category,
+		r.Month,
 		strconv.Itoa(r.KeyVersion),
 		strconv.FormatUint(uint64(r.Version), 10),
 		strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10),
-		Digest(r.SubCipher),
-		Digest(r.AmtCipher),
+		Digest(r.AmountCipher),
 		Digest(r.NoteCipher),
 	)
 }
 
-// VerifyIncomeMAC 校验收支流水行 MAC。
-func (k *Keys) VerifyIncomeMAC(row IncomeRow, mac []byte) bool {
+// VerifyCashflowEntryMAC 校验项目级月度记录的行 MAC。
+func (k *Keys) VerifyCashflowEntryMAC(row CashflowEntryRow, mac []byte) bool {
 	return k.VerifyRowMAC(row.Canonical(), mac)
 }
 

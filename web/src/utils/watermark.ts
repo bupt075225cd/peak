@@ -1,5 +1,4 @@
-// 图片下载与水印：导出的资产组成图带伪名短标记与生成日期，
-// 便于外泄后溯源，同时提示"该图含敏感财务信息"。
+// 图片下载与水印：导出的账本图片统一叠固定水印，提示"该图含敏感财务信息"。
 
 /** 下载 Blob。 */
 export function downloadBlob(blob: Blob, filename: string): void {
@@ -19,9 +18,8 @@ export function downloadBlob(blob: Blob, filename: string): void {
  * 在图片右下角叠加水印后返回新的 dataURL。
  *
  * @param dataUrl 源图（PNG dataURL）
- * @param mark 水印文本（应为伪名短标记 + 日期，不含金额）
  */
-export async function watermarkDataURL(dataUrl: string, mark: string): Promise<string> {
+export async function watermarkDataURL(dataUrl: string): Promise<string> {
   const image = await loadImage(dataUrl)
   const canvas = document.createElement('canvas')
   canvas.width = image.width
@@ -35,7 +33,7 @@ export async function watermarkDataURL(dataUrl: string, mark: string): Promise<s
   ctx.textAlign = 'right'
   ctx.textBaseline = 'bottom'
   const padding = Math.round(fontSize * 1.2)
-  const text = `家庭资产账本 · ${mark}`
+  const text = '家庭记帐本'
   const width = ctx.measureText(text).width
 
   ctx.globalAlpha = 0.72
@@ -64,23 +62,4 @@ export function dataURLToBlob(dataUrl: string): Blob {
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
   return new Blob([bytes], { type: mime })
-}
-
-const MARK_KEY = 'peak_ledger_mark'
-
-/**
- * 下载水印文本：会话内稳定的随机短标记 + 日期。
- *
- * 标记仅用于「同一会话导出的图能互相关联」，不含用户 ID、手机号或金额，
- * 也不写入 localStorage，关闭标签页即失效。
- */
-export function ledgerMark(date: Date = new Date()): string {
-  let token = sessionStorage.getItem(MARK_KEY)
-  if (!token) {
-    token = Math.random().toString(36).slice(2, 8).toUpperCase()
-    sessionStorage.setItem(MARK_KEY, token)
-  }
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${token} · ${date.getFullYear()}.${month}.${day}`
 }

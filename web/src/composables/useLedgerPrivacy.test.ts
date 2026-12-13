@@ -41,4 +41,16 @@ describe('useLedgerPrivacy', () => {
     expect(privacy.hidden.value).toBe(false)
     expect(sessionStorage.getItem(HIDDEN_KEY)).toBe('0')
   })
+
+  it('现金流金额按元/万展示，隐藏时统一脱敏', async () => {
+    const { useLedgerPrivacy } = await load()
+    const privacy = useLedgerPrivacy()
+
+    privacy.show()
+    expect(privacy.flowMoney(800_000)).toBe('8,000.00元')
+    expect(privacy.flowMoney(6_000_000)).toBe('6.00万')
+
+    privacy.hide()
+    expect(privacy.flowMoney(6_000_000)).toBe('••••••')
+  })
 })

@@ -530,7 +530,10 @@ func (r *Repository) PurgeOwner(ctx context.Context, owner string) error {
 				return tx.Unscoped().Where("owner_ref = ?", owner).Delete(&domain.LedgerCashFlow{}).Error
 			},
 			func() error {
-				return tx.Unscoped().Where("owner_ref = ?", owner).Delete(&domain.LedgerIncomeEntry{}).Error
+				return tx.Unscoped().Where("owner_ref = ?", owner).Delete(&domain.LedgerCashflowItem{}).Error
+			},
+			func() error {
+				return tx.Unscoped().Where("owner_ref = ?", owner).Delete(&domain.LedgerCashflowEntry{}).Error
 			},
 			func() error {
 				return tx.Unscoped().Where("owner_ref = ?", owner).Delete(&domain.LedgerPortfolioAsset{}).Error

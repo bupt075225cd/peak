@@ -39,31 +39,51 @@ export interface LedgerCurrencyMeta {
   symbol: string
 }
 
-/** 年度收支大类：固定支出 / 固定收入。 */
-export type IncomeCategory = 'fixed_expense' | 'fixed_income'
-/** 收支类型。 */
-export type IncomeDirection = 'expense' | 'income'
+/** 现金流方向：收入 / 支出。 */
+export type CashflowDirection = 'income' | 'expense'
+/** 收支频率：每年 / 每季 / 每月。 */
+export type CashflowFrequency = 'yearly' | 'quarterly' | 'monthly'
+/** 支出类型：稳定 / 弹性 / 其他（仅分类展示，不参与预算执行率）。 */
+export type CashflowExpenseType = 'stable' | 'flexible' | 'other'
 
-export interface LedgerIncomeSubTypeMeta {
-  key: string
+export interface CashflowFrequencyMeta {
+  key: CashflowFrequency
   label: string
-  /** 被动收入（利息、分红、租金等），用于财务自由度。 */
-  is_passive: boolean
+  /** 每年发生次数（yearly=1、quarterly=4、monthly=12）。 */
+  months: number
 }
 
-export interface LedgerIncomeCategoryMeta {
-  key: IncomeCategory
+export interface CashflowKindMeta {
+  key: string
   label: string
-  direction: IncomeDirection
-  color: string
+  icon: string
+  default_frequency: CashflowFrequency
+  /** 支出子类的默认类型；收入为空串。 */
+  default_expense_type: CashflowExpenseType | ''
+  /** 自定义收入可勾选「计入被动收入」。 */
+  allows_passive: boolean
+  /** 预置收入子类是否默认计入被动收入（收租为 true）。 */
+  default_passive: boolean
+}
+
+export interface CashflowExpenseTypeMeta {
+  key: CashflowExpenseType
+  label: string
   description: string
-  sub_types: LedgerIncomeSubTypeMeta[]
+}
+
+/** 现金流枚举与预置项（与后端 CashflowMeta 一一对应）。 */
+export interface CashflowMeta {
+  frequencies: CashflowFrequencyMeta[]
+  income_kinds: CashflowKindMeta[]
+  expense_kinds: CashflowKindMeta[]
+  expense_types: CashflowExpenseTypeMeta[]
 }
 
 export interface LedgerMeta {
   categories: LedgerCategoryMeta[]
-  /** 年度收支分类；老版本服务端可能不返回。 */
-  income_categories?: LedgerIncomeCategoryMeta[]
+  /** 年度现金流枚举；老版本服务端可能不返回。 */
+  cashflow?: CashflowMeta
   risk_types: LedgerRiskMeta[]
   currencies: LedgerCurrencyMeta[]
   consent_policy_version: string
@@ -179,55 +199,103 @@ export interface LedgerItemInput {
   note: string
 }
 
-/** 年度收支流水（金额与备注由服务端加密存储）。 */
-export interface LedgerIncomeEntry {
+/** 年度现金流预算项：名称与金额密文存储，年度金额由服务端派生。 */
+export interface CashflowItem {
   id: number
+  /** 预算所属年度（YYYY）。 */
   year: string
-  occur_date: string
-  direction: IncomeDirection
-  category: IncomeCategory
-  category_label: string
-  sub_type: string
-  sub_type_label: string
+  direction: CashflowDirection
+  kind: string
+  kind_label: string
+  icon: string
+  name: string
+  /** 每期金额（分）。 */
+  amount_cents: number
+  frequency: CashflowFrequency
+  frequency_label: string
+  /** 每期金额折算的年度金额（分）。 */
+  annual_cents: number
+  expense_type: CashflowExpenseType | ''
+  expense_type_label: string
+  is_passive: boolean
+  sort_order: number
+  version: number
+  updated_at: string
+}
+
+export interface CashflowItemInput {
+  /** 预算所属年度（YYYY）；省略由服务端默认当前年度，更新时不可修改。 */
+  year?: string
+  direction: CashflowDirection
+  kind: string
+  name: string
+  amount_cents: number
+  frequency: CashflowFrequency
+  expense_type: CashflowExpenseType | ''
+  is_passive: boolean
+}
+
+/** 年度预估与派生指标；分母为 0 时比率为 null。 */
+export interface CashflowPlanned {
+  income_cents: number
+  expense_cents: number
+  balance_cents: number
+  /** 结余率 = 结余 ÷ 收入。 */
+  balance_rate: number | null
+  passive_income_cents: number
+  stable_expense_cents: number
+  /** 财务自由度 = 被动收入 ÷ 稳定支出。 */
+  financial_freedom: number | null
+}
+
+/** 某月计划（年度均摊）与实际记录。 */
+export interface CashflowMonth {
+  /** YYYY-MM */
+  month: string
+  planned_income_cents: number
+  planned_expense_cents: number
+  actual_income_cents: number
+  actual_expense_cents: number
+  recorded: boolean
+}
+
+/** 项目级月度收支记录：收入每月一条（可修正），支出可逐笔记录。 */
+export interface CashflowEntry {
+  id: number
+  item_id: number
+  direction: CashflowDirection
+  /** YYYY-MM */
+  month: string
   amount_cents: number
   note: string
   version: number
   updated_at: string
 }
 
-export interface LedgerIncomeInput {
-  occur_date: string
-  direction: IncomeDirection
-  category: IncomeCategory
-  sub_type: string
+export interface CashflowIncomeMonthItem {
+  item_id: number
+  /** 0 表示删除该项目该月记录。 */
   amount_cents: number
-  note: string
 }
 
-export interface IncomeBreakdownItem {
-  category: IncomeCategory
-  sub_type: string
-  label: string
-  direction: IncomeDirection
-  amount_cents: number
-  count: number
-  is_passive: boolean
+export interface CashflowIncomeMonthInput {
+  items: CashflowIncomeMonthItem[]
 }
 
-/** 年度收支汇总：比率以小数返回，分母为 0 时为 null。 */
-export interface LedgerIncomeSummary {
+export interface CashflowEntryInput {
+  /** YYYY-MM */
+  month: string
+  amount_cents: number
+  note?: string
+  version?: number
+}
+
+export interface CashflowSummary {
   year: string
-  total_income_cents: number
-  total_expense_cents: number
-  fixed_expense_cents: number
-  passive_income_cents: number
-  balance_cents: number
-  fixed_expense_ratio: number | null
-  surplus_ratio: number | null
-  financial_freedom: number | null
-  entry_count: number
-  breakdown: IncomeBreakdownItem[]
-  entries: LedgerIncomeEntry[]
+  items: CashflowItem[]
+  planned: CashflowPlanned
+  months: CashflowMonth[]
+  entries: CashflowEntry[]
 }
 
 /** 总览视图：排除固定资产后在客户端重算，0 网络请求。 */
@@ -322,41 +390,77 @@ export async function deleteItem(id: number): Promise<void> {
   await http.delete(`/ledger/items/${id}`)
 }
 
-// ── 年度收支（家庭利润表）─────────────────────────────────
+// ── 年度现金流（预算 + 月度追踪）───────────────────────────
 
-/** 按年度取收支流水与利润表指标。 */
-export async function getIncome(year: string): Promise<LedgerIncomeSummary> {
-  const { data } = await http.get<ApiResponse<LedgerIncomeSummary>>('/ledger/income', { params: { year } })
-  const payload = data.data as LedgerIncomeSummary
+/** 取某年度的预算项、预估指标、12 个月计划/实际与项目级月度记录。 */
+export async function getCashflow(year: string): Promise<CashflowSummary> {
+  const { data } = await http.get<ApiResponse<CashflowSummary>>('/ledger/cashflow', { params: { year } })
+  const payload = data.data as CashflowSummary
   return {
-    ...payload,
-    breakdown: payload?.breakdown ?? [],
+    year: payload?.year ?? year,
+    items: payload?.items ?? [],
+    planned: payload.planned,
+    months: payload?.months ?? [],
     entries: payload?.entries ?? [],
-    fixed_expense_ratio: payload?.fixed_expense_ratio ?? null,
-    surplus_ratio: payload?.surplus_ratio ?? null,
-    financial_freedom: payload?.financial_freedom ?? null,
   }
 }
 
-export async function createIncomeEntry(input: LedgerIncomeInput): Promise<LedgerIncomeEntry> {
-  const { data } = await http.post<ApiResponse<LedgerIncomeEntry>>('/ledger/income/entries', input)
-  return data.data as LedgerIncomeEntry
+export async function createCashflowItem(input: CashflowItemInput): Promise<CashflowItem> {
+  const { data } = await http.post<ApiResponse<CashflowItem>>('/ledger/cashflow/items', input)
+  return data.data as CashflowItem
 }
 
-export async function updateIncomeEntry(
+export async function updateCashflowItem(
   id: number,
-  input: LedgerIncomeInput,
+  input: CashflowItemInput,
   version: number,
-): Promise<LedgerIncomeEntry> {
-  const { data } = await http.put<ApiResponse<LedgerIncomeEntry>>(`/ledger/income/entries/${id}`, {
+): Promise<CashflowItem> {
+  const { data } = await http.put<ApiResponse<CashflowItem>>(`/ledger/cashflow/items/${id}`, {
     ...input,
     version,
   })
-  return data.data as LedgerIncomeEntry
+  return data.data as CashflowItem
 }
 
-export async function deleteIncomeEntry(id: number): Promise<void> {
-  await http.delete(`/ledger/income/entries/${id}`)
+export async function deleteCashflowItem(id: number): Promise<void> {
+  await http.delete(`/ledger/cashflow/items/${id}`)
+}
+
+/** 按传入顺序重排预算项（服务端会重算行 MAC）。 */
+export async function reorderCashflowItems(ids: number[]): Promise<void> {
+  await http.put('/ledger/cashflow/order', { ids })
+}
+
+/** 一次保存某月各收入项目的金额（收入追踪弹层）。 */
+export async function saveCashflowIncomeMonth(
+  month: string,
+  input: CashflowIncomeMonthInput,
+): Promise<CashflowEntry[]> {
+  const { data } = await http.put<ApiResponse<{ entries: CashflowEntry[] }>>(
+    `/ledger/cashflow/months/${month}/income`,
+    input,
+  )
+  return data.data?.entries ?? []
+}
+
+/** 为某个支出项目新增一笔月度记录。 */
+export async function createCashflowEntry(itemId: number, input: CashflowEntryInput): Promise<CashflowEntry> {
+  const { data } = await http.post<ApiResponse<CashflowEntry>>(`/ledger/cashflow/items/${itemId}/entries`, input)
+  return data.data as CashflowEntry
+}
+
+/** 修正一笔月度记录（乐观锁）。 */
+export async function updateCashflowEntry(
+  id: number,
+  input: CashflowEntryInput & { version: number },
+): Promise<CashflowEntry> {
+  const { data } = await http.put<ApiResponse<CashflowEntry>>(`/ledger/cashflow/entries/${id}`, input)
+  return data.data as CashflowEntry
+}
+
+/** 删除一笔月度记录。 */
+export async function deleteCashflowEntry(id: number): Promise<void> {
+  await http.delete(`/ledger/cashflow/entries/${id}`)
 }
 
 // ── 成员 ──────────────────────────────────────────────────

@@ -13,6 +13,8 @@ const props = defineProps<{
   valuations: LedgerValuation[]
   hidden: boolean
   loading: boolean
+  /** 当前归属成员范围；为空表示全部成员。 */
+  scopeLabel?: string
 }>()
 
 const emit = defineEmits<{
@@ -76,7 +78,12 @@ const money = (cents: number) => (props.hidden ? MONEY_MASK : formatCents(cents)
   <div v-if="open" class="fixed inset-0 z-50 flex justify-end bg-ink/40 backdrop-blur-sm" data-test="returns-record-list" @click.self="emit('close')">
     <aside class="flex h-full w-full max-w-md flex-col bg-white shadow-2xl animate-fade-up">
       <header class="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-        <h2 class="text-base font-semibold text-ink">记录明细</h2>
+        <div>
+          <h2 class="text-base font-semibold text-ink">记录明细</h2>
+          <p v-if="scopeLabel" class="mt-0.5 text-xs text-ink-faint" data-test="records-scope">
+            归属成员：{{ scopeLabel }}
+          </p>
+        </div>
         <button
           type="button"
           class="rounded-lg p-1.5 text-ink-faint transition-colors hover:bg-slate-100 cursor-pointer"

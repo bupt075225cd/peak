@@ -1,6 +1,6 @@
 import { use } from 'echarts/core'
-import { SankeyChart } from 'echarts/charts'
-import { TooltipComponent } from 'echarts/components'
+import { LineChart, PieChart, SankeyChart } from 'echarts/charts'
+import { AxisPointerComponent, GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { EChartsOption } from 'echarts'
 import type { LedgerSummaryView } from '../../api/ledger'
@@ -12,7 +12,16 @@ let registered = false
 
 export function ensureLedgerECharts(): void {
   if (registered) return
-  use([SankeyChart, TooltipComponent, CanvasRenderer])
+  use([
+    SankeyChart,
+    PieChart,
+    LineChart,
+    GridComponent,
+    LegendComponent,
+    AxisPointerComponent,
+    TooltipComponent,
+    CanvasRenderer,
+  ])
   registered = true
 }
 
@@ -89,18 +98,18 @@ const LINK_OPACITY = 0.45
 // 会凭空多出一整列（约画布宽度的 1/4）空白。
 const MAX_DEPTH = 4
 const COLUMN_STEP = MAX_DEPTH / 3
-// 出口列与总资产列之间留的空白（depth 单位）：约一列宽度的 12%，随画布等比缩放。
-const EXIT_GAP = 0.12
+// 出口列与总资产列之间留的空白（depth 单位）：约一列宽度的 10%，随画布等比缩放。
+const EXIT_GAP = 0.1
 
 // 竖条宽度：基准取最细的明细列，其余列依次加粗（参考稿里越靠近源头竖条越粗）。
 // 桑基节点宽度是全局值，只能靠同色阴影向外补厚度；阴影与本体至少要重叠 1px
 // （否则接缝处会透出 1px 白线），所以最粗只能补到 2 × 基准 - 1。
-const NODE_WIDTH = 7
+const NODE_WIDTH = 9
 const BAR_WIDTH = {
-  source: 10, // 最左侧：负债项 / 净资产
-  exit: 13, // 负债出口竖条（加粗，最粗 2×7-1）
-  total: 13, // 总资产竖条（与出口竖条同宽）
-  group: 10, // 分类列：与源列同宽
+  source: 12, // 最左侧：负债项 / 净资产
+  exit: 16, // 负债出口竖条（加粗，最粗 2×9-1）
+  total: 16, // 总资产竖条（与出口竖条同宽）
+  group: 12, // 分类列：与源列同宽
   detail: NODE_WIDTH, // 最右侧：明细列（最细）
 }
 /** 竖条要补出的厚度（相对基准宽度），留 1px 与本体重叠，避免接缝白线。 */

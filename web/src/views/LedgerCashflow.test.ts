@@ -1,0 +1,553 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { createRouter, createMemoryHistory } from 'vue-router'
+import LedgerCashflow from './LedgerCashflow.vue'
+import { resetLedgerMetaCache } from '../composables/useLedgerMeta'
+import { useLedgerPrivacy } from '../composables/useLedgerPrivacy'
+
+const {
+  getMeta,
+  getConsent,
+  acceptConsent,
+  listMembers,
+  getCashflow,
+  saveCashflowIncomeMonth,
+  createCashflowEntry,
+  downloadBlob,
+  watermarkDataURL,
+} = vi.hoisted(() => ({
+  getMeta: vi.fn(),
+  getConsent: vi.fn(),
+  acceptConsent: vi.fn(),
+  listMembers: vi.fn(),
+  getCashflow: vi.fn(),
+  saveCashflowIncomeMonth: vi.fn(),
+  createCashflowEntry: vi.fn(),
+  downloadBlob: vi.fn(),
+  watermarkDataURL: vi.fn(),
+}))
+
+vi.mock('../api/ledger', async () => {
+  const actual = await vi.importActual<typeof import('../api/ledger')>('../api/ledger')
+  return {
+    ...actual,
+    getMeta,
+    getConsent,
+    acceptConsent,
+    listMembers,
+    getCashflow,
+    saveCashflowIncomeMonth,
+    createCashflowEntry,
+  }
+})
+
+vi.mock('../utils/watermark', () => ({
+  downloadBlob,
+  watermarkDataURL,
+  dataURLToBlob: () => new Blob(['x'], { type: 'image/png' }),
+}))
+
+vi.mock('vue-echarts', () => ({
+  default: {
+    name: 'VChart',
+    setup(_: unknown, { expose }: { expose: (api: Record<string, unknown>) => void }) {
+      expose({ getDataURL: () => 'data:image/png;base64,QQ==' })
+      return () => null
+    },
+  },
+}))
+
+const meta = {
+  categories: [],
+  cashflow: {
+    frequencies: [
+      { key: 'yearly', label: '每年', months: 1 },
+      { key: 'quarterly', label: '每季', months: 4 },
+      { key: 'monthly', label: '每月', months: 12 },
+    ],
+    income_kinds: [
+      { key: 'salary', label: '工资酬劳', icon: '💳', default_frequency: 'yearly', default_expense_type: '', allows_passive: false, default_passive: false },
+      { key: 'rent_income', label: '收租', icon: '🏠', default_frequency: 'monthly', default_expense_type: '', allows_passive: false, default_passive: true },
+      { key: 'custom_income', label: '自定义收入', icon: '➕', default_frequency: 'monthly', default_expense_type: '', allows_passive: true, default_passive: false },
+    ],
+    expense_kinds: [
+      { key: 'mortgage', label: '房贷', icon: '🏠', default_frequency: 'monthly', default_expense_type: 'stable', allows_passive: false, default_passive: false },
+      { key: 'custom_expense', label: '自定义支出', icon: '➕', default_frequency: 'monthly', default_expense_type: 'flexible', allows_passive: false, default_passive: false },
+    ],
+    expense_types: [
+      { key: 'stable', label: '稳定支出', description: '刚性支出' },
+      { key: 'flexible', label: '弹性支出', description: '可压缩支出' },
+      { key: 'other', label: '其他支出', description: '偶发支出' },
+    ],
+  },
+  risk_types: [{ key: 'none', label: '不标记' }],
+  currencies: [{ key: 'CNY', label: '人民币', symbol: '¥' }],
+  consent_policy_version: 'v1',
+  consent_required: false,
+}
+
+const incomeItem = {
+  id: 1,
+  year: String(new Date().getFullYear()),
+  direction: 'income' as const,
+  kind: 'salary',
+  kind_label: '工资酬劳',
+  icon: '💳',
+  name: '工资',
+  amount_cents: 2_400_000,
+  frequency: 'yearly' as const,
+  frequency_label: '每年',
+  annual_cents: 2_400_000,
+  expense_type: '' as const,
+  expense_type_label: '',
+  is_passive: false,
+  sort_order: 0,
+  version: 1,
+  updated_at: '2026-01-01T00:00:00Z',
+}
+
+const rentItem = {
+  ...incomeItem,
+  id: 2,
+  kind: 'rent_income',
+  kind_label: '收租',
+  name: '房租',
+  amount_cents: 300_000,
+  frequency: 'monthly' as const,
+  frequency_label: '每月',
+  annual_cents: 3_600_000,
+  is_passive: true,
+  sort_order: 1,
+}
+
+const mortgageItem = {
+  ...incomeItem,
+  id: 3,
+  direction: 'expense' as const,
+  kind: 'mortgage',
+  kind_label: '房贷',
+  name: '房贷',
+  amount_cents: 500_000,
+  frequency: 'monthly' as const,
+  frequency_label: '每月',
+  annual_cents: 6_000_000,
+  expense_type: 'stable' as const,
+  expense_type_label: '稳定支出',
+  sort_order: 2,
+}
+
+const today = new Date()
+const year = String(today.getFullYear())
+const currentMonthNumber = today.getMonth() + 1
+const currentMonth = `${year}-${String(currentMonthNumber).padStart(2, '0')}`
+// 年份下拉从 2024 年到下一年度（含两端）。
+const trendYearCount = Math.max(1, today.getFullYear() + 1 - 2024 + 1)
+
+function entryFixture(overrides: Record<string, unknown>) {
+  return {
+    id: 11,
+    item_id: incomeItem.id,
+    direction: 'income' as const,
+    month: currentMonth,
+    amount_cents: 0,
+    note: '',
+    version: 1,
+    updated_at: '2026-03-02T10:00:00Z',
+    ...overrides,
+  }
+}
+
+const incomeEntry = entryFixture({ id: 51, item_id: incomeItem.id, direction: 'income', amount_cents: 200_000 })
+const mortgageEntry = entryFixture({
+  id: 52,
+  item_id: mortgageItem.id,
+  direction: 'expense',
+  amount_cents: 480_000,
+  note: '本月还款',
+})
+
+function monthRows(targetYear = year) {
+  return Array.from({ length: 12 }, (_, index) => ({
+    month: `${targetYear}-${String(index + 1).padStart(2, '0')}`,
+    planned_income_cents: 500_000,
+    planned_expense_cents: 500_000,
+    actual_income_cents: 0,
+    actual_expense_cents: 0,
+    recorded: false,
+  }))
+}
+
+function summaryFixture(entries: ReturnType<typeof entryFixture>[] = [], targetYear = year) {
+  return {
+    year: targetYear,
+    items: [incomeItem, rentItem, mortgageItem],
+    planned: {
+      income_cents: 6_000_000,
+      expense_cents: 6_000_000,
+      balance_cents: 0,
+      balance_rate: 0,
+      passive_income_cents: 3_600_000,
+      stable_expense_cents: 6_000_000,
+      financial_freedom: 0.6,
+    },
+    months: monthRows(targetYear),
+    entries,
+  }
+}
+
+function buildRouter() {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/ledger/cashflow', name: 'ledger-cashflow', component: LedgerCashflow },
+      { path: '/ledger/cashflow/setup', name: 'ledger-cashflow-setup', component: { template: '<div />' } },
+      { path: '/ledger', name: 'ledger-dashboard', component: { template: '<div />' } },
+    ],
+  })
+}
+
+async function mountView() {
+  const router = buildRouter()
+  router.push('/ledger/cashflow')
+  await router.isReady()
+  const wrapper = mount(LedgerCashflow, { global: { plugins: [router] } })
+  await flushPromises()
+  return wrapper
+}
+
+beforeEach(() => {
+  resetLedgerMetaCache()
+  sessionStorage.clear()
+  useLedgerPrivacy().show()
+  Object.values({
+    getMeta,
+    getConsent,
+    acceptConsent,
+    listMembers,
+    getCashflow,
+    saveCashflowIncomeMonth,
+    createCashflowEntry,
+    downloadBlob,
+    watermarkDataURL,
+  }).forEach((fn) => fn.mockReset())
+
+  getMeta.mockResolvedValue(meta)
+  getConsent.mockResolvedValue({ policy_version: 'v1', required: false, consented_at: '2026-01-01T00:00:00Z' })
+  listMembers.mockResolvedValue([])
+  getCashflow.mockResolvedValue(summaryFixture())
+  saveCashflowIncomeMonth.mockResolvedValue([])
+  createCashflowEntry.mockResolvedValue(entryFixture({ id: 99, direction: 'expense', item_id: mortgageItem.id }))
+  watermarkDataURL.mockResolvedValue('data:image/png;base64,QQ==')
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('LedgerCashflow.vue 追踪页', () => {
+  it('渲染年度指标、桑基图、收入 12 月卡片与支出项目列表', async () => {
+    getCashflow.mockResolvedValue(summaryFixture([incomeEntry, mortgageEntry]))
+    const wrapper = await mountView()
+
+    expect(getCashflow).toHaveBeenCalledWith(year)
+    // 年份下拉从 2024 年起，并包含下一年度，便于提前编排来年预算。
+    const nextYear = String(today.getFullYear() + 1)
+    const yearOptions = wrapper.find('[data-test="cashflow-year"]').findAll('option')
+    expect(yearOptions.some((option) => option.text() === `${nextYear} 年`)).toBe(true)
+    expect(yearOptions.some((option) => option.text() === '2024 年')).toBe(true)
+    expect(yearOptions.some((option) => option.text() === '2023 年')).toBe(false)
+    expect(wrapper.find('[data-test="cashflow-metric-income"]').text()).toBe('6.00万')
+    expect(wrapper.find('[data-test="cashflow-metric-expense"]').text()).toBe('6.00万')
+    // 顶部不再展示年度结余卡片。
+    expect(wrapper.find('[data-test="cashflow-metric-balance"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="cashflow-ratio-balance"]').text()).toBe('0.00%')
+    expect(wrapper.find('[data-test="cashflow-ratio-freedom"]').text()).toBe('60.00%')
+    expect(wrapper.find('[data-test="cashflow-sankey"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="cashflow-chart-title"]').text()).toBe(`${year} 年度现金流`)
+    expect(wrapper.find('[data-test="cashflow-setup-link"]').attributes('href')).toBe(
+      `/ledger/cashflow/setup?year=${year}`,
+    )
+
+    const incomeCards = wrapper.findAll('[data-test^="cashflow-income-month-"]')
+    expect(incomeCards).toHaveLength(12)
+    const currentCard = wrapper.find(`[data-test="cashflow-income-month-${currentMonth}"]`)
+    expect(currentCard.text()).toContain('2,000.00')
+
+    const expenseRow = wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`)
+    expect(expenseRow.text()).toContain('房贷')
+    // 月度项目按当月口径：当月支出 4,800、月度剩余 200（月预算 5,000）；不再展示年度预算与百分比。
+    expect(expenseRow.text()).toContain(`${currentMonthNumber}月支出`)
+    expect(expenseRow.text()).toContain('4,800.00元')
+    expect(expenseRow.text()).toContain('月度剩余')
+    expect(expenseRow.text()).toContain('200.00元')
+    expect(expenseRow.text()).not.toContain('年度预算')
+    expect(expenseRow.find(`[data-test="cashflow-expense-percent-${mortgageItem.id}"]`).exists()).toBe(false)
+    expect(expenseRow.find('[data-test="budget-donut"]').exists()).toBe(false)
+    expect(expenseRow.find(`[data-test="cashflow-expense-progress-${mortgageItem.id}"]`).exists()).toBe(true)
+
+    // 支出预算追踪之后展示现金流年度趋势。
+    const trend = wrapper.find('[data-test="cashflow-trend"]')
+    expect(trend.exists()).toBe(true)
+    expect(trend.text()).toContain('现金流年度趋势')
+    expect(wrapper.find('[data-test="cashflow-trend-chart"]').exists()).toBe(true)
+    expect(getCashflow).toHaveBeenCalledWith('2024')
+    expect(getCashflow).toHaveBeenCalledWith(String(today.getFullYear() + 1))
+  })
+
+  it('年度支出项卡片按年度口径展示剩余、支出与进度', async () => {
+    const yearlyItem = {
+      ...mortgageItem,
+      id: 7,
+      kind: 'custom_expense',
+      kind_label: '自定义支出',
+      name: '物业费',
+      amount_cents: 1_200_000,
+      frequency: 'yearly' as const,
+      frequency_label: '每年',
+      annual_cents: 1_200_000,
+      expense_type: 'other' as const,
+      expense_type_label: '其他支出',
+    }
+    const yearlyEntry = entryFixture({
+      id: 53,
+      item_id: yearlyItem.id,
+      direction: 'expense',
+      month: `${year}-03`,
+      amount_cents: 200_000,
+    })
+    getCashflow.mockResolvedValue({
+      ...summaryFixture([yearlyEntry]),
+      items: [incomeItem, rentItem, yearlyItem],
+    })
+    const wrapper = await mountView()
+
+    const card = wrapper.find(`[data-test="cashflow-expense-item-${yearlyItem.id}"]`)
+    expect(card.text()).toContain('年度支出')
+    expect(card.text()).toContain('2,000.00元')
+    expect(card.text()).toContain('年度剩余')
+    expect(card.text()).toContain('1.00万')
+    expect(card.text()).not.toContain('年度预算')
+  })
+
+  it('点击收入月份打开弹层，按默认均摊金额预填并整月保存', async () => {
+    const wrapper = await mountView()
+    await wrapper.find(`[data-test="cashflow-income-month-${currentMonth}"]`).trigger('click')
+    await flushPromises()
+
+    const sheet = wrapper.find('[data-test="income-month-sheet"]')
+    expect(sheet.exists()).toBe(true)
+    expect(sheet.text()).toContain(`${currentMonthNumber} 月收入`)
+    expect((wrapper.find('[data-test="income-month-amount-1"]').element as HTMLInputElement).value).toBe('2000')
+    expect((wrapper.find('[data-test="income-month-amount-2"]').element as HTMLInputElement).value).toBe('3000')
+    expect(wrapper.find('[data-test="income-month-total"]').text()).toBe('5,000.00元')
+
+    await wrapper.find('[data-test="income-month-amount-1"]').setValue('2222.22')
+    await flushPromises()
+    expect(wrapper.find('[data-test="income-month-total"]').text()).toBe('5,222.22元')
+
+    await wrapper.find('[data-test="income-month-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(saveCashflowIncomeMonth).toHaveBeenCalledTimes(1)
+    expect(saveCashflowIncomeMonth).toHaveBeenCalledWith(currentMonth, {
+      items: [
+        { item_id: incomeItem.id, amount_cents: 222_222 },
+        { item_id: rentItem.id, amount_cents: 300_000 },
+      ],
+    })
+    expect(wrapper.find('[data-test="income-month-sheet"]').exists()).toBe(false)
+    expect(getCashflow).toHaveBeenCalledTimes(trendYearCount * 2)
+  })
+
+  it('收入金额改为 0 时按删除提交，非法金额则拦截', async () => {
+    const wrapper = await mountView()
+    await wrapper.find(`[data-test="cashflow-income-month-${currentMonth}"]`).trigger('click')
+    await flushPromises()
+
+    await wrapper.find('[data-test="income-month-amount-1"]').setValue('0')
+    await wrapper.find('[data-test="income-month-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(saveCashflowIncomeMonth).toHaveBeenCalledWith(currentMonth, {
+      items: [
+        { item_id: incomeItem.id, amount_cents: 0 },
+        { item_id: rentItem.id, amount_cents: 300_000 },
+      ],
+    })
+
+    saveCashflowIncomeMonth.mockClear()
+    await wrapper.find(`[data-test="cashflow-income-month-${currentMonth}"]`).trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="income-month-amount-1"]').setValue('abc')
+    await wrapper.find('[data-test="income-month-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="income-month-error"]').text()).toContain('金额')
+    expect(saveCashflowIncomeMonth).not.toHaveBeenCalled()
+  })
+
+  it('未来月份不可记录', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(Number(year), 5, 15))
+    const wrapper = await mountView()
+
+    const future = wrapper.find(`[data-test="cashflow-income-month-${year}-07"]`)
+    expect(future.text()).toContain('未到月份')
+    expect(future.attributes('disabled')).toBeDefined()
+
+    // 过去的月份仍可打开弹层。
+    await wrapper.find(`[data-test="cashflow-income-month-${year}-05"]`).trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="income-month-sheet"]').text()).toContain('5 月收入')
+  })
+
+  it('支出项目弹层按年/月切换预算、已支出与结余', async () => {
+    getCashflow.mockResolvedValue(summaryFixture([mortgageEntry]))
+    const wrapper = await mountView()
+    await wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`).trigger('click')
+    await flushPromises()
+
+    const sheet = wrapper.find('[data-test="expense-item-sheet"]')
+    expect(sheet.exists()).toBe(true)
+    expect(wrapper.find('[data-test="expense-sheet-name"]').text()).toBe('房贷')
+    // 默认按年度展示。
+    expect(wrapper.find('[data-test="expense-sheet-budget-value"]').text()).toBe('6.00万')
+    expect(wrapper.find('[data-test="expense-sheet-spent"]').text()).toBe('4,800.00元')
+    expect(wrapper.find('[data-test="expense-sheet-remaining"]').text()).toBe('5.52万')
+    expect(wrapper.findAll('[data-test="expense-record-row"]')).toHaveLength(1)
+    expect(sheet.text()).toContain('本月还款')
+    // 弹层内保留圆环展示。
+    expect(sheet.find('[data-test="budget-donut"]').exists()).toBe(true)
+
+    // 季度维度已移除，只保留月/年。
+    expect(wrapper.find('[data-test="expense-period-quarter"]').exists()).toBe(false)
+
+    await wrapper.find('[data-test="expense-period-month"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="expense-sheet-month"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="expense-sheet-budget-value"]').text()).toBe('5,000.00元')
+    expect(wrapper.find('[data-test="expense-sheet-remaining"]').text()).toBe('200.00元')
+
+    await wrapper.find('[data-test="expense-period-year"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="expense-sheet-budget-value"]').text()).toBe('6.00万')
+    expect(wrapper.find('[data-test="expense-sheet-remaining"]').text()).toBe('5.52万')
+  })
+
+  it('支出弹层内新增一笔记录并刷新', async () => {
+    const wrapper = await mountView()
+    await wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`).trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="expense-sheet-empty"]').exists()).toBe(true)
+
+    await wrapper.find('[data-test="expense-add-record"]').trigger('click')
+    await flushPromises()
+    const dialog = wrapper.find('[data-test="expense-record-dialog"]')
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.text()).toContain('房贷')
+
+    await wrapper.find('[data-test="expense-record-amount"]').setValue('123.45')
+    await wrapper.find('[data-test="expense-record-note"]').setValue('超市采购')
+    await wrapper.find('[data-test="expense-record-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(createCashflowEntry).toHaveBeenCalledTimes(1)
+    expect(createCashflowEntry).toHaveBeenCalledWith(mortgageItem.id, {
+      month: currentMonth,
+      amount_cents: 12_345,
+      note: '超市采购',
+    })
+    expect(wrapper.find('[data-test="expense-record-dialog"]').exists()).toBe(false)
+    expect(getCashflow).toHaveBeenCalledTimes(trendYearCount * 2)
+  })
+
+  it('支出记录金额非法时提示且不发请求', async () => {
+    const wrapper = await mountView()
+    await wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`).trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="expense-add-record"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.find('[data-test="expense-record-amount"]').setValue('abc')
+    await wrapper.find('[data-test="expense-record-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="expense-record-error"]').text()).toContain('大于 0')
+    expect(createCashflowEntry).not.toHaveBeenCalled()
+  })
+
+  it('可切换到下一年度并展示该年度独立的预算数据', async () => {
+    const nextYear = String(today.getFullYear() + 1)
+    const nextMortgage = { ...mortgageItem, id: 4, year: nextYear, name: '明年房贷' }
+    getCashflow.mockImplementation(async (requested: string) =>
+      requested === nextYear
+        ? { ...summaryFixture([], nextYear), items: [nextMortgage] }
+        : summaryFixture(),
+    )
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-test="cashflow-expense-item-3"]').text()).toContain('房贷')
+
+    await wrapper.find('[data-test="cashflow-year"]').setValue(nextYear)
+    await flushPromises()
+
+    expect(getCashflow).toHaveBeenCalledWith(nextYear)
+    expect(wrapper.find('[data-test="cashflow-chart-title"]').text()).toBe(`${nextYear} 年度现金流`)
+    expect(wrapper.find('[data-test="cashflow-expense-item-3"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="cashflow-expense-item-4"]').text()).toContain('明年房贷')
+  })
+
+  it('切换隐藏金额后指标与追踪区同步脱敏', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="cashflow-mode-hidden"]').trigger('click')
+    await flushPromises()
+    expect(useLedgerPrivacy().hidden.value).toBe(true)
+    expect(wrapper.find('[data-test="cashflow-metric-income"]').text()).toBe('••••••')
+    expect(wrapper.find('[data-test="cashflow-ratio-freedom"]').text()).toBe('••')
+    expect(wrapper.find('[data-test="cashflow-expense-item-3"]').text()).toContain('••••••')
+    // 趋势图只有百分比、没有金额，隐藏金额时仍正常展示。
+    expect(wrapper.find('[data-test="cashflow-trend-chart"]').exists()).toBe(true)
+  })
+
+  it('导出图表生成带水印的图片', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="cashflow-download"]').trigger('click')
+    await flushPromises()
+    expect(watermarkDataURL).toHaveBeenCalled()
+    expect(downloadBlob).toHaveBeenCalled()
+
+    // 年度趋势图同样可下载，文件名带当前年度。
+    await wrapper.find('[data-test="cashflow-trend-download"]').trigger('click')
+    await flushPromises()
+    expect(downloadBlob).toHaveBeenCalledTimes(2)
+    expect(downloadBlob.mock.calls[1][1]).toBe(`现金流年度趋势-${year}.png`)
+  })
+
+  it('无预算项时展示空态与设置入口', async () => {
+    const empty = summaryFixture()
+    empty.items = []
+    empty.planned.income_cents = 0
+    empty.planned.expense_cents = 0
+    getCashflow.mockResolvedValue(empty)
+    const wrapper = await mountView()
+
+    expect(wrapper.find('[data-test="cashflow-sankey-empty"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="cashflow-tracking-empty"]').text()).toContain('设置项目')
+    expect(wrapper.find('[data-test="cashflow-income-tracking"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="cashflow-expense-tracking"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="cashflow-download"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('未同意隐私告知时展示同意入口并跳过加载', async () => {
+    getConsent.mockResolvedValue({ policy_version: 'v1', required: true, consented_at: null })
+    const wrapper = await mountView()
+
+    expect(wrapper.find('[data-test="cashflow-consent-banner"]').exists()).toBe(true)
+    expect(getCashflow).not.toHaveBeenCalled()
+
+    acceptConsent.mockResolvedValue({ policy_version: 'v1', required: false, consented_at: '2026-01-01T00:00:00Z' })
+    await wrapper.find('[data-test="cashflow-consent-banner"] button').trigger('click')
+    await flushPromises()
+    expect(acceptConsent).toHaveBeenCalledWith('v1')
+    expect(getCashflow).toHaveBeenCalledWith(year)
+  })
+})

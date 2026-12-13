@@ -88,6 +88,15 @@ func main() {
 		QuoteReadyAt:      quoteReadyAt,
 	})
 
+	// 年维度上线迁移：历史预算项归入当前年度并重算行 MAC，必须在开始服务前完成。
+	currentYear := time.Now().Format("2006")
+	if n, err := svc.BackfillCashflowItemYears(context.Background(), currentYear); err != nil {
+		appLog.Error("backfill cashflow item years failed", zap.String("error", err.Error()))
+		panic(err)
+	} else if n > 0 {
+		appLog.Info("backfilled cashflow item years", zap.Int("rows", n), zap.String("year", currentYear))
+	}
+
 	// 行情来源：默认使用真实行情；配置错误直接拒绝启动，避免静默回退到 mock。
 	quoteProvider, qerr := marketdata.New(marketdata.Config{
 		Provider:     cfg.String("marketdata.provider", marketdata.QuoteProviderTencent),
