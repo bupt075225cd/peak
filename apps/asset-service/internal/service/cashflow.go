@@ -120,6 +120,114 @@ type CashflowEntryInput struct {
 	Version     uint32 `json:"version"`
 }
 
+// cashflowAutoNote 自动生成追踪记录的备注，便于在明细里区分。
+const cashflowAutoNote = "自动生成"
+
+// cashflowAutoMonths 返回需要自动补齐追踪记录的自然月：
+// 今年为 1 月至当前月，往年补齐 12 个月，未来年度不生成。
+func cashflowAutoMonths(year string, now time.Time) []string {
+	currentYear := now.Format("2006")
+	if year > currentYear {
+		return nil
+	}
+	end := 12
+	if year == currentYear {
+		end = int(now.Month())
+	}
+	months := make([]string, 0, end)
+	for month := 1; month <= end; month++ {
+		months = append(months, fmt.Sprintf("%s-%02d", year, month))
+	}
+	return months
+}
+
+// cashflowMonthlyAllocation 返回预算项每月应生成的金额：
+// 月度预算直接取每期金额，年度/季度预算按年额平摊到 12 个月。
+func cashflowMonthlyAllocation(item CashflowItemView) int64 {
+	if item.Frequency == domain.CashflowFrequencyMonthly {
+		return item.AmountCents
+	}
+	if item.AnnualCents <= 0 {
+		return 0
+	}
+	return (item.AnnualCents + 6) / 12
+}
+
+func cashflowAutoKey(itemID uint64, month string) string {
+	return fmt.Sprintf("%d|%s", itemID, month)
+}
+
+// ensureCashflowAutoEntries 在自然月开始时按预算补齐月度追踪记录。
+//
+// 已存在记录或已标记生成过的项目月份跳过；用户删除自动记录后标记仍在，
+// 下次加载不会重新生成。仅在读取年度汇总时按需补齐。
+func (s *Service) ensureCashflowAutoEntries(ctx context.Context, owner, year string, items []CashflowItemView) error {
+	months := cashflowAutoMonths(year, s.now())
+	if len(months) == 0 || len(items) == 0 {
+		return nil
+	}
+	return s.repo.Transaction(ctx, func(tx *repository.Repository) error {
+		marks, err := tx.ListCashflowAutoRecords(ctx, owner, year)
+		if err != nil {
+			return err
+		}
+		marked := make(map[string]bool, len(marks))
+		for i := range marks {
+			marked[cashflowAutoKey(marks[i].ItemID, marks[i].Month)] = true
+		}
+		rows, err := tx.ListCashflowEntries(ctx, owner, year)
+		if err != nil {
+			return err
+		}
+		existing := make(map[string]bool, len(rows))
+		for i := range rows {
+			existing[cashflowAutoKey(rows[i].ItemID, rows[i].Month)] = true
+		}
+		dek, keyVersion, err := s.dekFor(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		now := s.nowUTC()
+		for _, item := range items {
+			amount := cashflowMonthlyAllocation(item)
+			if amount <= 0 {
+				continue
+			}
+			for _, month := range months {
+				key := cashflowAutoKey(item.ID, month)
+				if marked[key] {
+					continue
+				}
+				if !existing[key] {
+					rowUID, err := security.NewRowUID()
+					if err != nil {
+						return err
+					}
+					row := &domain.LedgerCashflowEntry{
+						OwnerRef: owner, RowUID: rowUID, ItemID: item.ID, Direction: item.Direction,
+						Month: month, KeyVersion: keyVersion, Version: 1, CreatedAt: now, UpdatedAt: now,
+					}
+					if err := s.fillCashflowEntryCiphers(row, dek, amount, cashflowAutoNote); err != nil {
+						return err
+					}
+					row.RowMAC = s.keys.RowMAC(s.cashflowEntryRow(row).Canonical())
+					if err := tx.CreateCashflowEntry(ctx, row); err != nil {
+						return err
+					}
+					existing[key] = true
+				}
+				if err := tx.CreateCashflowAutoRecord(ctx, &domain.LedgerCashflowAutoRecord{
+					OwnerRef: owner, ItemID: item.ID, Month: month, CreatedAt: now,
+				}); err != nil {
+					return err
+				}
+				marked[key] = true
+			}
+		}
+		return nil
+	})
+}
+
 // CashflowSummary 汇总某年度预算、指标与 12 个月的计划/实际。
 func (s *Service) CashflowSummary(ctx context.Context, owner, year string) (*CashflowSummary, error) {
 	if err := s.ensureConsent(ctx, s.repo, owner); err != nil {
@@ -128,6 +236,9 @@ func (s *Service) CashflowSummary(ctx context.Context, owner, year string) (*Cas
 	year = normalizeCashflowYear(year, s.now())
 	items, err := s.loadCashflowItemsForYear(ctx, s.repo, owner, year)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.ensureCashflowAutoEntries(ctx, owner, year, items); err != nil {
 		return nil, err
 	}
 	out := &CashflowSummary{Year: year, Items: items, Months: make([]CashflowMonthView, 0, 12)}
@@ -335,6 +446,9 @@ func (s *Service) DeleteCashflowItem(ctx context.Context, owner, traceID string,
 		}
 		// 预算项删除后其月度记录一并清理，避免留下无法归属的孤儿数据。
 		if err := tx.DeleteCashflowEntriesByItem(ctx, owner, id); err != nil {
+			return err
+		}
+		if err := tx.DeleteCashflowAutoRecordsByItem(ctx, owner, id); err != nil {
 			return err
 		}
 		return tx.AppendAudit(ctx, owner, "cashflow.item.delete", "cashflow_item",

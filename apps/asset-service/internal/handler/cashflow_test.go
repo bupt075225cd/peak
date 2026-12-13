@@ -35,20 +35,22 @@ type cashflowRespMonth struct {
 	Recorded           bool   `json:"recorded"`
 }
 
+type cashflowRespEntry struct {
+	ID          uint64 `json:"id"`
+	ItemID      uint64 `json:"item_id"`
+	Direction   string `json:"direction"`
+	Month       string `json:"month"`
+	AmountCents int64  `json:"amount_cents"`
+	Note        string `json:"note"`
+	Version     uint32 `json:"version"`
+}
+
 type cashflowRespSummary struct {
 	Year    string              `json:"year"`
 	Items   []cashflowRespItem  `json:"items"`
 	Planned cashflowPlanned     `json:"planned"`
 	Months  []cashflowRespMonth `json:"months"`
-	Entries []struct {
-		ID          uint64 `json:"id"`
-		ItemID      uint64 `json:"item_id"`
-		Direction   string `json:"direction"`
-		Month       string `json:"month"`
-		AmountCents int64  `json:"amount_cents"`
-		Note        string `json:"note"`
-		Version     uint32 `json:"version"`
-	} `json:"entries"`
+	Entries []cashflowRespEntry `json:"entries"`
 }
 
 type cashflowPlanned struct {
@@ -89,6 +91,17 @@ func (e *env) cashflowSummary(t *testing.T, uid uint64, year string) (*cashflowR
 		t.Fatalf("decode summary: %v", err)
 	}
 	return &summary, summary.Planned
+}
+
+// cashflowEntriesOf 过滤某项目某月的追踪记录（含自动补齐与手工记录）。
+func cashflowEntriesOf(summary *cashflowRespSummary, itemID uint64, month string) []cashflowRespEntry {
+	out := make([]cashflowRespEntry, 0, 2)
+	for _, entry := range summary.Entries {
+		if entry.ItemID == itemID && entry.Month == month {
+			out = append(out, entry)
+		}
+	}
+	return out
 }
 
 func TestCashflowMetaExposesTaxonomy(t *testing.T) {
@@ -252,8 +265,17 @@ func TestCashflowTrackingEntries(t *testing.T) {
 	if !monthView.Recorded || monthView.ActualIncomeCents != 120_000 {
 		t.Fatalf("month view = %+v", monthView)
 	}
-	if len(summary.Entries) != 1 || summary.Entries[0].Direction != domain.CashflowDirectionIncome {
-		t.Fatalf("entries = %+v", summary.Entries)
+	manualIncome := cashflowEntriesOf(summary, income.ID, month)
+	if len(manualIncome) != 1 || manualIncome[0].Direction != domain.CashflowDirectionIncome ||
+		manualIncome[0].AmountCents != 120_000 || manualIncome[0].Note != "" {
+		t.Fatalf("manual income entry = %+v", manualIncome)
+	}
+	// 今年已过月份按每期预算自动补齐，当前月保留手工记录。
+	if month != year+"-01" {
+		jan := cashflowEntriesOf(summary, income.ID, year+"-01")
+		if len(jan) != 1 || jan[0].AmountCents != 100_000 || jan[0].Note != "自动生成" {
+			t.Fatalf("auto income entry = %+v", jan)
+		}
 	}
 
 	// 金额改为 0 删除该项目该月记录。
@@ -265,7 +287,7 @@ func TestCashflowTrackingEntries(t *testing.T) {
 	}
 	summary, _ = e.cashflowSummary(t, 1, year)
 	clearedMonth := findCashflowMonth(t, summary, month)
-	if len(summary.Entries) != 0 || clearedMonth.Recorded {
+	if len(cashflowEntriesOf(summary, income.ID, month)) != 0 || clearedMonth.ActualIncomeCents != 0 {
 		t.Fatalf("after clear = %+v %+v", summary.Entries, clearedMonth)
 	}
 
@@ -301,8 +323,10 @@ func TestCashflowTrackingEntries(t *testing.T) {
 	}
 
 	summary, _ = e.cashflowSummary(t, 1, year)
-	if len(summary.Entries) != 2 || findCashflowMonth(t, summary, month).ActualExpenseCents != 50_000 {
-		t.Fatalf("expense summary = %+v", summary.Entries)
+	// 自动补齐的 5 万 + 本月两笔手工支出。
+	if entries := cashflowEntriesOf(summary, expense.ID, month); len(entries) != 3 ||
+		findCashflowMonth(t, summary, month).ActualExpenseCents != 100_000 {
+		t.Fatalf("expense summary = %+v", entries)
 	}
 
 	// 修正金额与备注。
@@ -335,8 +359,10 @@ func TestCashflowTrackingEntries(t *testing.T) {
 		t.Fatalf("delete entry = %d %s", w.Code, w.Body.String())
 	}
 	summary, _ = e.cashflowSummary(t, 1, year)
-	if len(summary.Entries) != 1 || findCashflowMonth(t, summary, month).ActualExpenseCents != 40_000 {
-		t.Fatalf("after delete = %+v", summary.Entries)
+	// 自动补齐的 5 万 + 改后的 4 万。
+	if entries := cashflowEntriesOf(summary, expense.ID, month); len(entries) != 2 ||
+		findCashflowMonth(t, summary, month).ActualExpenseCents != 90_000 {
+		t.Fatalf("after delete = %+v", entries)
 	}
 
 	// 未来月份、非法月份、含直接标识的备注、缺失项目均拒绝。
@@ -430,12 +456,12 @@ func TestCashflowBudgetYearIsolation(t *testing.T) {
 	nextYear := strconv.Itoa(time.Now().Year() + 1)
 
 	current := e.createCashflowItem(t, 1, map[string]any{
-		"year": currentYear,
+		"year":      currentYear,
 		"direction": domain.CashflowDirectionIncome, "kind": domain.CashflowKindSalary,
 		"name": "今年工资", "amount_cents": 100_000, "frequency": domain.CashflowFrequencyMonthly,
 	})
 	next := e.createCashflowItem(t, 1, map[string]any{
-		"year": nextYear,
+		"year":      nextYear,
 		"direction": domain.CashflowDirectionIncome, "kind": domain.CashflowKindSalary,
 		"name": "明年工资", "amount_cents": 200_000, "frequency": domain.CashflowFrequencyMonthly,
 	})

@@ -184,6 +184,49 @@ func TestCashflowEntryRepository(t *testing.T) {
 	}
 }
 
+func TestCashflowAutoRecordRepository(t *testing.T) {
+	r := newRepo(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	mustCreate := func(owner string, itemID uint64, month string) {
+		t.Helper()
+		if err := r.CreateCashflowAutoRecord(ctx, &domain.LedgerCashflowAutoRecord{
+			OwnerRef: owner, ItemID: itemID, Month: month, CreatedAt: now,
+		}); err != nil {
+			t.Fatalf("create auto record: %v", err)
+		}
+	}
+	mustCreate("owner-auto", 1, "2026-01")
+	// 唯一索引冲突时忽略，保持幂等。
+	mustCreate("owner-auto", 1, "2026-01")
+	mustCreate("owner-auto", 1, "2026-02")
+	mustCreate("owner-auto", 2, "2026-01")
+	mustCreate("other-auto", 1, "2026-01")
+
+	rows, err := r.ListCashflowAutoRecords(ctx, "owner-auto", "2026")
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(rows) != 3 || rows[0].ItemID != 1 || rows[0].Month != "2026-01" || rows[2].ItemID != 2 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if rows, _ = r.ListCashflowAutoRecords(ctx, "owner-auto", "2025"); len(rows) != 0 {
+		t.Fatalf("cross-year rows = %+v", rows)
+	}
+
+	if err := r.DeleteCashflowAutoRecordsByItem(ctx, "owner-auto", 1); err != nil {
+		t.Fatalf("delete by item: %v", err)
+	}
+	rows, _ = r.ListCashflowAutoRecords(ctx, "owner-auto", "2026")
+	if len(rows) != 1 || rows[0].ItemID != 2 {
+		t.Fatalf("after delete = %+v", rows)
+	}
+	if rows, _ = r.ListCashflowAutoRecords(ctx, "other-auto", "2026"); len(rows) != 1 {
+		t.Fatalf("other owner = %+v", rows)
+	}
+}
+
 func TestCashflowItemYearScope(t *testing.T) {
 	r := newRepo(t)
 	ctx := context.Background()

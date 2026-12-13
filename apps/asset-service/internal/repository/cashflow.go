@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"peak/libs/domain"
 )
@@ -216,4 +217,25 @@ func (r *Repository) DeleteCashflowEntry(ctx context.Context, owner string, id u
 func (r *Repository) DeleteCashflowEntriesByItem(ctx context.Context, owner string, itemID uint64) error {
 	return r.db.WithContext(ctx).Where("owner_ref = ? AND item_id = ?", owner, itemID).
 		Delete(&domain.LedgerCashflowEntry{}).Error
+}
+
+// ── 年度现金流：自动生成标记 ──────────────────────────────
+
+// ListCashflowAutoRecords 读取某年度已自动生成过追踪记录的标记。
+func (r *Repository) ListCashflowAutoRecords(ctx context.Context, owner, year string) ([]domain.LedgerCashflowAutoRecord, error) {
+	var rows []domain.LedgerCashflowAutoRecord
+	err := r.db.WithContext(ctx).Where("owner_ref = ? AND month LIKE ?", owner, year+"-%").
+		Order("item_id ASC, month ASC").Find(&rows).Error
+	return rows, err
+}
+
+// CreateCashflowAutoRecord 写入自动生成标记；唯一索引冲突时忽略（幂等）。
+func (r *Repository) CreateCashflowAutoRecord(ctx context.Context, row *domain.LedgerCashflowAutoRecord) error {
+	return r.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(row).Error
+}
+
+// DeleteCashflowAutoRecordsByItem 删除某预算项的全部自动生成标记（删除项目时级联清理）。
+func (r *Repository) DeleteCashflowAutoRecordsByItem(ctx context.Context, owner string, itemID uint64) error {
+	return r.db.WithContext(ctx).Where("owner_ref = ? AND item_id = ?", owner, itemID).
+		Delete(&domain.LedgerCashflowAutoRecord{}).Error
 }

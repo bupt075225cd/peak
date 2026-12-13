@@ -98,6 +98,19 @@ type LedgerCashflowEntry struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// LedgerCashflowAutoRecord 月度追踪记录的自动生成标记。
+//
+// 每个预算项每月只自动生成一次；用户删除该月记录后标记仍保留，
+// 避免下次打开页面时重新生成。标记不参与金额聚合，与记录分表存储。
+type LedgerCashflowAutoRecord struct {
+	ID       uint64 `gorm:"primaryKey" json:"id"`
+	OwnerRef string `gorm:"size:64;uniqueIndex:idx_cashflow_auto_owner_item_month,priority:1" json:"-"`
+	ItemID   uint64 `gorm:"uniqueIndex:idx_cashflow_auto_owner_item_month,priority:2" json:"item_id"`
+	Month    string `gorm:"size:7;uniqueIndex:idx_cashflow_auto_owner_item_month,priority:3" json:"month"`
+
+	CreatedAt time.Time `json:"created_at"`
+}
+
 // CashflowFrequencyMeta 频率元数据；Months 为该频率每年发生次数。
 type CashflowFrequencyMeta struct {
 	Key    string `json:"key"`

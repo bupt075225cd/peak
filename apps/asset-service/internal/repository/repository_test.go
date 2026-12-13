@@ -293,6 +293,11 @@ func TestPurgeOwner(t *testing.T) {
 	if err := r.CreateConsent(ctx, &domain.LedgerConsent{OwnerRef: owner, PolicyVersion: "v1", ConsentedAt: now}); err != nil {
 		t.Fatalf("consent: %v", err)
 	}
+	if err := r.CreateCashflowAutoRecord(ctx, &domain.LedgerCashflowAutoRecord{
+		OwnerRef: owner, ItemID: 1, Month: "2026-01", CreatedAt: now,
+	}); err != nil {
+		t.Fatalf("cashflow auto record: %v", err)
+	}
 	if err := r.UpsertDeletion(ctx, &domain.LedgerDeletionRequest{OwnerRef: owner, Status: domain.LedgerDeletionPending, RequestedAt: now, ExecuteAfter: now}); err != nil {
 		t.Fatalf("deletion: %v", err)
 	}
@@ -308,6 +313,9 @@ func TestPurgeOwner(t *testing.T) {
 	}
 	if logs, _ := r.ListAuditLogs(ctx, owner); len(logs) != 0 {
 		t.Fatalf("audit left: %d", len(logs))
+	}
+	if marks, _ := r.ListCashflowAutoRecords(ctx, owner, "2026"); len(marks) != 0 {
+		t.Fatalf("cashflow auto marks left: %d", len(marks))
 	}
 }
 

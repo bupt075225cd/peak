@@ -182,7 +182,8 @@ func TestCashflowIncomeMonthRecords(t *testing.T) {
 	if !summary.Months[0].Recorded || summary.Months[0].ActualIncomeCents != 500_000 {
 		t.Fatalf("january = %+v", summary.Months[0])
 	}
-	if len(summary.Entries) != 2 {
+	// 1 月两个收入项已手工记录；2、3 月收入与三个月的房贷由预算自动补齐。
+	if len(summary.Entries) != 9 {
 		t.Fatalf("entries = %+v", summary.Entries)
 	}
 
@@ -214,7 +215,7 @@ func TestCashflowIncomeMonthRecords(t *testing.T) {
 	if err != nil {
 		t.Fatalf("summary after clear: %v", err)
 	}
-	if summary.Months[0].ActualIncomeCents != 250_000 || len(summary.Entries) != 1 {
+	if summary.Months[0].ActualIncomeCents != 250_000 || len(summary.Entries) != 8 {
 		t.Fatalf("after clear = months %+v entries %+v", summary.Months[0], summary.Entries)
 	}
 
@@ -235,6 +236,110 @@ func TestCashflowIncomeMonthRecords(t *testing.T) {
 	for _, tc := range badCases {
 		if _, err := svc.SaveCashflowIncomeMonth(ctx, owner, "trace", tc.month, CashflowIncomeMonthInput{Items: tc.items}); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
 			t.Fatalf("%s err = %v", tc.name, err)
+		}
+	}
+}
+
+func TestCashflowAutoGenerateMonthlyRecords(t *testing.T) {
+	svc, _ := newService(t)
+	fixedCashflowNow(svc, "2026-05-20 12:00")
+	ctx, owner := consented(t, svc)
+
+	salary := createFlowItem(t, svc, ctx, owner, CashflowItemInput{
+		Direction: domain.CashflowDirectionIncome, Kind: domain.CashflowKindSalary,
+		Name: "工资", AmountCents: 2_400_000, Frequency: domain.CashflowFrequencyYearly,
+	})
+	mortgage := createFlowItem(t, svc, ctx, owner, CashflowItemInput{
+		Direction: domain.CashflowDirectionExpense, Kind: domain.CashflowKindMortgage,
+		Name: "房贷", AmountCents: 600_000, Frequency: domain.CashflowFrequencyQuarterly,
+		ExpenseType: domain.CashflowExpenseTypeStable,
+	})
+
+	summary, err := svc.CashflowSummary(ctx, owner, "2026")
+	if err != nil {
+		t.Fatalf("summary: %v", err)
+	}
+	// 年度收入 2,400,000 与季度支出 2,400,000 均平摊为每月 200,000，补齐 1~5 月。
+	if len(summary.Entries) != 10 {
+		t.Fatalf("auto entries = %+v", summary.Entries)
+	}
+	for _, month := range summary.Months[:5] {
+		if !month.Recorded || month.ActualIncomeCents != 200_000 || month.ActualExpenseCents != 200_000 {
+			t.Fatalf("month %s = %+v", month.Month, month)
+		}
+	}
+	if summary.Months[5].Recorded || summary.Months[5].ActualIncomeCents != 0 {
+		t.Fatalf("未开始的月份不应生成记录: %+v", summary.Months[5])
+	}
+	for _, entry := range summary.Entries {
+		if entry.Note != cashflowAutoNote || entry.AmountCents != 200_000 {
+			t.Fatalf("entry = %+v", entry)
+		}
+	}
+
+	// 重复加载只读标记，不重复生成。
+	again, err := svc.CashflowSummary(ctx, owner, "2026")
+	if err != nil {
+		t.Fatalf("summary again: %v", err)
+	}
+	if len(again.Entries) != 10 {
+		t.Fatalf("duplicated entries = %+v", again.Entries)
+	}
+
+	// 删除自动生成的 4 月收入后，标记保留，后续加载不再重建。
+	if _, err := svc.SaveCashflowIncomeMonth(ctx, owner, "trace", "2026-04", CashflowIncomeMonthInput{
+		Items: []CashflowIncomeMonthItem{{ItemID: salary.ID, AmountCents: 0}},
+	}); err != nil {
+		t.Fatalf("clear auto income: %v", err)
+	}
+	after, err := svc.CashflowSummary(ctx, owner, "2026")
+	if err != nil {
+		t.Fatalf("summary after clear: %v", err)
+	}
+	if len(after.Entries) != 9 || after.Months[3].ActualIncomeCents != 0 {
+		t.Fatalf("after clear = %+v", after.Months[3])
+	}
+	after, err = svc.CashflowSummary(ctx, owner, "2026")
+	if err != nil {
+		t.Fatalf("summary after clear again: %v", err)
+	}
+	if len(after.Entries) != 9 {
+		t.Fatalf("auto entry regenerated = %+v", after.Entries)
+	}
+
+	// 删除预算项时自动标记同步清理。
+	if err := svc.DeleteCashflowItem(ctx, owner, "trace", mortgage.ID); err != nil {
+		t.Fatalf("delete item: %v", err)
+	}
+	after, err = svc.CashflowSummary(ctx, owner, "2026")
+	if err != nil {
+		t.Fatalf("summary after delete: %v", err)
+	}
+	if len(after.Entries) != 4 {
+		t.Fatalf("entries after item delete = %+v", after.Entries)
+	}
+}
+
+func TestCashflowAutoGenerateBackfillsPastYear(t *testing.T) {
+	svc, _ := newService(t)
+	fixedCashflowNow(svc, "2027-02-10 12:00")
+	ctx, owner := consented(t, svc)
+
+	createFlowItem(t, svc, ctx, owner, CashflowItemInput{
+		Year: "2025", Direction: domain.CashflowDirectionIncome, Kind: domain.CashflowKindSalary,
+		Name: "2025 工资", AmountCents: 1_200_000, Frequency: domain.CashflowFrequencyYearly,
+	})
+	summary, err := svc.CashflowSummary(ctx, owner, "2025")
+	if err != nil {
+		t.Fatalf("summary 2025: %v", err)
+	}
+	// 往年一次性补齐 12 个月。
+	if len(summary.Entries) != 12 {
+		t.Fatalf("past year entries = %+v", summary.Entries)
+	}
+	for _, month := range summary.Months {
+		if month.ActualIncomeCents != 100_000 {
+			t.Fatalf("month %s = %+v", month.Month, month)
 		}
 	}
 }
@@ -269,7 +374,8 @@ func TestCashflowExpenseEntryRecords(t *testing.T) {
 	if err != nil {
 		t.Fatalf("summary: %v", err)
 	}
-	if summary.Months[2].ActualExpenseCents != 150_000 || len(summary.Entries) != 2 {
+	// 3 月已有手工记录不再自动生成；1、2 月由预算自动补齐。
+	if summary.Months[2].ActualExpenseCents != 150_000 || len(summary.Entries) != 4 {
 		t.Fatalf("march = %+v entries = %+v", summary.Months[2], summary.Entries)
 	}
 
@@ -316,7 +422,7 @@ func TestCashflowExpenseEntryRecords(t *testing.T) {
 	if err != nil {
 		t.Fatalf("summary after delete: %v", err)
 	}
-	if summary.Months[2].ActualExpenseCents != 120_000 || len(summary.Entries) != 1 {
+	if summary.Months[2].ActualExpenseCents != 120_000 || len(summary.Entries) != 3 {
 		t.Fatalf("after delete = %+v", summary.Months[2])
 	}
 	if err := svc.DeleteCashflowEntry(ctx, owner, "trace", 9999); bizerr.CodeOf(err) != bizerr.CodeNotFound {
