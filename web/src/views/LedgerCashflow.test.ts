@@ -531,6 +531,12 @@ describe('LedgerCashflow.vue 追踪页', () => {
     const wrapper = await mountView()
 
     expect(wrapper.find('[data-test="cashflow-sankey-empty"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="cashflow-sankey-empty"]').text()).toContain('还没有收入或支出预算')
+    // 空态里带前往设置页的引导按钮，而不是只剩一块空白。
+    const setup = wrapper.find('[data-test="cashflow-sankey-empty-setup"]')
+    expect(setup.exists()).toBe(true)
+    expect(setup.text()).toContain('去设置预算')
+    expect(setup.attributes('href')).toContain('/ledger/cashflow/setup')
     expect(wrapper.find('[data-test="cashflow-tracking-empty"]').text()).toContain('设置项目')
     expect(wrapper.find('[data-test="cashflow-income-tracking"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="cashflow-expense-tracking"]').exists()).toBe(false)

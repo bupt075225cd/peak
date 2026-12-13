@@ -405,6 +405,27 @@ describe('LedgerItems.vue 明细', () => {
     expect(wrapper.find('[data-test="deletion-hint"]').exists()).toBe(false)
   })
 
+  it('无资产时桑基图展示空态与添加入口，而不是空白画布', async () => {
+    getSummary.mockResolvedValue({
+      ...summary,
+      groups: [],
+      total_asset_cents: 0,
+      total_liability_cents: 0,
+      net_asset_cents: 0,
+      item_count: 0,
+    })
+    listItems.mockResolvedValue(listResult({ items: [], total: 0, sum_cents: 0, category_counts: {} }))
+    const wrapper = await mountView()
+
+    const empty = wrapper.find('[data-test="composition-chart-empty"]')
+    expect(empty.exists()).toBe(true)
+    expect(empty.text()).toContain('还没有资产记录')
+
+    await wrapper.find('[data-test="composition-empty-add"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="asset-flow-title"]').text()).toBe('添加资产')
+  })
+
   it('空列表时引导添加第一笔资产', async () => {
     listItems.mockResolvedValue(listResult({ items: [], total: 0, sum_cents: 0, category_counts: {} }))
     const wrapper = await mountView()

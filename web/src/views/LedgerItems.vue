@@ -51,6 +51,8 @@ const mode = ref<CompositionMode>(isLedgerHidden() ? 'hidden' : 'ratio')
 const compositionExporting = ref(false)
 const chartRef = ref<InstanceType<typeof CompositionChart> | null>(null)
 const compositionView = computed(() => (summary.value ? buildSummaryView(summary.value, false) : null))
+// 无任何资产时桑基图为空，改为展示空态与添加入口。
+const compositionEmpty = computed(() => !!summary.value && summary.value.item_count === 0)
 // 弹窗顶部步进条沿用总览汇总的分类合计与条目数。
 const categoryTotals = computed(() => {
   const totals: Partial<Record<LedgerCategory, number>> = {}
@@ -361,7 +363,21 @@ async function confirmRemove() {
         </p>
 
         <div v-if="compositionView" class="mt-3">
-          <CompositionChart ref="chartRef" :view="compositionView" :mode="mode" :loading="summaryLoading" />
+          <CompositionChart ref="chartRef" :view="compositionView" :mode="mode" :loading="summaryLoading" :empty="compositionEmpty">
+            <template #empty>
+              <p class="text-sm font-medium text-ink">还没有资产记录</p>
+              <p class="mt-1 text-xs text-ink-faint">添加第一笔资产后，这里会画出资产组成。</p>
+              <button
+                type="button"
+                class="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#2B3A5C] cursor-pointer"
+                data-test="composition-empty-add"
+                @click="openCreate"
+              >
+                <Plus class="h-4 w-4" />
+                添加资产
+              </button>
+            </template>
+          </CompositionChart>
         </div>
         <div v-else class="mt-3 h-[620px] animate-pulse rounded-xl bg-slate-100" />
       </section>

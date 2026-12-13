@@ -43,8 +43,10 @@ defineExpose({ toDataURL })
       class="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 text-center"
       data-test="cashflow-sankey-empty"
     >
-      <p class="text-sm text-ink-soft">还没有收入或支出预算</p>
-      <p class="mt-1 text-xs text-ink-faint">先在设置页添加项目，这里会画出年度现金流。</p>
+      <slot name="empty">
+        <p class="text-sm text-ink-soft">还没有收入或支出预算</p>
+        <p class="mt-1 text-xs text-ink-faint">先在设置页添加项目，这里会画出年度现金流。</p>
+      </slot>
     </div>
     <VChart v-else ref="chartRef" class="h-full w-full" :option="option" autoresize />
   </div>

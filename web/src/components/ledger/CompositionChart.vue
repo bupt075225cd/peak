@@ -10,6 +10,7 @@ const props = defineProps<{
   view: LedgerSummaryView
   mode: CompositionMode
   loading?: boolean
+  empty?: boolean
 }>()
 
 // vue-echarts 暴露底层 ECharts 实例方法，导出图片时直接取 canvas 数据。
@@ -33,6 +34,16 @@ defineExpose({ toDataURL })
   <div class="relative h-[620px] w-full" data-test="composition-chart">
     <div v-if="loading" class="absolute inset-0 flex items-center justify-center rounded-xl bg-white/70">
       <div class="h-40 w-2/3 animate-pulse rounded-2xl bg-slate-100" />
+    </div>
+    <div
+      v-else-if="empty"
+      class="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-white text-center"
+      data-test="composition-chart-empty"
+    >
+      <slot name="empty">
+        <p class="text-sm text-ink-soft">还没有资产记录</p>
+        <p class="mt-1 text-xs text-ink-faint">添加第一笔资产后，这里会画出资产组成。</p>
+      </slot>
     </div>
     <VChart v-else ref="chartRef" class="h-full w-full" :option="option" autoresize />
   </div>

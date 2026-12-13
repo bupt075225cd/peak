@@ -526,7 +526,20 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
             </div>
           </div>
           <div class="mt-3">
-            <CashflowSankey v-if="summary" ref="chartRef" :summary="summary" :mode="mode" :loading="loading" />
+            <CashflowSankey v-if="summary" ref="chartRef" :summary="summary" :mode="mode" :loading="loading">
+              <template #empty>
+                <p class="text-sm text-ink-soft">还没有收入或支出预算</p>
+                <p class="mt-1 text-xs text-ink-faint">先在设置页添加项目，这里会画出年度现金流。</p>
+                <RouterLink
+                  :to="{ path: '/ledger/cashflow/setup', query: { year } }"
+                  class="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#2B3A5C]"
+                  data-test="cashflow-sankey-empty-setup"
+                >
+                  <Settings class="h-4 w-4" />
+                  去设置预算
+                </RouterLink>
+              </template>
+            </CashflowSankey>
             <div v-else class="h-[460px] animate-pulse rounded-xl bg-slate-100" />
           </div>
         </section>
