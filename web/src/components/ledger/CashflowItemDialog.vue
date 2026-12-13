@@ -36,7 +36,12 @@ const expenseType = ref<CashflowExpenseType>('stable')
 const isPassive = ref(false)
 const localError = ref('')
 
-const frequencies = computed(() => props.meta?.frequencies ?? [])
+// 收入项只保留每年 / 每月；历史季度收入项在编辑时保留原频率，避免静默改动。
+const frequencies = computed(() => {
+  const list = props.meta?.frequencies ?? []
+  if (props.direction !== 'income') return list
+  return list.filter((item) => item.key !== 'quarterly' || item.key === props.initial?.frequency)
+})
 const expenseTypes = computed(() => props.meta?.expense_types ?? [])
 const amountCents = computed(() => parseAmountToCents(amountInput.value))
 const title = computed(() => {

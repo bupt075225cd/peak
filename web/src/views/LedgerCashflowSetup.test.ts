@@ -203,6 +203,23 @@ describe('LedgerCashflowSetup.vue 设置页', () => {
     expect(wrapper.find('[data-test="cashflow-add-salary"]').exists()).toBe(false)
   })
 
+  it('收入项对话框的频率不含每季，支出项仍保留每季', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="cashflow-add-salary"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="cashflow-frequency-yearly"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="cashflow-frequency-monthly"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="cashflow-frequency-quarterly"]').exists()).toBe(false)
+
+    await wrapper.find('[data-test="cashflow-item-dialog"] button[aria-label="关闭"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="cashflow-setup-tab-expense"]').trigger('click')
+    await wrapper.find('[data-test="cashflow-add-mortgage"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="cashflow-frequency-quarterly"]').exists()).toBe(true)
+  })
+
   it('添加支出项目按子类默认频率与支出类型提交', async () => {
     const wrapper = await mountView()
     await wrapper.find('[data-test="cashflow-setup-tab-expense"]').trigger('click')
