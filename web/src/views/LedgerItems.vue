@@ -251,23 +251,47 @@ async function confirmRemove() {
   <div class="min-h-screen bg-[#F7F8FA]">
     <div class="mx-auto max-w-6xl px-6 py-8">
       <header class="flex flex-wrap items-end justify-between gap-4">
-        <div class="flex flex-wrap items-end gap-3">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
           <h1 class="text-2xl font-semibold tracking-tight text-ink">资产组成</h1>
-          <label class="mb-1 inline-flex items-center gap-1.5 text-xs text-ink-soft">
-            <span class="text-ink-faint">归属成员</span>
-            <select
-              v-model="memberFilter"
-              class="cursor-pointer rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-ink outline-none focus:border-ledger-ink"
-              aria-label="按归属成员筛选资产组成与明细"
-              data-test="member-filter"
+          <div
+            class="flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label="按归属成员筛选资产组成与明细"
+            data-test="items-member-filter"
+          >
+            <button
+              type="button"
+              class="rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer"
+              :class="memberFilter === '' ? 'bg-ledger-invest text-white shadow-sm' : 'bg-slate-100 text-ink-soft hover:bg-slate-200'"
+              :aria-pressed="memberFilter === ''"
+              data-test="items-member-all"
+              @click="memberFilter = ''"
             >
-              <option value="">全部成员</option>
-              <option value="self">我</option>
-              <option v-for="member in visibleMembers" :key="member.id" :value="String(member.id)">
-                {{ member.name }}
-              </option>
-            </select>
-          </label>
+              全部
+            </button>
+            <button
+              type="button"
+              class="rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer"
+              :class="memberFilter === 'self' ? 'bg-ledger-invest text-white shadow-sm' : 'bg-slate-100 text-ink-soft hover:bg-slate-200'"
+              :aria-pressed="memberFilter === 'self'"
+              data-test="items-member-self"
+              @click="memberFilter = 'self'"
+            >
+              我
+            </button>
+            <button
+              v-for="member in visibleMembers"
+              :key="member.id"
+              type="button"
+              class="rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer"
+              :class="memberFilter === String(member.id) ? 'bg-ledger-invest text-white shadow-sm' : 'bg-slate-100 text-ink-soft hover:bg-slate-200'"
+              :aria-pressed="memberFilter === String(member.id)"
+              :data-test="`items-member-${member.id}`"
+              @click="memberFilter = String(member.id)"
+            >
+              {{ member.name }}
+            </button>
+          </div>
         </div>
         <div class="flex items-center gap-2">
           <button

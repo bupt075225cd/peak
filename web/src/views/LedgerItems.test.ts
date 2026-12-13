@@ -220,7 +220,7 @@ describe('LedgerItems.vue 明细', () => {
     expect(wrapper.find('[data-test="subtype-bank_current"]').text()).toContain('银行活期')
   })
 
-  it('桑基图位于明细列表之前，页头成员下拉同时聚合图表与明细', async () => {
+  it('桑基图位于明细列表之前，页头成员胶囊同时聚合图表与明细', async () => {
     const wrapper = await mountView()
     expect(wrapper.find('[data-test="items-composition"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="composition-chart"]').exists()).toBe(true)
@@ -228,29 +228,35 @@ describe('LedgerItems.vue 明细', () => {
     const html = wrapper.html()
     expect(html.indexOf('data-test="items-composition"')).toBeLessThan(html.indexOf('data-test="item-row-1"'))
 
-    // 归属成员下拉在页头「资产组成」标题右侧。
-    const select = wrapper.find('header [data-test="member-filter"]')
-    expect(select.exists()).toBe(true)
-    expect((select.element as HTMLSelectElement).value).toBe('')
-    expect(select.findAll('option').map((item) => item.text())).toEqual(['全部成员', '我', '配偶'])
+    // 归属成员以页头标题右侧的胶囊按钮呈现，样式与投资收益页一致。
+    const group = wrapper.find('header [data-test="items-member-filter"]')
+    expect(group.exists()).toBe(true)
+    expect(group.findAll('button').map((item) => item.text())).toEqual(['全部', '我', '配偶'])
+    expect(wrapper.find('[data-test="items-member-all"]').attributes('aria-pressed')).toBe('true')
 
     const spouseItem = { ...item, id: 2, name: '配偶车产', member_id: 3, member_name: '配偶', amount_cents: 200000 }
     listItems.mockResolvedValue(listResult({ items: [item, spouseItem], total: 2, sum_cents: 1_200_000 }))
     getSummary.mockClear()
     listItems.mockClear()
-    await select.setValue('3')
+    await wrapper.find('[data-test="items-member-3"]').trigger('click')
     await flushPromises()
     expect(getSummary).toHaveBeenLastCalledWith('3')
+    expect(wrapper.find('[data-test="items-member-3"]').attributes('aria-pressed')).toBe('true')
     // 明细列表与资产组成共用同一成员筛选，改为取回结果集在内存中过滤。
     expect(listItems).toHaveBeenCalledWith(expect.objectContaining({ offset: 0, limit: 500 }))
     expect(wrapper.find('[data-test="item-row-1"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="item-row-2"]').exists()).toBe(true)
 
-    await select.setValue('self')
+    await wrapper.find('[data-test="items-member-self"]').trigger('click')
     await flushPromises()
     expect(getSummary).toHaveBeenLastCalledWith('self')
     expect(wrapper.find('[data-test="item-row-1"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="item-row-2"]').exists()).toBe(false)
+
+    await wrapper.find('[data-test="items-member-all"]').trigger('click')
+    await flushPromises()
+    expect(getSummary).toHaveBeenLastCalledWith('')
+    expect(wrapper.find('[data-test="items-member-all"]').attributes('aria-pressed')).toBe('true')
   })
 
   it('隐藏金额模式与全局隐藏态同步', async () => {
@@ -280,7 +286,7 @@ describe('LedgerItems.vue 明细', () => {
     const wrapper = await mountView()
     listItems.mockClear()
     listItems.mockResolvedValue(listResult())
-    await wrapper.find('[data-test="member-filter"]').setValue('self')
+    await wrapper.find('[data-test="items-member-self"]').trigger('click')
     await flushPromises()
     expect(listItems).toHaveBeenCalledWith(expect.objectContaining({ offset: 0, limit: 500 }))
     expect(wrapper.find('[data-test="item-row-1"]').exists()).toBe(true)
