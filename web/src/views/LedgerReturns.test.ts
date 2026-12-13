@@ -314,7 +314,7 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(wrapper.find('[data-test="returns-cumulative"]').text()).toBe('+2,734,716.18')
   })
 
-  it('页面级归属成员胶囊联动收益、持仓与记录明细', async () => {
+  it('页面级归属成员胶囊联动收益、持仓与管理记录', async () => {
     mocks.listTrades.mockResolvedValue([
       { ...tradeFixture, id: 1, member_id: 1, member_name: '张三' },
       { ...tradeFixture, id: 2, member_id: 2, member_name: '李四' },
@@ -572,15 +572,18 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(mocks.createAsset).toHaveBeenCalledWith({ symbol: '60052', alias: undefined, kind: 'stock' })
   })
 
-  it('记录明细展示成员归属', async () => {
+  it('管理记录展示成员归属', async () => {
     mocks.listTrades.mockResolvedValue([{ ...tradeFixture, member_id: 3, member_name: '配偶' }])
     const wrapper = await mountView()
-    await wrapper.find('[data-test="open-records"]').trigger('click')
+    const trigger = wrapper.find('[data-test="open-records"]')
+    expect(trigger.text()).toContain('管理记录')
+    await trigger.trigger('click')
 
+    expect(wrapper.find('[data-test="returns-record-list"]').text()).toContain('管理记录')
     expect(wrapper.find('[data-test="returns-record-list"]').text()).toContain('配偶')
   })
 
-  it('记录明细删除交易后重算', async () => {
+  it('管理记录删除交易后重算', async () => {
     const wrapper = await mountView()
     await wrapper.find('[data-test="open-records"]').trigger('click')
     await wrapper.find('[data-test="delete-trade-41"]').trigger('click')

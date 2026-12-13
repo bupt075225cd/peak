@@ -608,12 +608,12 @@ async function handleDownload() {
               </label>
               <button
                 type="button"
-                class="inline-flex items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-1.5 text-xs text-ink-soft transition-colors hover:bg-slate-100 hover:text-ink cursor-pointer"
+                class="inline-flex items-center gap-1.5 rounded-xl bg-ledger-invest px-3.5 py-2 text-xs font-semibold text-white shadow-md shadow-slate-500/20 transition-colors hover:bg-[#8F87C4] cursor-pointer"
                 data-test="open-records"
                 @click="listOpen = true"
               >
                 <List class="h-3.5 w-3.5" />
-                记录明细
+                管理记录
               </button>
             </div>
           </div>

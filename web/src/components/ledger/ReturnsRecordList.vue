@@ -79,7 +79,7 @@ const money = (cents: number) => (props.hidden ? MONEY_MASK : formatCents(cents)
     <aside class="flex h-full w-full max-w-md flex-col bg-white shadow-2xl animate-fade-up">
       <header class="flex items-center justify-between border-b border-slate-100 px-5 py-4">
         <div>
-          <h2 class="text-base font-semibold text-ink">记录明细</h2>
+          <h2 class="text-base font-semibold text-ink">管理记录</h2>
           <p v-if="scopeLabel" class="mt-0.5 text-xs text-ink-faint" data-test="records-scope">
             归属成员：{{ scopeLabel }}
           </p>
