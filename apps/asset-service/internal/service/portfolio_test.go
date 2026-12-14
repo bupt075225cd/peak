@@ -221,6 +221,75 @@ func TestReturnsAutoValuation(t *testing.T) {
 	}
 }
 
+func TestReturnsOpeningCashIsCapital(t *testing.T) {
+	svc, owner := seedService(t)
+	ctx := t.Context()
+
+	stock, err := svc.CreateAsset(ctx, owner, "t", AssetInput{Symbol: "600519"})
+	if err != nil {
+		t.Fatalf("asset: %v", err)
+	}
+	if _, err := svc.SetCashAccount(ctx, owner, "t", CashAccountView{
+		Currency: domain.LedgerCurrencyCNY, OpeningDate: "2026-01-02", OpeningCents: 1_000_000,
+	}); err != nil {
+		t.Fatalf("opening: %v", err)
+	}
+	if _, err := svc.CreateTrade(ctx, owner, "t", TradeInput{
+		AssetID: stock.ID, TradeDate: "2026-01-05", Direction: domain.LedgerTradeBuy,
+		SharesScaled: 1_000_000, PriceScaled: 500_000,
+	}); err != nil {
+		t.Fatalf("buy: %v", err)
+	}
+
+	view, err := svc.Returns(ctx, owner)
+	if err != nil {
+		t.Fatalf("returns: %v", err)
+	}
+	// 期初现金属于本金，不应计入累计收益。
+	if want := view.AssetCents - 1_000_000; view.CumulativeReturnCents != want {
+		t.Fatalf("cumulative = %d, want %d", view.CumulativeReturnCents, want)
+	}
+	first := view.Series[0]
+	if first.Date != "2026-01-02" || first.ValueCents != 1_000_000 || first.CumulativeReturnCents != 0 {
+		t.Fatalf("first point = %+v", first)
+	}
+}
+
+func TestReturnsOpeningCashAfterFirstTradeIsCapital(t *testing.T) {
+	svc, owner := seedService(t)
+	ctx := t.Context()
+
+	stock, err := svc.CreateAsset(ctx, owner, "t", AssetInput{Symbol: "600519"})
+	if err != nil {
+		t.Fatalf("asset: %v", err)
+	}
+	if _, err := svc.CreateTrade(ctx, owner, "t", TradeInput{
+		AssetID: stock.ID, TradeDate: "2026-01-05", Direction: domain.LedgerTradeBuy,
+		SharesScaled: 1_000_000, PriceScaled: 500_000,
+	}); err != nil {
+		t.Fatalf("buy: %v", err)
+	}
+	// 期初日期晚于首笔交易时，期初现金仍应从曲线起点作为现金基数，而不是在当日覆盖现金。
+	if _, err := svc.SetCashAccount(ctx, owner, "t", CashAccountView{
+		Currency: domain.LedgerCurrencyCNY, OpeningDate: "2026-01-06", OpeningCents: 1_000_000,
+	}); err != nil {
+		t.Fatalf("opening: %v", err)
+	}
+
+	view, err := svc.Returns(ctx, owner)
+	if err != nil {
+		t.Fatalf("returns: %v", err)
+	}
+	if want := view.AssetCents - 1_000_000; view.CumulativeReturnCents != want {
+		t.Fatalf("cumulative = %d, want %d", view.CumulativeReturnCents, want)
+	}
+	for _, point := range view.Series {
+		if point.ValueCents < 0 {
+			t.Fatalf("negative portfolio value: %+v", point)
+		}
+	}
+}
+
 func TestCashAdjustmentAndOverride(t *testing.T) {
 	svc, owner := seedService(t)
 	ctx := t.Context()

@@ -102,9 +102,9 @@ type positionState struct {
 // computePortfolio 按日期单遍推进，产出每日市值、期末持仓与 TWR。
 //
 // 口径：
-//   - 现金 = 期初 + 入金 - 出金 - 买入金额 - 费用 + 卖出金额 - 费用 + 分红/票息 - 费用/税；
+//   - 现金 = 期初现金 + 入金 - 出金 - 买入金额 - 费用 + 卖出金额 - 费用 + 分红/票息 - 费用/税；
 //   - 市值 = Σ(份额 × 最近交易日价格) + 现金，价格缺失时回退到最近成交价；
-//   - 累计收益额 = 市值 - 外部净投入（与原有口径一致）；
+//   - 累计收益额 = 市值 - 本金基数（期初现金 + 外部净投入）；
 //   - TWR 用当日外部净流入修正，隔离出入金对收益率的影响。
 func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates []string) valuationResult {
 	result := valuationResult{valueDate: map[string]string{}}
@@ -118,21 +118,20 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 	}
 
 	cash := int64(0)
-	if data.opening.OpeningDate != "" && data.opening.OpeningDate <= dates[0] {
-		cash = data.opening.OpeningCents
-	}
 	var netInvested int64
 	var growth float64 = 1
 	started := false
+	// 期初现金是开账时的存量本金：既作为曲线起点的现金基数，
+	// 也计入累计收益的本金；不随期初日期做二次注入。
+	if data.opening.OpeningDate != "" {
+		cash = data.opening.OpeningCents
+		netInvested = data.opening.OpeningCents
+	}
 
 	tradeIdx, flowIdx, adjustIdx := 0, 0, 0
 	quoteIdx := make(map[string]int, len(quotes))
 
 	for _, date := range dates {
-		if data.opening.OpeningDate == date {
-			cash = data.opening.OpeningCents
-		}
-
 		var dailyFlow int64
 		// 当日是否有该标的的交易/分红，用于标记资产曲线的最后一个事件点。
 		touched := map[string]bool{}
