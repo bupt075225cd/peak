@@ -278,6 +278,24 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(wrapper.find('[data-test="returns-chart"]').exists()).toBe(true)
   })
 
+  it('四项指标可通过问号查看计算方法', async () => {
+    const wrapper = await mountView()
+
+    await wrapper.find('[data-test="help-cumulative"]').trigger('click')
+    expect(wrapper.find('[data-test="metric-help"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="metric-help-title"]').text()).toBe('累计收益')
+    expect(wrapper.find('[data-test="metric-help-formula"]').text()).toContain('本金基数')
+    await wrapper.find('[data-test="metric-help-close"]').trigger('click')
+    expect(wrapper.find('[data-test="metric-help"]').exists()).toBe(false)
+
+    await wrapper.find('[data-test="help-twr"]').trigger('click')
+    expect(wrapper.find('[data-test="metric-help-title"]').text()).toBe('时间加权收益率')
+    await wrapper.find('[data-test="help-mwr"]').trigger('click')
+    expect(wrapper.find('[data-test="metric-help-title"]').text()).toBe('资金加权收益率')
+    await wrapper.find('[data-test="help-annualized"]').trigger('click')
+    expect(wrapper.find('[data-test="metric-help-title"]').text()).toBe('年化收益率')
+  })
+
   it('可切换全部资产或单个资产的累计收益曲线', async () => {
     const wrapper = await mountView()
     const chart = wrapper.findComponent(ReturnsChart)
