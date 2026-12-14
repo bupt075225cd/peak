@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { ChevronDown, Download, Eye, EyeOff, List, Plus, RefreshCw, TrendingUp } from 'lucide-vue-next'
+import { ChevronDown, Download, List, Plus, RefreshCw, TrendingUp } from 'lucide-vue-next'
 import AssetDialog from '../components/ledger/AssetDialog.vue'
 import CashAdjustmentDialog from '../components/ledger/CashAdjustmentDialog.vue'
 import CashFlowDialog from '../components/ledger/CashFlowDialog.vue'
@@ -453,16 +453,6 @@ async function handleDownload() {
           <p class="mt-1.5 text-sm text-ink-soft">记交易与资金，行情、市值与收益自动核算。</p>
         </div>
         <div class="relative flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            class="rounded-xl p-2.5 text-ink-soft transition-colors hover:bg-white hover:text-ledger-ink cursor-pointer"
-            :aria-label="hidden ? '显示金额' : '隐藏金额'"
-            data-test="returns-header-eye"
-            @click="toggleHidden"
-          >
-            <EyeOff v-if="hidden" class="h-4 w-4" />
-            <Eye v-else class="h-4 w-4" />
-          </button>
           <button
             type="button"
             class="inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-slate-500/20 transition-colors hover:bg-[#2B3A5C] cursor-pointer"
