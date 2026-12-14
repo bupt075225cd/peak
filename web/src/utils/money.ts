@@ -45,9 +45,24 @@ export function maskMoney(text: string, hidden: boolean): string {
 
 /**
  * 解析用户输入的金额为分。
- * 支持千分位与最多两位小数；非法/负数/超精度返回 null。
+ * 支持千分位与最多两位小数；非法/负数/超精度/0 返回 null。
  */
 export function parseAmountToCents(raw: string): number | null {
+  const cents = parseAmount(raw)
+  if (cents == null || cents <= 0) return null
+  return cents
+}
+
+/**
+ * 解析允许为 0 的金额为分（如期初现金）。
+ * 空值/非法/负数/超精度返回 null，0 是有效值。
+ */
+export function parseNonNegativeAmountToCents(raw: string): number | null {
+  return parseAmount(raw)
+}
+
+// parseAmount 解析纯金额文本；不做正负业务判断，交由调用方决定是否允许 0。
+function parseAmount(raw: string): number | null {
   const text = raw.trim().replace(/,/g, '').replace(/，/g, '')
   if (!text) return null
   if (!/^\d+(\.\d{0,2})?$/.test(text)) return null
@@ -56,7 +71,7 @@ export function parseAmountToCents(raw: string): number | null {
   if (!Number.isFinite(yuan)) return null
   const fen = Number(fenPart.padEnd(2, '0'))
   const cents = yuan * 100 + fen
-  if (!Number.isSafeInteger(cents) || cents <= 0) return null
+  if (!Number.isSafeInteger(cents)) return null
   return cents
 }
 

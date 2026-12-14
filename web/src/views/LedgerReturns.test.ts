@@ -472,6 +472,26 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     })
   })
 
+  it('期初现金可以修改为 0', async () => {
+    mocks.getCashAccount.mockResolvedValue({ currency: 'CNY', opening_date: '2026-01-01', opening_cents: 100_000 })
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="open-entry-menu"]').trigger('click')
+    await wrapper.find('[data-test="open-opening"]').trigger('click')
+
+    const input = wrapper.find('[data-test="cash-opening-amount"]')
+    expect((input.element as HTMLInputElement).value).toBe('1,000.00')
+    await input.setValue('0')
+    await wrapper.find('[data-test="cash-opening-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.setCashAccount).toHaveBeenCalledWith({
+      currency: 'CNY',
+      opening_date: '2026-01-01',
+      opening_cents: 0,
+    })
+    expect(wrapper.find('[data-test="cash-opening-dialog"]').exists()).toBe(false)
+  })
+
   it('记一笔时可直接添加成员，新成员出现在可选列表', async () => {
     mocks.createMember.mockResolvedValue({ id: 5, name: '孩子', sort_order: 1, visible: true })
     mocks.listMembers

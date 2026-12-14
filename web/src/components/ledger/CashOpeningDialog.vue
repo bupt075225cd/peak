@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { X } from 'lucide-vue-next'
-import { formatCents, parseAmountToCents } from '../../utils/money'
+import { formatCents, parseNonNegativeAmountToCents } from '../../utils/money'
 import { todayISODate } from '../../utils/returns'
 import type { CashAccount } from '../../api/ledger'
 
@@ -22,7 +22,9 @@ const amountInput = ref('')
 const localError = ref('')
 const today = todayISODate()
 
-const amountCents = computed(() => (amountInput.value.trim() ? parseAmountToCents(amountInput.value) : 0))
+const amountCents = computed(() =>
+  amountInput.value.trim() ? parseNonNegativeAmountToCents(amountInput.value) : 0,
+)
 const isEdit = computed(() => !!props.current?.opening_date)
 const message = computed(() => localError.value || props.error)
 

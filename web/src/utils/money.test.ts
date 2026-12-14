@@ -11,6 +11,7 @@ import {
   maskMoney,
   MONEY_MASK,
   parseAmountToCents,
+  parseNonNegativeAmountToCents,
   share,
 } from './money'
 
@@ -64,6 +65,17 @@ describe('parseAmountToCents', () => {
     expect(parseAmountToCents('1.234')).toBeNull()
     expect(parseAmountToCents('abc')).toBeNull()
     expect(parseAmountToCents('1.2.3')).toBeNull()
+  })
+})
+
+describe('parseNonNegativeAmountToCents', () => {
+  it('0 是有效金额，其余口径与普通金额一致', () => {
+    expect(parseNonNegativeAmountToCents('0')).toBe(0)
+    expect(parseNonNegativeAmountToCents('0.00')).toBe(0)
+    expect(parseNonNegativeAmountToCents('1,200.5')).toBe(120_050)
+    expect(parseNonNegativeAmountToCents('')).toBeNull()
+    expect(parseNonNegativeAmountToCents('-5')).toBeNull()
+    expect(parseNonNegativeAmountToCents('1.234')).toBeNull()
   })
 })
 
