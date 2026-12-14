@@ -571,7 +571,7 @@ async function handleDownload() {
                 {{ selectedMemberLabel ? `${selectedMemberLabel} · ` : '' }}{{ selectedAsset ? '资产累计收益' : '累计收益' }}
               </span>
               <template v-if="!selectedAsset">
-                <span class="inline-flex items-center gap-1.5">
+                <span class="inline-flex items-center gap-1.5" data-test="returns-flow-legend">
                   <span class="h-2 w-2 rounded-full bg-[#D95C4A]" />
                   资金投入
                 </span>

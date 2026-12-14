@@ -278,22 +278,20 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(wrapper.find('[data-test="returns-chart"]').exists()).toBe(true)
   })
 
-  it('四项指标可通过问号查看计算方法', async () => {
+  it('四项指标的问号悬停提示给出计算方法', async () => {
     const wrapper = await mountView()
 
-    await wrapper.find('[data-test="help-cumulative"]').trigger('click')
-    expect(wrapper.find('[data-test="metric-help"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="metric-help-title"]').text()).toBe('累计收益')
-    expect(wrapper.find('[data-test="metric-help-formula"]').text()).toContain('本金基数')
-    await wrapper.find('[data-test="metric-help-close"]').trigger('click')
-    expect(wrapper.find('[data-test="metric-help"]').exists()).toBe(false)
+    const cumulative = wrapper.find('[data-test="metric-help-cumulative"]')
+    expect(cumulative.exists()).toBe(true)
+    expect(cumulative.attributes('role')).toBe('tooltip')
+    expect(cumulative.text()).toContain('当前市值 − 本金基数')
+    expect(cumulative.classes()).toContain('opacity-0')
+    expect(cumulative.classes()).toContain('group-hover:opacity-100')
+    expect(wrapper.find('[data-test="help-cumulative"]').attributes('aria-describedby')).toBe('metric-help-cumulative')
 
-    await wrapper.find('[data-test="help-twr"]').trigger('click')
-    expect(wrapper.find('[data-test="metric-help-title"]').text()).toBe('时间加权收益率')
-    await wrapper.find('[data-test="help-mwr"]').trigger('click')
-    expect(wrapper.find('[data-test="metric-help-title"]').text()).toBe('资金加权收益率')
-    await wrapper.find('[data-test="help-annualized"]').trigger('click')
-    expect(wrapper.find('[data-test="metric-help-title"]').text()).toBe('年化收益率')
+    expect(wrapper.find('[data-test="metric-help-twr"]').text()).toContain('∏(1 + 日收益率)')
+    expect(wrapper.find('[data-test="metric-help-mwr"]').text()).toContain('XIRR')
+    expect(wrapper.find('[data-test="metric-help-annualized"]').text()).toContain('365')
   })
 
   it('可切换全部资产或单个资产的累计收益曲线', async () => {
@@ -309,7 +307,7 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(chart.props('series')).toEqual(returnsFixture.asset_series[0].series)
     expect(chart.props('flows')).toEqual([])
     expect(wrapper.text()).toContain('资产累计收益')
-    expect(wrapper.text()).not.toContain('资金投入')
+    expect(wrapper.find('[data-test="returns-flow-legend"]').exists()).toBe(false)
 
     await filter.setValue('')
     expect(chart.props('series')).toEqual(returnsFixture.series)

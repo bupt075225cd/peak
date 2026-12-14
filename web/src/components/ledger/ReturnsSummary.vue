@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { Eye, EyeOff, HelpCircle, X } from 'lucide-vue-next'
+import { computed } from 'vue'
+import { Eye, EyeOff } from 'lucide-vue-next'
+import MetricHelp from './MetricHelp.vue'
 import { formatCents, MONEY_MASK } from '../../utils/money'
 import { formatSignedCents, formatSignedPercent, toneOf } from '../../utils/returns'
 
@@ -21,14 +22,14 @@ const emit = defineEmits<{
 
 type MetricKey = 'cumulative' | 'twr' | 'mwr' | 'annualized'
 
-interface MetricHelp {
+interface MetricHelpContent {
   label: string
   formula: string
   desc: string
 }
 
 // 四项指标的算法说明：公式保持短句，描述解释口径与使用边界。
-const METRIC_HELP: Record<MetricKey, MetricHelp> = {
+const METRIC_HELP: Record<MetricKey, MetricHelpContent> = {
   cumulative: {
     label: '累计收益',
     formula: '当前市值 − 本金基数',
@@ -50,15 +51,6 @@ const METRIC_HELP: Record<MetricKey, MetricHelp> = {
     desc: '把区间收益折算成一年。区间越短数值越夸张，仅用于横向比较，不代表未来收益。',
   },
 }
-
-const helpKey = ref<MetricKey | null>(null)
-const help = computed(() => (helpKey.value ? METRIC_HELP[helpKey.value] : null))
-
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') helpKey.value = null
-}
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 
 const assetText = computed(() => (props.hidden ? MONEY_MASK : formatCents(props.assetCents)))
 const cumulativeText = computed(() =>
@@ -115,15 +107,12 @@ const twrTone = computed(() => TONE_CLASS[props.hidden ? 'flat' : toneOf(props.t
       <div class="rounded-xl bg-white/55 px-4 py-3">
         <dt class="flex items-start justify-between gap-1 text-xs text-ink-soft">
           累计收益
-          <button
-            type="button"
-            class="-mr-1 -mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-ink-faint transition-colors hover:bg-white/70 hover:text-ink-soft cursor-pointer"
-            aria-label="累计收益计算方法"
-            data-test="help-cumulative"
-            @click="helpKey = 'cumulative'"
-          >
-            <HelpCircle class="h-3.5 w-3.5" />
-          </button>
+          <MetricHelp
+            test-key="cumulative"
+            label="累计收益"
+            :formula="METRIC_HELP.cumulative.formula"
+            :desc="METRIC_HELP.cumulative.desc"
+          />
         </dt>
         <dd class="mt-1 text-base font-semibold tabular-nums" :class="cumulativeTone" data-test="returns-cumulative">
           {{ cumulativeText }}
@@ -132,15 +121,13 @@ const twrTone = computed(() => TONE_CLASS[props.hidden ? 'flat' : toneOf(props.t
       <div class="rounded-xl bg-white/55 px-4 py-3">
         <dt class="flex items-start justify-between gap-1 text-xs text-ink-soft">
           时间加权收益率
-          <button
-            type="button"
-            class="-mr-1 -mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-ink-faint transition-colors hover:bg-white/70 hover:text-ink-soft cursor-pointer"
-            aria-label="时间加权收益率计算方法"
-            data-test="help-twr"
-            @click="helpKey = 'twr'"
-          >
-            <HelpCircle class="h-3.5 w-3.5" />
-          </button>
+          <MetricHelp
+            test-key="twr"
+            label="时间加权收益率"
+            :formula="METRIC_HELP.twr.formula"
+            :desc="METRIC_HELP.twr.desc"
+            align="right"
+          />
         </dt>
         <dd class="mt-1 text-base font-semibold tabular-nums" :class="twrTone" data-test="returns-twr">
           {{ twrText }}
@@ -149,15 +136,12 @@ const twrTone = computed(() => TONE_CLASS[props.hidden ? 'flat' : toneOf(props.t
       <div class="rounded-xl bg-white/55 px-4 py-3">
         <dt class="flex items-start justify-between gap-1 text-xs text-ink-soft">
           资金加权收益率
-          <button
-            type="button"
-            class="-mr-1 -mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-ink-faint transition-colors hover:bg-white/70 hover:text-ink-soft cursor-pointer"
-            aria-label="资金加权收益率计算方法"
-            data-test="help-mwr"
-            @click="helpKey = 'mwr'"
-          >
-            <HelpCircle class="h-3.5 w-3.5" />
-          </button>
+          <MetricHelp
+            test-key="mwr"
+            label="资金加权收益率"
+            :formula="METRIC_HELP.mwr.formula"
+            :desc="METRIC_HELP.mwr.desc"
+          />
         </dt>
         <dd class="mt-1 text-base font-semibold tabular-nums" :class="mwrTone" data-test="returns-mwr">
           {{ mwrText }}
@@ -166,47 +150,19 @@ const twrTone = computed(() => TONE_CLASS[props.hidden ? 'flat' : toneOf(props.t
       <div class="rounded-xl bg-white/55 px-4 py-3">
         <dt class="flex items-start justify-between gap-1 text-xs text-ink-soft">
           年化收益率
-          <button
-            type="button"
-            class="-mr-1 -mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-ink-faint transition-colors hover:bg-white/70 hover:text-ink-soft cursor-pointer"
-            aria-label="年化收益率计算方法"
-            data-test="help-annualized"
-            @click="helpKey = 'annualized'"
-          >
-            <HelpCircle class="h-3.5 w-3.5" />
-          </button>
+          <MetricHelp
+            test-key="annualized"
+            label="年化收益率"
+            :formula="METRIC_HELP.annualized.formula"
+            :desc="METRIC_HELP.annualized.desc"
+            align="right"
+          />
         </dt>
         <dd class="mt-1 text-base font-semibold tabular-nums" :class="annualizedTone" data-test="returns-annualized">
           {{ annualizedText }}
         </dd>
       </div>
     </dl>
-
-    <div
-      v-if="help"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 px-5 backdrop-blur-sm"
-      data-test="metric-help"
-      @click.self="helpKey = null"
-    >
-      <div role="dialog" aria-modal="true" :aria-label="`${help.label}计算方法`" class="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl">
-        <div class="flex items-start justify-between gap-3">
-          <h3 class="text-base font-semibold text-ink" data-test="metric-help-title">{{ help.label }}</h3>
-          <button
-            type="button"
-            class="-mr-1 -mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-faint transition-colors hover:bg-slate-100 hover:text-ink cursor-pointer"
-            aria-label="关闭"
-            data-test="metric-help-close"
-            @click="helpKey = null"
-          >
-            <X class="h-4 w-4" />
-          </button>
-        </div>
-        <p class="mt-4 rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-ink" data-test="metric-help-formula">
-          {{ help.formula }}
-        </p>
-        <p class="mt-3 text-xs leading-relaxed text-ink-soft" data-test="metric-help-desc">{{ help.desc }}</p>
-      </div>
-    </div>
 
     <p v-if="hasForeign" class="relative mt-3 text-xs text-ink-faint">
       含外币条目：组合市值按录入币种面值计入，未做汇率换算。
