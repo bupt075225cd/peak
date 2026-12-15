@@ -41,3 +41,5 @@ apps/user-service/user-service
 .env.production
 deploy/.env.production
 deploy/deploy.env
+# TLS 证书与私钥（由部署机放置，勿提交）
+deploy/certs/

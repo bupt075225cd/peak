@@ -125,9 +125,9 @@ ssh -t -p "$PORT" "$TARGET" "cd $REMOTE_DIR && \
   docker compose --env-file .env.production $OBS_ARGS $PROFILE_ARGS $COMPOSE_FILES ps $SERVICES"
 
 if [ "$DEV" = "1" ]; then
-  echo "✓ 开发环境部署完成，超级验证码 000000 可登录，访问 http://<主机IP>:80"
+  echo "✓ 开发环境部署完成，超级验证码 000000 可登录，访问 https://<域名>/（需已按 deploy/README.md 放置 TLS 证书；HTTP 80 会 301 跳转 HTTPS）"
 else
-  echo "✓ 部署完成，访问 http://<主机IP>:80"
+  echo "✓ 部署完成，访问 https://<域名>/（需已按 deploy/README.md 放置 TLS 证书；HTTP 80 会 301 跳转 HTTPS）"
 fi
 if [ "$OBS" = "1" ]; then
   echo "✓ 观测栈已启动：Grafana http://<主机IP>:3001（看板 + 告警，Prometheus/Loki/Alloy 内网）"

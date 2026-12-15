@@ -8,9 +8,13 @@
                     ┌─────────────┐
                     │   客户端    │
                     └──────┬──────┘
-                           │ :8080
+                      HTTPS :443（web 容器 Nginx 终止 TLS）
                     ┌──────▼──────┐
-                    │   gateway   │  (对外唯一入口)
+                    │   web/nginx │  静态资源 + /api 反代
+                    └──────┬──────┘
+                      HTTP :8080（容器内网）
+                    ┌──────▼──────┐
+                    │   gateway   │  统一入口/鉴权/路由/限流
                     └──────┬──────┘
               ┌────────────┼────────────┐
               ▼            ▼            ▼
@@ -20,7 +24,9 @@
          PostgreSQL  本地存储/S3 + 阿里云AI
 ```
 
-- `gateway` 是唯一对外的服务（暴露 8080），其余服务仅内网访问（`expose` 不映射端口）
+- `web` 是对外唯一入口：Nginx 在 443 终止 TLS（80 强制 301 跳转 HTTPS，并下发 HSTS），静态资源与 `/api` 都由它承接
+- 仅浏览器到站点边缘的流量加密；web → gateway → 各微服务之间仍是容器内明文 HTTP，不需要额外 TLS
+- `gateway` 仅绑定宿主机回环 `127.0.0.1:8080`（供本机排障），不对公网暴露；其余服务仅内网访问（`expose` 不映射端口）
 - 各服务通过容器网络内服务名互相访问（如 `question-service:8081`）
 
 ## 前置要求
@@ -122,15 +128,15 @@ docker compose --env-file .env.production -f docker-compose.prod.yml \
 
 | 服务 | 容器内端口 | 对外访问 |
 |---|---|---|
-| web（前端） | 80 | `http://<host>/` |
-| gateway | 8080 | `http://<host>:8080`（或经 web 反代 `/api`） |
+| web（前端） | 80 / 443 | `https://<域名>/`（80 自动 301 跳转 HTTPS） |
+| gateway | 8080 | 仅宿主机 `127.0.0.1:8080`（web 经内网反代 `/api`） |
 | question-service | 8081 | 仅内网 |
 | recognition-service | 8082 | 仅内网 |
 | asset-service | 8085 | 仅内网（`--profile ledger`） |
 | postgres | 5432 | 仅内网 |
 | prometheus | 9090 | `http://<host>:9090`（仅 `--obs` 开启观测栈时） |
 
-> 前端 `web` 容器内 Nginx 已配置将 `/api` 反代到 `gateway:8080`，因此生产环境浏览器直接访问 `http://<host>/` 即可同时访问前端与后端 API。
+> 前端 `web` 容器内 Nginx 已配置将 `/api` 反代到 `gateway:8080`，因此生产环境浏览器直接访问 `https://<域名>/` 即可同时访问前端与后端 API。部署前需按下文「HTTPS / TLS 证书」放置证书，否则 web 容器无法启动。
 
 ### 家庭资产账本密钥注入与轮换
 
@@ -234,6 +240,37 @@ docker compose --env-file .env.production -f docker-compose.prod.yml ps
 - Nginx 托管 `dist/` 静态资源，并开启 gzip 压缩与静态资源缓存
 - 内置 SPA 路由回退（`try_files ... /index.html`），适配 vue-router history 模式
 - 反代 `/api` 到 `gateway:8080`（见 `web/nginx.conf`）
+- 443 启用 TLS（TLSv1.2/1.3）与 HSTS，80 统一 301 跳转 HTTPS；容器内 `/api` 到 gateway 仍为 HTTP
+
+### HTTPS / TLS 证书
+
+`web/nginx.conf` 从容器内 `/etc/nginx/certs/fullchain.pem` 与 `/etc/nginx/certs/privkey.pem` 读取证书；
+`docker-compose.prod.yml` 默认把宿主机 `./deploy/certs`（可用 `TLS_CERT_DIR` 覆盖）挂载为该目录。
+
+```bash
+# 在部署机（证书私钥勿入库、勿提交，deploy/certs/ 已在 .gitignore）
+mkdir -p deploy/certs
+# 方式 A：证书签发机构已提供证书文件，直接放置并确认权限
+cp fullchain.pem deploy/certs/fullchain.pem
+cp privkey.pem   deploy/certs/privkey.pem
+chmod 600 deploy/certs/privkey.pem
+
+# 方式 B：Let's Encrypt（DNS-01 签发，不占用 80 端口）
+certbot certonly --manual --preferred-challenges dns -d <域名>
+cp /etc/letsencrypt/live/<域名>/fullchain.pem deploy/certs/fullchain.pem
+cp /etc/letsencrypt/live/<域名>/privkey.pem   deploy/certs/privkey.pem
+```
+
+放置证书后启动/重建 `web` 容器；续签证书后执行
+`docker compose --env-file .env.production -f docker-compose.prod.yml exec web nginx -s reload` 热加载。
+
+验证：
+
+```bash
+curl -I http://<域名>/                     # 期望 301 Location: https://<域名>/
+curl -sI https://<域名>/ | grep -i strict   # 期望包含 Strict-Transport-Security
+```
+
 
 ```bash
 # 作为 compose 的一部分整体部署（推荐）
@@ -262,7 +299,7 @@ cd web && npm install && npm run build
 - [ ] 修改 PostgreSQL 密码（`.env` 的 `POSTGRES_PASSWORD`）
 - [ ] 配置阿里云密钥（若使用 `aliyun` provider）
 - [ ] 设置 `LOG_DEV=false`
-- [ ] 为 gateway 配置 TLS（通过前置 Nginx/负载均衡器）
+- [x] 全站 HTTPS：`web/nginx.conf` 已启用 443 TLS + HSTS，80 强制跳转 HTTPS；部署机只需放置证书（见「HTTPS / TLS 证书」）
 - [ ] 按需开启观测栈并配置告警通知渠道（`--profile observability` + `deploy/grafana/provisioning/alerting/contact-points.yml`）
 - [ ] 配置 PostgreSQL 备份策略（见 `scripts/db-migration/backup.sh`）
 - [ ] 使用 `restart: unless-stopped` 保障服务自愈（已默认配置）

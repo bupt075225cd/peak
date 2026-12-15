@@ -89,7 +89,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       TRACING_ENDPOINT: ${TRACING_ENDPOINT:-}
     ports:
-      - "8080:8080"
+      # 仅绑定本机回环，避免公网绕过 Nginx HTTPS 直连明文网关；本机排障仍可 curl。
+      - "127.0.0.1:8080:8080"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8080/healthz"]
       interval: 15s
@@ -311,6 +312,11 @@ services:
         condition: service_started
     ports:
       - "80:80"
+      - "443:443"
+    volumes:
+      # TLS 证书目录（宿主机路径可通过 TLS_CERT_DIR 覆盖，默认 ./deploy/certs）：
+      # 需包含 fullchain.pem 与 privkey.pem，容器内 Nginx 终止 HTTPS。
+      - ${TLS_CERT_DIR:-./deploy/certs}:/etc/nginx/certs:ro
 
   # ── 可观测性（可选部署）─────────────────────────────────
   # 全部观测 service 归入 observability profile：
