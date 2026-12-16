@@ -349,6 +349,76 @@ func (r *Repository) DeleteCashFlow(ctx context.Context, owner string, id uint64
 		Delete(&domain.LedgerCashFlow{}).Error
 }
 
+// ── 保险保单 ──────────────────────────────────────────────
+
+// ListInsurancePolicies 读取该用户全部保单（解密与排序在 service 层完成）。
+func (r *Repository) ListInsurancePolicies(ctx context.Context, owner string) ([]domain.LedgerInsurancePolicy, error) {
+	var rows []domain.LedgerInsurancePolicy
+	err := r.db.WithContext(ctx).Where("owner_ref = ?", owner).
+		Order("updated_at DESC, id DESC").Find(&rows).Error
+	return rows, err
+}
+
+// GetInsurancePolicy 按归属查询单条保单；不存在或不属于该用户均返回 nil, nil。
+func (r *Repository) GetInsurancePolicy(ctx context.Context, owner string, id uint64) (*domain.LedgerInsurancePolicy, error) {
+	var row domain.LedgerInsurancePolicy
+	err := r.db.WithContext(ctx).Where("owner_ref = ? AND id = ?", owner, id).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+// CountInsurancePolicies 统计保单数量（用于条数上限判断）。
+func (r *Repository) CountInsurancePolicies(ctx context.Context, owner string) (int64, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Model(&domain.LedgerInsurancePolicy{}).Where("owner_ref = ?", owner).Count(&n).Error
+	return n, err
+}
+
+// CreateInsurancePolicy 新增保单。
+func (r *Repository) CreateInsurancePolicy(ctx context.Context, row *domain.LedgerInsurancePolicy) error {
+	return r.db.WithContext(ctx).Create(row).Error
+}
+
+// UpdateInsurancePolicy 以 version 为条件更新保单；返回是否命中（未命中视为并发冲突）。
+func (r *Repository) UpdateInsurancePolicy(ctx context.Context, row *domain.LedgerInsurancePolicy, expectVersion uint32) (bool, error) {
+	res := r.db.WithContext(ctx).Model(&domain.LedgerInsurancePolicy{}).
+		Where("id = ? AND owner_ref = ? AND version = ?", row.ID, row.OwnerRef, expectVersion).
+		Updates(map[string]any{
+			"member_id":      row.MemberID,
+			"category":       row.Category,
+			"frequency":      row.Frequency,
+			"name_cipher":    row.NameCipher,
+			"company_cipher": row.CompanyCipher,
+			"insured_cipher": row.InsuredCipher,
+			"premium_cipher": row.PremiumCipher,
+			"key_version":    row.KeyVersion,
+			"version":        row.Version,
+			"row_mac":        row.RowMAC,
+		})
+	if res.Error != nil {
+		return false, res.Error
+	}
+	if res.RowsAffected == 1 {
+		if err := r.db.WithContext(ctx).Model(&domain.LedgerInsurancePolicy{}).
+			Where("id = ? AND owner_ref = ?", row.ID, row.OwnerRef).
+			UpdateColumn("updated_at", row.UpdatedAt).Error; err != nil {
+			return false, err
+		}
+	}
+	return res.RowsAffected == 1, nil
+}
+
+// DeleteInsurancePolicy 软删除保单。
+func (r *Repository) DeleteInsurancePolicy(ctx context.Context, owner string, id uint64) error {
+	return r.db.WithContext(ctx).Where("owner_ref = ? AND id = ?", owner, id).
+		Delete(&domain.LedgerInsurancePolicy{}).Error
+}
+
 // ── 审计链 ────────────────────────────────────────────────
 
 // AppendAudit 追加一条审计事件并推进链头。
@@ -532,6 +602,9 @@ func (r *Repository) PurgeOwner(ctx context.Context, owner string) error {
 				return tx.Unscoped().Where("owner_ref = ?", owner).Delete(&domain.LedgerSnapshot{}).Error
 			},
 			func() error {
+				return tx.Unscoped().Where("owner_ref = ?", owner).Delete(&domain.LedgerInsurancePolicy{}).Error
+			},
+			func() error {
 				return tx.Unscoped().Where("owner_ref = ?", owner).Delete(&domain.LedgerValuation{}).Error
 			},
 			func() error {
@@ -593,6 +666,7 @@ func (r *Repository) ClearLedgerData(ctx context.Context, owner string) error {
 		&domain.LedgerItem{},
 		&domain.LedgerMember{},
 		&domain.LedgerSnapshot{},
+		&domain.LedgerInsurancePolicy{},
 		&domain.LedgerValuation{},
 		&domain.LedgerCashFlow{},
 		&domain.LedgerCashflowItem{},

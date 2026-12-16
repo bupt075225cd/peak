@@ -20,6 +20,8 @@ func Migrate(db *gorm.DB) error {
 		&LedgerItem{},
 		&LedgerMember{},
 		&LedgerSnapshot{},
+		// 家庭保险保单（四笔钱配置中的保险保障）。
+		&LedgerInsurancePolicy{},
 		// 收益页数据源：组合市值手工校准 + 资金投入/转出流水。
 		&LedgerValuation{},
 		&LedgerCashFlow{},

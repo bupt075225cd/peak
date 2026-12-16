@@ -63,6 +63,7 @@ function amountOf(key: string): number {
 const columns = computed(() => BUCKET_CONFIGS.map((config) => ({ ...config, amount: amountOf(config.key) })))
 const maxAmount = computed(() => Math.max(...columns.value.map((column) => column.amount), 0))
 const insuranceAmount = computed(() => amountOf('insurance'))
+const insuranceCount = computed(() => bucketMap.value.get('insurance')?.count ?? 0)
 const hasShare = computed(() => props.totalAssetCents > 0)
 
 function barHeight(amount: number): string {
@@ -134,7 +135,7 @@ function shareText(amount: number): string {
     </div>
 
     <RouterLink
-      to="/ledger/items?category=investment"
+      to="/ledger/money-config"
       class="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E8DFD2] bg-[#FBF8F3] px-4 py-3.5 transition-colors hover:border-[#D9CBB5] hover:bg-[#F8F3EA]"
       data-test="money-bucket-insurance"
     >
@@ -147,6 +148,9 @@ function shareText(amount: number): string {
           <p class="text-sm font-semibold tabular-nums text-ink" data-test="money-bucket-amount-insurance">
             {{ amountText(insuranceAmount) }}
             <span class="text-[11px] font-normal text-ink-faint">元</span>
+          </p>
+          <p class="text-[11px] text-ink-faint" data-test="money-bucket-insurance-count">
+            共 {{ insuranceCount }} 项，每年保费
           </p>
         </div>
       </div>

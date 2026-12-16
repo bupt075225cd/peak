@@ -100,6 +100,13 @@ const router = createRouter({
       component: () => import('../views/LedgerUpdate.vue'),
       meta: { requiresAuth: true },
     },
+    {
+      path: '/ledger/money-config',
+      name: 'ledger-money-config',
+      component: () => import('../views/LedgerMoneyConfig.vue'),
+      // 从总览四笔钱配置进入，导航仍高亮总览。
+      meta: { requiresAuth: true, nav: 'ledger-dashboard' },
+    },
   ],
 })
 

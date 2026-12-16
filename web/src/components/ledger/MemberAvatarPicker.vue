@@ -4,10 +4,14 @@ import { Check, Plus } from 'lucide-vue-next'
 import type { LedgerMember } from '../../api/ledger'
 
 // 收益页记一笔的成员归属选择：与家庭资产记账的添加资产保持一致（头像式，「我」为未归属）。
-const props = defineProps<{
-  modelValue: number | null
-  members: LedgerMember[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    modelValue: number | null
+    members: LedgerMember[]
+    label?: string
+  }>(),
+  { label: '归属成员' },
+)
 
 const emit = defineEmits<{
   (e: 'update:modelValue', value: number | null): void
@@ -33,7 +37,7 @@ function cancel() {
 
 <template>
   <div data-test="entry-member-picker">
-    <span class="text-sm text-ink-soft">归属成员</span>
+    <span class="text-sm text-ink-soft">{{ label }}</span>
     <div class="mt-2.5 flex flex-wrap items-start gap-3">
       <button type="button" class="flex w-12 flex-col items-center cursor-pointer" data-test="entry-member-self" @click="emit('update:modelValue', null)">
         <span

@@ -48,10 +48,12 @@ type Summary struct {
 	TotalAssetCents     int64                `json:"total_asset_cents"`
 	TotalLiabilityCents int64                `json:"total_liability_cents"`
 	NetAssetCents       int64                `json:"net_asset_cents"`
-	ItemCount           int                  `json:"item_count"`
-	UpdatedAt           time.Time            `json:"updated_at"`
-	HasForeign          bool                 `json:"has_foreign"`
-	ConsentRequired     bool                 `json:"consent_required"`
+	ItemCount                   int                  `json:"item_count"`
+	InsurancePolicyCount        int                  `json:"insurance_policy_count"`
+	InsuranceAnnualPremiumCents int64                `json:"insurance_annual_premium_cents"`
+	UpdatedAt                   time.Time            `json:"updated_at"`
+	HasForeign                  bool                 `json:"has_foreign"`
+	ConsentRequired             bool                 `json:"consent_required"`
 }
 
 // SnapshotBreakdown 快照明细行。
@@ -112,7 +114,46 @@ func (s *Service) SummaryScoped(ctx context.Context, owner string, memberID *uin
 		}
 		views = filtered
 	}
-	return buildSummary(views), nil
+	summary := buildSummary(views)
+	policies, err := s.loadInsurancePolicies(ctx, s.repo, owner)
+	if err != nil {
+		return nil, err
+	}
+	if memberID != nil {
+		filtered := make([]InsurancePolicyView, 0, len(policies))
+		for _, p := range policies {
+			if p.MemberID != nil && *p.MemberID == *memberID {
+				filtered = append(filtered, p)
+			}
+		}
+		policies = filtered
+	} else if onlySelf {
+		filtered := make([]InsurancePolicyView, 0, len(policies))
+		for _, p := range policies {
+			if p.MemberID == nil {
+				filtered = append(filtered, p)
+			}
+		}
+		policies = filtered
+	}
+	applyInsuranceSummary(summary, policies)
+	return summary, nil
+}
+
+// applyInsuranceSummary 把保单每年保费与件数并入保险桶（资产标记不再直接产生保险桶）。
+func applyInsuranceSummary(summary *Summary, policies []InsurancePolicyView) {
+	summary.InsurancePolicyCount = len(policies)
+	var annual int64
+	for _, p := range policies {
+		annual += p.AnnualPremiumCents
+	}
+	summary.InsuranceAnnualPremiumCents = annual
+	for i := range summary.MoneyBuckets {
+		if summary.MoneyBuckets[i].Key == "insurance" {
+			summary.MoneyBuckets[i].AmountCents = annual
+			summary.MoneyBuckets[i].Count = len(policies)
+		}
+	}
 }
 
 // buildSummary 按分类 → 子类聚合，保持元数据中的固定顺序。
@@ -191,13 +232,11 @@ func buildSummary(items []ItemView) *Summary {
 	}
 }
 
-// moneyBucketKey 返回资产所属四笔钱分桶；未标记风险且非保险的资产不归桶。
+// moneyBucketKey 返回资产所属四笔钱分桶；未标记风险或负债不归入活钱/稳健/长期，
+// 保险桶由保单每年保费单独汇总（见 applyInsuranceSummary）。
 func moneyBucketKey(item ItemView) string {
 	if domain.LedgerIsLiability(item.Category) {
 		return ""
-	}
-	if item.SubType == "insurance" {
-		return "insurance"
 	}
 	switch item.RiskType {
 	case domain.LedgerRiskCash, domain.LedgerRiskStable, domain.LedgerRiskLong:

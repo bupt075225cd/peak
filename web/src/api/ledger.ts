@@ -31,6 +31,26 @@ export interface LedgerCategoryMeta {
 export interface LedgerRiskMeta {
   key: RiskType
   label: string
+  /** 类别说明（标记资产时的选择卡片文案）。 */
+  description?: string
+}
+
+export interface LedgerInsuranceCategoryMeta {
+  key: string
+  label: string
+}
+
+export interface LedgerInsuranceFrequencyMeta {
+  key: string
+  label: string
+  /** 每年缴费次数（年度=1、季度=4、月度=12）。 */
+  months: number
+}
+
+/** 保单分类与缴费频率枚举。 */
+export interface LedgerInsuranceMeta {
+  categories: LedgerInsuranceCategoryMeta[]
+  frequencies: LedgerInsuranceFrequencyMeta[]
 }
 
 export interface LedgerCurrencyMeta {
@@ -86,6 +106,8 @@ export interface LedgerMeta {
   cashflow?: CashflowMeta
   risk_types: LedgerRiskMeta[]
   currencies: LedgerCurrencyMeta[]
+  /** 保单枚举；老版本服务端可能不返回。 */
+  insurance?: LedgerInsuranceMeta
   consent_policy_version: string
   consent_required: boolean
 }
@@ -131,6 +153,9 @@ export interface LedgerSummary {
   total_liability_cents: number
   net_asset_cents: number
   item_count: number
+  /** 家庭保单件数与每年保费合计；老版本服务端可能不返回。 */
+  insurance_policy_count?: number
+  insurance_annual_premium_cents?: number
   updated_at: string
   has_foreign: boolean
   consent_required: boolean
@@ -209,6 +234,34 @@ export interface LedgerItemInput {
   risk_type: RiskType
   member_id: number | null
   note: string
+}
+
+/** 家庭保险保单：名称、保险公司、被保险人与缴费金额均为服务端密文。 */
+export interface InsurancePolicy {
+  id: number
+  name: string
+  company: string
+  member_id: number | null
+  insured_name: string
+  category: string
+  category_label: string
+  frequency: string
+  frequency_label: string
+  /** 每期缴费金额（分）。 */
+  amount_cents: number
+  /** 按缴费频率折算的每年保费（分）。 */
+  annual_premium_cents: number
+  version: number
+  updated_at: string
+}
+
+export interface InsurancePolicyInput {
+  name: string
+  company: string
+  member_id: number | null
+  category: string
+  frequency: string
+  amount_cents: number
 }
 
 /** 年度现金流预算项：名称与金额密文存储，年度金额由服务端派生。 */
@@ -400,6 +453,34 @@ export async function updateItem(id: number, input: LedgerItemInput, version: nu
 
 export async function deleteItem(id: number): Promise<void> {
   await http.delete(`/ledger/items/${id}`)
+}
+
+// ── 家庭保险保单 ──────────────────────────────────────────
+
+export async function listInsurancePolicies(): Promise<InsurancePolicy[]> {
+  const { data } = await http.get<ApiResponse<{ items: InsurancePolicy[] }>>('/ledger/insurance/policies')
+  return data.data?.items ?? []
+}
+
+export async function createInsurancePolicy(input: InsurancePolicyInput): Promise<InsurancePolicy> {
+  const { data } = await http.post<ApiResponse<InsurancePolicy>>('/ledger/insurance/policies', input)
+  return data.data as InsurancePolicy
+}
+
+export async function updateInsurancePolicy(
+  id: number,
+  input: InsurancePolicyInput,
+  version: number,
+): Promise<InsurancePolicy> {
+  const { data } = await http.put<ApiResponse<InsurancePolicy>>(`/ledger/insurance/policies/${id}`, {
+    ...input,
+    version,
+  })
+  return data.data as InsurancePolicy
+}
+
+export async function deleteInsurancePolicy(id: number): Promise<void> {
+  await http.delete(`/ledger/insurance/policies/${id}`)
 }
 
 // ── 年度现金流（预算 + 月度追踪）───────────────────────────
@@ -928,6 +1009,7 @@ export interface LedgerImportResult {
   cash_flows: number
   cashflow_items: number
   cashflow_entries: number
+  insurance_policies?: number
 }
 
 /**

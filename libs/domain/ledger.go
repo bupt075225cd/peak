@@ -23,6 +23,47 @@ const (
 	LedgerRiskNone   = "none"   // 不标记
 )
 
+// 保险保单分类（有限枚举，明文存储仅用于展示与筛选）。
+const (
+	LedgerInsuranceAccident = "accident" // 意外
+	LedgerInsuranceMedical  = "medical"  // 医疗
+	LedgerInsuranceCritical = "critical" // 重疾
+	LedgerInsuranceLife     = "life"     // 寿险
+	LedgerInsuranceOther    = "other"    // 其他
+)
+
+// 保险缴费频率（有限枚举，用于折算每年保费）。
+const (
+	LedgerInsuranceYearly    = "yearly"    // 年度缴费
+	LedgerInsuranceQuarterly = "quarterly" // 季度缴费
+	LedgerInsuranceMonthly   = "monthly"   // 月度缴费
+)
+
+// LedgerInsurancePolicy 家庭保险保单。
+//
+// 隐私设计同账本条目：名称、保险公司、被保险人昵称与缴费金额均为
+// AES-256-GCM 密文，AAD 绑定 OwnerRef + RowUID + 字段名；Category 与
+// Frequency 为有限枚举明文，仅用于展示与折算每年保费。
+type LedgerInsurancePolicy struct {
+	ID       uint64 `gorm:"primaryKey" json:"id"`
+	OwnerRef string `gorm:"size:64;index:idx_ledger_insurance_owner,priority:1" json:"-"`
+	RowUID   string `gorm:"size:32;index" json:"-"`
+	// MemberID 指向本用户成员标签（可为空，表示「我」）；被保险人昵称以密文快照保存。
+	MemberID      *uint64        `gorm:"index" json:"member_id"`
+	Category      string         `gorm:"size:16" json:"category"`
+	Frequency     string         `gorm:"size:16;default:yearly" json:"frequency"`
+	NameCipher    []byte         `json:"-"`
+	CompanyCipher []byte         `json:"-"`
+	InsuredCipher []byte         `json:"-"`
+	PremiumCipher []byte         `json:"-"`
+	KeyVersion    int            `gorm:"not null;default:1" json:"-"`
+	Version       uint32         `gorm:"not null;default:1" json:"version"`
+	RowMAC        []byte         `json:"-"`
+	CreatedAt     time.Time      `json:"created_at"`
+	UpdatedAt     time.Time      `gorm:"index:idx_ledger_insurance_owner,priority:2" json:"updated_at"`
+	DeletedAt     gorm.DeletedAt `gorm:"index" json:"-"`
+}
+
 // 币种（仅标注，不做汇率换算）。
 const (
 	LedgerCurrencyCNY = "CNY"
@@ -245,8 +286,28 @@ type LedgerCategoryMeta struct {
 
 // LedgerRiskMeta 资产类型元数据。
 type LedgerRiskMeta struct {
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
+}
+
+// LedgerInsuranceCategoryMeta 保险分类元数据。
+type LedgerInsuranceCategoryMeta struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
+}
+
+// LedgerInsuranceFrequencyMeta 缴费频率元数据（Months 为每年缴费次数）。
+type LedgerInsuranceFrequencyMeta struct {
+	Key    string `json:"key"`
+	Label  string `json:"label"`
+	Months int    `json:"months"`
+}
+
+// LedgerInsuranceMeta 保单分类与缴费频率枚举。
+type LedgerInsuranceMeta struct {
+	Categories  []LedgerInsuranceCategoryMeta  `json:"categories"`
+	Frequencies []LedgerInsuranceFrequencyMeta `json:"frequencies"`
 }
 
 // LedgerCurrencyMeta 币种元数据。
@@ -263,6 +324,7 @@ type LedgerMeta struct {
 	Cashflow             *CashflowMeta        `json:"cashflow,omitempty"`
 	RiskTypes            []LedgerRiskMeta     `json:"risk_types"`
 	Currencies           []LedgerCurrencyMeta `json:"currencies"`
+	Insurance            *LedgerInsuranceMeta `json:"insurance,omitempty"`
 	ConsentPolicyVersion string               `json:"consent_policy_version"`
 	ConsentRequired      bool                 `json:"consent_required"`
 }
@@ -331,14 +393,82 @@ func LedgerCategories() []LedgerCategoryMeta {
 	}
 }
 
-// LedgerRiskTypes 返回资产类型枚举。
+// LedgerRiskTypes 返回资产类型枚举（用于标记资产类别与四笔钱说明）。
 func LedgerRiskTypes() []LedgerRiskMeta {
 	return []LedgerRiskMeta{
-		{Key: LedgerRiskCash, Label: "活钱"},
-		{Key: LedgerRiskStable, Label: "稳健"},
-		{Key: LedgerRiskLong, Label: "长期"},
-		{Key: LedgerRiskNone, Label: "不标记"},
+		{Key: LedgerRiskCash, Label: "活钱", Description: "随时可用的钱，包括日常花销和紧急备用金"},
+		{Key: LedgerRiskStable, Label: "稳健", Description: "未来 1-3 年内要用到的钱，或追求稳健增值的资金"},
+		{Key: LedgerRiskLong, Label: "长期", Description: "5 年以上不用的闲钱，用于长期投资获取更高收益"},
+		{Key: LedgerRiskNone, Label: "不标记", Description: "自住房产、负债等不属于四笔钱的资产无需标记"},
 	}
+}
+
+// LedgerInsuranceEnums 返回保险分类与缴费频率枚举。
+func LedgerInsuranceEnums() *LedgerInsuranceMeta {
+	return &LedgerInsuranceMeta{
+		Categories: []LedgerInsuranceCategoryMeta{
+			{Key: LedgerInsuranceAccident, Label: "意外"},
+			{Key: LedgerInsuranceMedical, Label: "医疗"},
+			{Key: LedgerInsuranceCritical, Label: "重疾"},
+			{Key: LedgerInsuranceLife, Label: "寿险"},
+			{Key: LedgerInsuranceOther, Label: "其他"},
+		},
+		Frequencies: []LedgerInsuranceFrequencyMeta{
+			{Key: LedgerInsuranceYearly, Label: "年度缴费", Months: 1},
+			{Key: LedgerInsuranceQuarterly, Label: "季度缴费", Months: 4},
+			{Key: LedgerInsuranceMonthly, Label: "月度缴费", Months: 12},
+		},
+	}
+}
+
+// LedgerInsuranceCategoryValid 判断保险分类枚举是否合法。
+func LedgerInsuranceCategoryValid(key string) bool {
+	for _, c := range LedgerInsuranceEnums().Categories {
+		if c.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
+// LedgerInsuranceCategoryLabel 返回保险分类中文名（未知返回原值）。
+func LedgerInsuranceCategoryLabel(key string) string {
+	for _, c := range LedgerInsuranceEnums().Categories {
+		if c.Key == key {
+			return c.Label
+		}
+	}
+	return key
+}
+
+// LedgerInsuranceFrequencyValid 判断缴费频率枚举是否合法。
+func LedgerInsuranceFrequencyValid(key string) bool {
+	for _, f := range LedgerInsuranceEnums().Frequencies {
+		if f.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
+// LedgerInsuranceFrequencyLabel 返回缴费频率中文名（未知返回原值）。
+func LedgerInsuranceFrequencyLabel(key string) string {
+	for _, f := range LedgerInsuranceEnums().Frequencies {
+		if f.Key == key {
+			return f.Label
+		}
+	}
+	return key
+}
+
+// LedgerInsuranceFrequencyMonths 返回每年缴费次数；未知频率返回 0。
+func LedgerInsuranceFrequencyMonths(key string) int {
+	for _, f := range LedgerInsuranceEnums().Frequencies {
+		if f.Key == key {
+			return f.Months
+		}
+	}
+	return 0
 }
 
 // LedgerCurrencies 返回币种枚举（仅标注，不换算）。

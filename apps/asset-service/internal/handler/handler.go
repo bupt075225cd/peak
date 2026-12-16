@@ -43,6 +43,8 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 		api.PUT("/members/:id", h.updateMember)
 		api.DELETE("/members/:id", h.deleteMember)
 		api.GET("/snapshots", h.snapshots)
+		// 家庭保险保单（四笔钱配置中的保险保障）。
+		h.registerInsuranceRoutes(api)
 		// 收益页：组合市值 + 资金投入/转出流水（手动补录）。
 		h.registerReturnsRoutes(api)
 		// 年度现金流：预算项 + 每月实际收入/支出。

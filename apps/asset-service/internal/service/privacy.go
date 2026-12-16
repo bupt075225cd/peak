@@ -63,10 +63,12 @@ type ExportPayload struct {
 	Valuations    []ValuationView `json:"valuations"`
 	CashFlows     []CashFlowView  `json:"cash_flows"`
 	// CashflowItems / CashflowEntries 年度现金流预算项与项目级月度记录。
-	CashflowItems   []CashflowItemView    `json:"cashflow_items"`
-	CashflowEntries []CashflowEntryView   `json:"cashflow_entries"`
-	Consent         *domain.LedgerConsent `json:"consent,omitempty"`
-	Audit           []ExportAuditEntry    `json:"audit"`
+	CashflowItems   []CashflowItemView  `json:"cashflow_items"`
+	CashflowEntries []CashflowEntryView `json:"cashflow_entries"`
+	// InsurancePolicies 家庭保险保单。
+	InsurancePolicies []InsurancePolicyView `json:"insurance_policies"`
+	Consent           *domain.LedgerConsent `json:"consent,omitempty"`
+	Audit             []ExportAuditEntry    `json:"audit"`
 }
 
 // ExportAuditEntry 导出时的审计摘要（不含金额）。
@@ -109,6 +111,10 @@ func (s *Service) Export(ctx context.Context, owner, traceID string) ([]byte, st
 	if err != nil {
 		return nil, "", err
 	}
+	insurancePolicies, err := s.loadInsurancePolicies(ctx, s.repo, owner)
+	if err != nil {
+		return nil, "", err
+	}
 	consent, err := s.repo.GetConsent(ctx, owner, domain.LedgerConsentPolicyVersion)
 	if err != nil {
 		return nil, "", err
@@ -127,7 +133,8 @@ func (s *Service) Export(ctx context.Context, owner, traceID string) ([]byte, st
 		Items:  views, Members: members, Snapshots: snapshots,
 		Valuations: valuations, CashFlows: cashFlows,
 		CashflowItems: cashflowItems, CashflowEntries: cashflowEntries,
-		Consent: consent, Audit: audit,
+		InsurancePolicies: insurancePolicies,
+		Consent:           consent, Audit: audit,
 	}
 	raw, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {

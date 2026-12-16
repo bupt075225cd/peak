@@ -335,6 +335,46 @@ func (k *Keys) VerifyCashflowEntryMAC(row CashflowEntryRow, mac []byte) bool {
 	return k.VerifyRowMAC(row.Canonical(), mac)
 }
 
+// InsurancePolicyRow 保险保单参与行 MAC 的字段集合。
+type InsurancePolicyRow struct {
+	OwnerRef      string
+	RowUID        string
+	Category      string
+	Frequency     string
+	MemberID      uint64
+	KeyVersion    int
+	Version       uint32
+	UpdatedAt     time.Time
+	NameCipher    []byte
+	CompanyCipher []byte
+	InsuredCipher []byte
+	PremiumCipher []byte
+}
+
+// Canonical 生成保险保单行的规范化字节串。
+func (r InsurancePolicyRow) Canonical() []byte {
+	return Canonical(
+		"insurance_policy",
+		r.OwnerRef,
+		r.RowUID,
+		r.Category,
+		r.Frequency,
+		strconv.FormatUint(r.MemberID, 10),
+		strconv.Itoa(r.KeyVersion),
+		strconv.FormatUint(uint64(r.Version), 10),
+		strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10),
+		Digest(r.NameCipher),
+		Digest(r.CompanyCipher),
+		Digest(r.InsuredCipher),
+		Digest(r.PremiumCipher),
+	)
+}
+
+// VerifyInsurancePolicyMAC 校验保险保单行 MAC。
+func (k *Keys) VerifyInsurancePolicyMAC(row InsurancePolicyRow, mac []byte) bool {
+	return k.VerifyRowMAC(row.Canonical(), mac)
+}
+
 // hasSubMicrosecond 判断时间是否带亚微秒部分：只有 SQLite 旧数据会保留纳秒。
 func hasSubMicrosecond(t time.Time) bool {
 	return t.Nanosecond()%1000 != 0

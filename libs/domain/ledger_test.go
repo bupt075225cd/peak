@@ -113,6 +113,40 @@ func TestLedgerIsFlowDirection(t *testing.T) {
 	}
 }
 
+func TestLedgerInsuranceMeta(t *testing.T) {
+	enums := LedgerInsuranceEnums()
+	if len(enums.Categories) != 5 || len(enums.Frequencies) != 3 {
+		t.Fatalf("insurance enums = %+v", enums)
+	}
+	for _, c := range enums.Categories {
+		if !LedgerInsuranceCategoryValid(c.Key) || LedgerInsuranceCategoryLabel(c.Key) != c.Label {
+			t.Fatalf("category meta invalid: %+v", c)
+		}
+	}
+	if LedgerInsuranceCategoryValid("unknown") || LedgerInsuranceCategoryLabel("unknown") != "unknown" {
+		t.Fatal("unknown insurance category should not be valid")
+	}
+	for _, f := range enums.Frequencies {
+		if !LedgerInsuranceFrequencyValid(f.Key) || LedgerInsuranceFrequencyLabel(f.Key) != f.Label {
+			t.Fatalf("frequency meta invalid: %+v", f)
+		}
+		if LedgerInsuranceFrequencyMonths(f.Key) != f.Months {
+			t.Fatalf("months for %q", f.Key)
+		}
+	}
+	if LedgerInsuranceFrequencyValid("daily") || LedgerInsuranceFrequencyLabel("daily") != "daily" {
+		t.Fatal("unknown frequency should not be valid")
+	}
+	if LedgerInsuranceFrequencyMonths("daily") != 0 {
+		t.Fatal("unknown frequency months should be 0")
+	}
+	for _, r := range LedgerRiskTypes() {
+		if r.Description == "" {
+			t.Fatalf("risk meta missing description: %+v", r)
+		}
+	}
+}
+
 func TestLedgerIsLiabilityAndPeriod(t *testing.T) {
 	if !LedgerIsLiability(LedgerCategoryLiability) {
 		t.Fatal("liability category should be reported as liability")

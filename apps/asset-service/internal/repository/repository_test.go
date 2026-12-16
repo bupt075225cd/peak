@@ -509,6 +509,66 @@ func TestValuationCRUDAndUpsert(t *testing.T) {
 	}
 }
 
+func TestInsurancePolicyCRUD(t *testing.T) {
+	r := newRepo(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	memberID := uint64(3)
+	row := &domain.LedgerInsurancePolicy{
+		OwnerRef: "owner-p", RowUID: "row-p", MemberID: &memberID,
+		Category: "medical", Frequency: "yearly",
+		NameCipher: []byte("n"), CompanyCipher: []byte("c"),
+		InsuredCipher: []byte("i"), PremiumCipher: []byte("p"),
+		KeyVersion: 1, Version: 1, RowMAC: []byte("mac"),
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := r.CreateInsurancePolicy(ctx, row); err != nil || row.ID == 0 {
+		t.Fatalf("create policy = %v, id=%d", err, row.ID)
+	}
+	got, err := r.GetInsurancePolicy(ctx, "owner-p", row.ID)
+	if err != nil || got == nil || got.RowUID != "row-p" || got.MemberID == nil || *got.MemberID != memberID {
+		t.Fatalf("get policy = %+v, %v", got, err)
+	}
+	if other, _ := r.GetInsurancePolicy(ctx, "owner-q", row.ID); other != nil {
+		t.Fatal("cross-owner get must be nil")
+	}
+	list, err := r.ListInsurancePolicies(ctx, "owner-p")
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list policies = %+v, %v", list, err)
+	}
+	if n, err := r.CountInsurancePolicies(ctx, "owner-p"); err != nil || n != 1 {
+		t.Fatalf("count policies = %d, %v", n, err)
+	}
+
+	got.Category = "life"
+	got.Frequency = "monthly"
+	got.Version = 2
+	got.RowMAC = []byte("mac2")
+	got.UpdatedAt = now.Add(time.Minute)
+	ok, err := r.UpdateInsurancePolicy(ctx, got, 1)
+	if err != nil || !ok {
+		t.Fatalf("update policy = %v, %v", ok, err)
+	}
+	stale, err := r.UpdateInsurancePolicy(ctx, got, 1)
+	if err != nil || stale {
+		t.Fatalf("stale update policy = %v, %v", stale, err)
+	}
+	reloaded, err := r.GetInsurancePolicy(ctx, "owner-p", row.ID)
+	if err != nil || reloaded == nil || reloaded.Category != "life" || reloaded.Version != 2 {
+		t.Fatalf("reloaded policy = %+v, %v", reloaded, err)
+	}
+
+	if err := r.DeleteInsurancePolicy(ctx, "owner-p", row.ID); err != nil {
+		t.Fatalf("delete policy: %v", err)
+	}
+	if list, _ := r.ListInsurancePolicies(ctx, "owner-p"); len(list) != 0 {
+		t.Fatalf("policies after delete = %+v", list)
+	}
+	if err := r.ClearLedgerData(ctx, "owner-p"); err != nil {
+		t.Fatalf("clear ledger data: %v", err)
+	}
+}
+
 func TestCashFlowCRUD(t *testing.T) {
 	r := newRepo(t)
 	ctx := context.Background()

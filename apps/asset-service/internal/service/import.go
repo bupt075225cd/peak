@@ -21,14 +21,15 @@ const (
 
 // ImportResult 导入恢复的统计结果。
 type ImportResult struct {
-	Mode            string `json:"mode"`
-	Items           int    `json:"items"`
-	Members         int    `json:"members"`
-	Snapshots       int    `json:"snapshots"`
-	Valuations      int    `json:"valuations"`
-	CashFlows       int    `json:"cash_flows"`
-	CashflowItems   int    `json:"cashflow_items"`
-	CashflowEntries int    `json:"cashflow_entries"`
+	Mode              string `json:"mode"`
+	Items             int    `json:"items"`
+	Members           int    `json:"members"`
+	Snapshots         int    `json:"snapshots"`
+	Valuations        int    `json:"valuations"`
+	CashFlows         int    `json:"cash_flows"`
+	CashflowItems     int    `json:"cashflow_items"`
+	CashflowEntries   int    `json:"cashflow_entries"`
+	InsurancePolicies int    `json:"insurance_policies"`
 }
 
 var snapshotPeriodRe = regexp.MustCompile(`^\d{4}-(0[1-9]|1[0-2])$`)
@@ -74,6 +75,11 @@ type (
 	importSnapshot struct {
 		period  string
 		payload SnapshotPayload
+	}
+	importInsurancePolicy struct {
+		oldMemberID *uint64
+		memberName  string
+		input       InsurancePolicyInput
 	}
 )
 
@@ -130,25 +136,27 @@ func (s *Service) Import(ctx context.Context, owner, traceID string, raw []byte,
 }
 
 type preparedImport struct {
-	members         []importMember
-	items           []importItem
-	valuations      []importValuation
-	cashFlows       []importCashFlow
-	cashflowItems   []importCashflowItem
-	cashflowEntries []importCashflowEntry
-	snapshots       []importSnapshot
+	members           []importMember
+	items             []importItem
+	valuations        []importValuation
+	cashFlows         []importCashFlow
+	cashflowItems     []importCashflowItem
+	cashflowEntries   []importCashflowEntry
+	insurancePolicies []importInsurancePolicy
+	snapshots         []importSnapshot
 }
 
 // validateImportPayload 校验并归一化导出载荷；不访问数据库。
 func (s *Service) validateImportPayload(payload *ExportPayload) (*preparedImport, error) {
 	out := &preparedImport{
-		members:         make([]importMember, 0, len(payload.Members)),
-		items:           make([]importItem, 0, len(payload.Items)),
-		valuations:      make([]importValuation, 0, len(payload.Valuations)),
-		cashFlows:       make([]importCashFlow, 0, len(payload.CashFlows)),
-		cashflowItems:   make([]importCashflowItem, 0, len(payload.CashflowItems)),
-		cashflowEntries: make([]importCashflowEntry, 0, len(payload.CashflowEntries)),
-		snapshots:       make([]importSnapshot, 0, len(payload.Snapshots)),
+		members:           make([]importMember, 0, len(payload.Members)),
+		items:             make([]importItem, 0, len(payload.Items)),
+		valuations:        make([]importValuation, 0, len(payload.Valuations)),
+		cashFlows:         make([]importCashFlow, 0, len(payload.CashFlows)),
+		cashflowItems:     make([]importCashflowItem, 0, len(payload.CashflowItems)),
+		cashflowEntries:   make([]importCashflowEntry, 0, len(payload.CashflowEntries)),
+		insurancePolicies: make([]importInsurancePolicy, 0, len(payload.InsurancePolicies)),
+		snapshots:         make([]importSnapshot, 0, len(payload.Snapshots)),
 	}
 
 	memberNames := make(map[uint64]string, len(payload.Members))
@@ -296,6 +304,23 @@ func (s *Service) validateImportPayload(payload *ExportPayload) (*preparedImport
 		})
 	}
 
+	for _, v := range payload.InsurancePolicies {
+		in := InsurancePolicyInput{
+			Name: v.Name, Company: v.Company, MemberID: v.MemberID,
+			Category: v.Category, Frequency: v.Frequency, AmountCents: v.AmountCents,
+		}
+		if err := validateInsurancePolicy(&in); err != nil {
+			return nil, err
+		}
+		insuredName, err := prepareMemberSnapshot(v.InsuredName, v.MemberID, memberNames)
+		if err != nil {
+			return nil, err
+		}
+		out.insurancePolicies = append(out.insurancePolicies, importInsurancePolicy{
+			oldMemberID: v.MemberID, memberName: insuredName, input: in,
+		})
+	}
+
 	currentPeriod := s.now().UTC().Format("2006-01")
 	seenPeriod := map[string]bool{}
 	for _, v := range payload.Snapshots {
@@ -376,7 +401,7 @@ func prepareBusinessDate(raw, today string) (string, error) {
 
 // checkImportLimits 校验数量上限：覆盖模式只校验文件，追加模式叠加现有数量。
 func (s *Service) checkImportLimits(ctx context.Context, tx *repository.Repository, owner, mode string, p *preparedImport) error {
-	var existingMembers, existingItems, existingValuations, existingCashFlows int64
+	var existingMembers, existingItems, existingValuations, existingCashFlows, existingPolicies int64
 	if mode == ImportModeMerge {
 		var err error
 		if existingMembers, err = tx.CountMembers(ctx, owner); err != nil {
@@ -391,6 +416,9 @@ func (s *Service) checkImportLimits(ctx context.Context, tx *repository.Reposito
 		if existingCashFlows, err = tx.CountCashFlows(ctx, owner); err != nil {
 			return err
 		}
+		if existingPolicies, err = tx.CountInsurancePolicies(ctx, owner); err != nil {
+			return err
+		}
 	}
 	if existingMembers+int64(len(p.members)) > MaxMembers {
 		return bizerr.New(bizerr.CodeInvalidArgument, "成员数量已达上限")
@@ -403,6 +431,9 @@ func (s *Service) checkImportLimits(ctx context.Context, tx *repository.Reposito
 	}
 	if existingCashFlows+int64(len(p.cashFlows)) > int64(s.opts.MaxReturnRecords) {
 		return bizerr.New(bizerr.CodeInvalidArgument, "资金流水数量已达上限，请先清理历史记录")
+	}
+	if existingPolicies+int64(len(p.insurancePolicies)) > MaxInsurancePolicies {
+		return bizerr.New(bizerr.CodeInvalidArgument, "保单数量已达上限，请先删除不用的保单")
 	}
 	yearCounts := map[string]int{}
 	for _, item := range p.cashflowItems {
@@ -583,6 +614,32 @@ func (s *Service) writeImported(
 			return err
 		}
 		result.CashflowEntries++
+	}
+
+	for _, policy := range p.insurancePolicies {
+		rowUID, err := security.NewRowUID()
+		if err != nil {
+			return err
+		}
+		in := policy.input
+		if policy.oldMemberID != nil {
+			if id, ok := memberIDs[*policy.oldMemberID]; ok {
+				in.MemberID = &id
+			}
+		}
+		row := &domain.LedgerInsurancePolicy{
+			OwnerRef: owner, RowUID: rowUID, MemberID: in.MemberID,
+			Category: in.Category, Frequency: in.Frequency,
+			KeyVersion: keyVersion, Version: 1, CreatedAt: now, UpdatedAt: now,
+		}
+		if err := s.fillInsurancePolicyCiphers(row, dek, in, policy.memberName); err != nil {
+			return err
+		}
+		row.RowMAC = s.keys.RowMAC(s.insurancePolicyRow(row).Canonical())
+		if err := tx.CreateInsurancePolicy(ctx, row); err != nil {
+			return err
+		}
+		result.InsurancePolicies++
 	}
 
 	for _, snap := range p.snapshots {

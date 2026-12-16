@@ -100,7 +100,7 @@ const summary = {
     { key: 'cash', label: '活钱', amount_cents: 1_000_000, count: 1 },
     { key: 'stable', label: '稳健', amount_cents: 500_000, count: 1 },
     { key: 'long', label: '长期', amount_cents: 300_000, count: 1 },
-    { key: 'insurance', label: '保险', amount_cents: 200_000, count: 1 },
+    { key: 'insurance', label: '保险', amount_cents: 200_000, count: 2 },
   ],
   total_asset_cents: 3_000_000,
   total_liability_cents: 500_000,
@@ -171,6 +171,7 @@ function buildRouter() {
       { path: '/ledger', name: 'ledger-dashboard', component: LedgerDashboard },
       { path: '/ledger/items', name: 'ledger-items', component: { template: '<div />' } },
       { path: '/ledger/update', name: 'ledger-update', component: { template: '<div />' } },
+      { path: '/ledger/money-config', name: 'ledger-money-config', component: { template: '<div />' } },
     ],
   })
 }
@@ -222,6 +223,8 @@ describe('LedgerDashboard.vue 总览', () => {
     expect(wrapper.find('[data-test="money-bucket-amount-long"]').text()).toContain('3,000.00')
     expect(wrapper.find('[data-test="money-bucket-amount-insurance"]').text()).toContain('2,000.00')
     expect(wrapper.find('[data-test="money-bucket-insurance"]').text()).toContain('意外')
+    expect(wrapper.find('[data-test="money-bucket-insurance-count"]').text()).toContain('共 2 项，每年保费')
+    expect(wrapper.find('[data-test="money-bucket-insurance"]').attributes('href')).toBe('/ledger/money-config')
     expect(wrapper.text()).toContain('1 年以内')
     expect(wrapper.text()).toContain('5 年以上')
 
@@ -297,6 +300,18 @@ describe('LedgerDashboard.vue 总览', () => {
     await wrapper.find('[data-test="open-update-assets"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/ledger/update')
+  })
+
+  it('点击保险组件进入四笔钱配置入口而不是资产组成', async () => {
+    const router = buildRouter()
+    router.push('/ledger')
+    await router.isReady()
+    const wrapper = mount(LedgerDashboard, { global: { plugins: [router] } })
+    await flushPromises()
+
+    await wrapper.find('[data-test="money-bucket-insurance"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/ledger/money-config')
   })
 
   it('不再展示资产月历与最近更新', async () => {

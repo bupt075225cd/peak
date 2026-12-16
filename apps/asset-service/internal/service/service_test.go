@@ -276,7 +276,7 @@ func TestSummaryMoneyBuckets(t *testing.T) {
 	create(domain.LedgerCategoryLiquid, "bank_current", domain.LedgerRiskCash, 100)
 	create(domain.LedgerCategoryLiquid, "bank_deposit", domain.LedgerRiskStable, 200)
 	create(domain.LedgerCategoryInvestment, "fund", domain.LedgerRiskLong, 300)
-	// 保险子类优先于风险标签，只归入保险桶。
+	// 保险桶由保单每年保费单独汇总；子类为保险的资产仍按风险标签归桶。
 	create(domain.LedgerCategoryInvestment, "insurance", domain.LedgerRiskLong, 400)
 	// 未标记风险的其他资产与负债不计入四笔钱。
 	create(domain.LedgerCategoryLiquid, "wallet_app", domain.LedgerRiskNone, 50)
@@ -294,8 +294,8 @@ func TestSummaryMoneyBuckets(t *testing.T) {
 	}{
 		{domain.LedgerRiskCash, "活钱", 100, 1},
 		{domain.LedgerRiskStable, "稳健", 200, 1},
-		{domain.LedgerRiskLong, "长期", 300, 1},
-		{"insurance", "保险", 400, 1},
+		{domain.LedgerRiskLong, "长期", 700, 2},
+		{"insurance", "保险", 0, 0},
 	}
 	if len(summary.MoneyBuckets) != len(want) {
 		t.Fatalf("buckets = %+v", summary.MoneyBuckets)

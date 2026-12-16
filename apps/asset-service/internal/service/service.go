@@ -148,6 +148,7 @@ func (s *Service) Meta(ctx context.Context, owner string) (*domain.LedgerMeta, e
 		Cashflow:             domain.LedgerCashflowMeta(),
 		RiskTypes:            domain.LedgerRiskTypes(),
 		Currencies:           domain.LedgerCurrencies(),
+		Insurance:            domain.LedgerInsuranceEnums(),
 		ConsentPolicyVersion: domain.LedgerConsentPolicyVersion,
 		ConsentRequired:      consent == nil,
 	}, nil
