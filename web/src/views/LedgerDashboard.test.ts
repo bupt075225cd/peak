@@ -6,19 +6,31 @@ import { resetLedgerMetaCache } from '../composables/useLedgerMeta'
 import { useLedgerPrivacy } from '../composables/useLedgerPrivacy'
 import { MONEY_MASK } from '../utils/money'
 
-const { getMeta, getConsent, acceptConsent, getSummary, listItems, listMembers, createItem, createMember, updateMember, deleteMember } =
-  vi.hoisted(() => ({
-    getMeta: vi.fn(),
-    getConsent: vi.fn(),
-    acceptConsent: vi.fn(),
-    getSummary: vi.fn(),
-    listItems: vi.fn(),
-    listMembers: vi.fn(),
-    createItem: vi.fn(),
-    createMember: vi.fn(),
-    updateMember: vi.fn(),
-    deleteMember: vi.fn(),
-  }))
+const {
+  getMeta,
+  getConsent,
+  acceptConsent,
+  getSummary,
+  listSnapshots,
+  listItems,
+  listMembers,
+  createItem,
+  createMember,
+  updateMember,
+  deleteMember,
+} = vi.hoisted(() => ({
+  getMeta: vi.fn(),
+  getConsent: vi.fn(),
+  acceptConsent: vi.fn(),
+  getSummary: vi.fn(),
+  listSnapshots: vi.fn(),
+  listItems: vi.fn(),
+  listMembers: vi.fn(),
+  createItem: vi.fn(),
+  createMember: vi.fn(),
+  updateMember: vi.fn(),
+  deleteMember: vi.fn(),
+}))
 
 vi.mock('../api/ledger', async () => {
   const actual = await vi.importActual<typeof import('../api/ledger')>('../api/ledger')
@@ -28,6 +40,7 @@ vi.mock('../api/ledger', async () => {
     getConsent,
     acceptConsent,
     getSummary,
+    listSnapshots,
     listItems,
     listMembers,
     createItem,
@@ -36,6 +49,11 @@ vi.mock('../api/ledger', async () => {
     deleteMember,
   }
 })
+
+// 图表依赖 canvas，测试用 stub 替代 vue-echarts。
+vi.mock('vue-echarts', () => ({
+  default: { name: 'VChart', template: '<div />' },
+}))
 
 const meta = {
   categories: [
@@ -63,6 +81,8 @@ const meta = {
   ],
   risk_types: [
     { key: 'cash', label: '活钱' },
+    { key: 'stable', label: '稳健' },
+    { key: 'long', label: '长期' },
     { key: 'none', label: '不标记' },
   ],
   currencies: [{ key: 'CNY', label: '人民币', symbol: '¥' }],
@@ -75,6 +95,12 @@ const summary = {
     { category: 'liquid', label: '流动资金', kind: 'asset', color: '#E9A66B', amount_cents: 1_000_000, count: 2, children: [] },
     { category: 'fixed', label: '固定资产', kind: 'asset', color: '#9DBCC4', amount_cents: 2_000_000, count: 1, children: [] },
     { category: 'liability', label: '负债', kind: 'liability', color: '#B9B4C7', amount_cents: 500_000, count: 1, children: [] },
+  ],
+  money_buckets: [
+    { key: 'cash', label: '活钱', amount_cents: 1_000_000, count: 1 },
+    { key: 'stable', label: '稳健', amount_cents: 500_000, count: 1 },
+    { key: 'long', label: '长期', amount_cents: 300_000, count: 1 },
+    { key: 'insurance', label: '保险', amount_cents: 200_000, count: 1 },
   ],
   total_asset_cents: 3_000_000,
   total_liability_cents: 500_000,
@@ -107,6 +133,37 @@ const recentItems = {
   category_counts: { liquid: 1 },
 }
 
+const snapshotsFixture = [
+  {
+    period: '2026-11',
+    payload: {
+      total_asset_cents: 2_000_000,
+      total_liability_cents: 500_000,
+      net_asset_cents: 1_500_000,
+      breakdown: [
+        { category: 'liquid', label: '流动资金', amount_cents: 1_000_000, count: 1 },
+        { category: 'fixed', label: '固定资产', amount_cents: 1_000_000, count: 1 },
+        { category: 'liability', label: '负债', amount_cents: 500_000, count: 1 },
+      ],
+    },
+    updated_at: '2026-11-30T00:00:00Z',
+  },
+  {
+    period: '2026-12',
+    payload: {
+      total_asset_cents: 2_200_000,
+      total_liability_cents: 400_000,
+      net_asset_cents: 1_800_000,
+      breakdown: [
+        { category: 'liquid', label: '流动资金', amount_cents: 1_200_000, count: 1 },
+        { category: 'fixed', label: '固定资产', amount_cents: 1_000_000, count: 1 },
+        { category: 'liability', label: '负债', amount_cents: 400_000, count: 1 },
+      ],
+    },
+    updated_at: '2026-12-31T00:00:00Z',
+  },
+]
+
 function buildRouter() {
   return createRouter({
     history: createMemoryHistory(),
@@ -135,6 +192,7 @@ beforeEach(() => {
   getConsent.mockReset()
   acceptConsent.mockReset()
   getSummary.mockReset()
+  listSnapshots.mockReset()
   listItems.mockReset()
   listMembers.mockReset()
   createItem.mockReset()
@@ -146,18 +204,31 @@ beforeEach(() => {
   getConsent.mockResolvedValue({ policy_version: 'v1', required: false, consented_at: '2026-10-01T00:00:00Z' })
   listMembers.mockResolvedValue([])
   getSummary.mockResolvedValue(summary)
+  listSnapshots.mockResolvedValue(snapshotsFixture)
   listItems.mockResolvedValue(recentItems)
   createItem.mockResolvedValue({ id: 9 })
 })
 
 describe('LedgerDashboard.vue 总览', () => {
-  it('渲染总资产、净资产与分类结构', async () => {
+  it('渲染总资产、净资产、负债率与四笔钱配置', async () => {
     const wrapper = await mountView()
     expect(wrapper.find('[data-test="ledger-total"]').text()).toBe('30,000.00')
     expect(wrapper.text()).toContain('25,000.00')
     expect(wrapper.text()).toContain('16.67%')
-    expect(wrapper.find('[data-test="structure-liquid"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="structure-fixed"]').exists()).toBe(true)
+
+    expect(wrapper.find('[data-test="money-buckets"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="money-bucket-amount-cash"]').text()).toContain('10,000.00')
+    expect(wrapper.find('[data-test="money-bucket-amount-stable"]').text()).toContain('5,000.00')
+    expect(wrapper.find('[data-test="money-bucket-amount-long"]').text()).toContain('3,000.00')
+    expect(wrapper.find('[data-test="money-bucket-amount-insurance"]').text()).toContain('2,000.00')
+    expect(wrapper.find('[data-test="money-bucket-insurance"]').text()).toContain('意外')
+    expect(wrapper.text()).toContain('1 年以内')
+    expect(wrapper.text()).toContain('5 年以上')
+
+    // 活钱/稳健/长期提示说明（参考稿文案）。
+    expect(wrapper.find('[data-test="metric-help-money-cash"]').text()).toContain('应对日常开支充当备用金')
+    expect(wrapper.find('[data-test="metric-help-money-stable"]').text()).toContain('债券基金')
+    expect(wrapper.find('[data-test="metric-help-money-long"]').text()).toContain('5 年以上的闲置资金')
   })
 
   it('未同意时弹出告知并跳过数据请求', async () => {
@@ -166,6 +237,7 @@ describe('LedgerDashboard.vue 总览', () => {
     expect(wrapper.find('[data-test="consent-banner"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="consent-check"]').exists()).toBe(true)
     expect(getSummary).not.toHaveBeenCalled()
+    expect(listSnapshots).not.toHaveBeenCalled()
     // 未勾选时按钮禁用
     expect(wrapper.find('[data-test="consent-accept"]').attributes('disabled')).toBeDefined()
   })
@@ -181,15 +253,18 @@ describe('LedgerDashboard.vue 总览', () => {
 
     expect(acceptConsent).toHaveBeenCalledWith('v1')
     expect(getSummary).toHaveBeenCalled()
+    expect(listSnapshots).toHaveBeenCalledWith('all')
     expect(wrapper.find('[data-test="ledger-total"]').text()).toBe('30,000.00')
   })
 
-  it('眼睛按钮隐藏全部金额', async () => {
+  it('眼睛按钮隐藏全部金额（主卡与四笔钱）', async () => {
     const wrapper = await mountView()
     await wrapper.find('[data-test="ledger-eye"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test="ledger-total"]').text()).toBe(MONEY_MASK)
     expect(wrapper.find('[data-test="ledger-net"]').text()).toBe(MONEY_MASK)
+    expect(wrapper.find('[data-test="money-bucket-amount-cash"]').text()).toContain(MONEY_MASK)
+    expect(wrapper.find('[data-test="money-bucket-amount-insurance"]').text()).toContain(MONEY_MASK)
   })
 
   it('排除固定资产后标题改为资产汇总、金额扣除固定资产，净资产与负债率不变', async () => {
@@ -206,7 +281,6 @@ describe('LedgerDashboard.vue 总览', () => {
     // 净资产（2,500,000 分）与负债率（500,000 / 3,000,000）仍按全部资产口径，不随开关变化。
     expect(wrapper.find('[data-test="ledger-net"]').text()).toBe('25,000.00')
     expect(wrapper.text()).toContain('16.67%')
-    expect(wrapper.find('[data-test="structure-fixed"]').exists()).toBe(false)
   })
 
   it('右上角只保留「更新资产」入口，点击进入更新流程', async () => {
@@ -230,8 +304,52 @@ describe('LedgerDashboard.vue 总览', () => {
     expect(wrapper.text()).not.toContain('资产月历')
     expect(wrapper.text()).not.toContain('最近更新')
     expect(wrapper.find('[data-test="month-total-asset"]').exists()).toBe(false)
-    // 总览只拉取一次汇总，不再为最近列表多发一次条目请求。
+    // 总览只拉取一次汇总与一次趋势快照，不再为最近列表多发一次条目请求。
     expect(listItems).not.toHaveBeenCalled()
+  })
+
+  it('资产趋势展示图表，可切换时间范围、分类图例与净资产口径', async () => {
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-test="asset-trend"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="asset-trend-chart"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="asset-trend-empty"]').exists()).toBe(false)
+    for (const key of ['liquid', 'investment', 'fixed', 'receivable', 'liability']) {
+      expect(wrapper.find(`[data-test="asset-trend-toggle-${key}"]`).exists()).toBe(true)
+    }
+
+    // 时间范围下拉。
+    expect(wrapper.find('[data-test="asset-trend-range"]').text()).toContain('记账以来')
+    await wrapper.find('[data-test="asset-trend-range"]').trigger('click')
+    await wrapper.find('[data-test="asset-trend-range-6m"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="asset-trend-range"]').text()).toContain('近半年')
+
+    // 取消勾选流动资金。
+    const liquidToggle = wrapper.find('[data-test="asset-trend-toggle-liquid"]')
+    expect(liquidToggle.attributes('aria-checked')).toBe('true')
+    await liquidToggle.trigger('click')
+    expect(liquidToggle.attributes('aria-checked')).toBe('false')
+
+    // 切换净资产口径后隐藏分类勾选。
+    await wrapper.find('[data-test="asset-trend-mode-net"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="asset-trend-mode-net"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('[data-test="asset-trend-legend"]').exists()).toBe(false)
+  })
+
+  it('没有快照或快照加载失败时展示趋势空态且不影响总览', async () => {
+    listSnapshots.mockRejectedValueOnce(new Error('snapshots down'))
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-test="ledger-total"]').text()).toBe('30,000.00')
+    expect(wrapper.find('[data-test="asset-trend-empty"]').exists()).toBe(true)
+  })
+
+  it('月份不足时趋势图按时间范围裁剪', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="asset-trend-range"]').trigger('click')
+    await wrapper.find('[data-test="asset-trend-range-1y"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="asset-trend-chart"]').exists()).toBe(true)
   })
 
   it('成员切换条展示可见成员，点击成员按 member_id 重新聚合', async () => {

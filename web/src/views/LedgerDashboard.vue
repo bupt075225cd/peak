@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { ArrowRight, Plus, ShieldCheck } from 'lucide-vue-next'
-import LedgerStructureCards from '../components/ledger/LedgerStructureCards.vue'
-import LedgerSummaryCard from '../components/ledger/LedgerSummaryCard.vue'
+import { Plus, ShieldCheck } from 'lucide-vue-next'
+import AssetTrendCard from '../components/ledger/AssetTrendCard.vue'
 import LedgerConfirmDialog from '../components/ledger/LedgerConfirmDialog.vue'
+import LedgerSummaryCard from '../components/ledger/LedgerSummaryCard.vue'
 import MemberBar from '../components/ledger/MemberBar.vue'
 import MemberFormDialog from '../components/ledger/MemberFormDialog.vue'
 import MemberManagerDialog from '../components/ledger/MemberManagerDialog.vue'
+import MoneyBucketsCard from '../components/ledger/MoneyBucketsCard.vue'
 import PrivacyConsentDialog from '../components/ledger/PrivacyConsentDialog.vue'
 import {
   buildSummaryView,
@@ -15,8 +16,10 @@ import {
   deleteMember,
   errorMessage,
   getSummary,
+  listSnapshots,
   updateMember,
   type LedgerMember,
+  type LedgerSnapshot,
   type LedgerSummary,
   type MemberScope,
 } from '../api/ledger'
@@ -38,6 +41,7 @@ const { hidden, toggle: toggleHidden } = useLedgerPrivacy()
 const router = useRouter()
 
 const summary = ref<LedgerSummary | null>(null)
+const snapshots = ref<LedgerSnapshot[]>([])
 const loading = ref(true)
 const error = ref('')
 const excludeFixed = ref(false)
@@ -60,9 +64,7 @@ const fullTotalAsset = computed(() => (summary.value ? buildSummaryView(summary.
 const latestUpdatedAt = computed(() => summary.value?.updated_at ?? '')
 // 元数据未就绪时不弹同意框，避免出现空版本号的告知书。
 const consentGate = computed(() => !!meta.value && consentRequired.value)
-const assetGroups = computed(() => (view.value?.groups ?? []).filter((g) => g.kind === 'asset'))
-const liabilityTotal = computed(() => view.value?.totalLiabilityCents ?? 0)
-const totalAsset = computed(() => view.value?.totalAssetCents ?? 0)
+const moneyBuckets = computed(() => summary.value?.money_buckets ?? [])
 
 onMounted(bootstrap)
 
@@ -81,7 +83,13 @@ async function loadData() {
   loading.value = true
   error.value = ''
   try {
-    summary.value = await getSummary(memberScope.value)
+    const [summaryData, snapshotData] = await Promise.all([
+      getSummary(memberScope.value),
+      // 趋势快照失败不影响总资产与成员视图展示。
+      listSnapshots('all').catch(() => []),
+    ])
+    summary.value = summaryData
+    snapshots.value = snapshotData
   } catch (err) {
     error.value = errorMessage(err, '加载总览失败，请稍后重试')
   } finally {
@@ -230,38 +238,39 @@ async function confirmRemoveMember() {
         </button>
       </div>
 
-      <div v-if="loading" class="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-12" data-test="dashboard-skeleton">
-        <div class="h-64 animate-pulse rounded-2xl bg-ledger-mist/70 lg:col-span-7" />
-        <div class="h-64 animate-pulse rounded-2xl bg-white lg:col-span-5" />
+      <div v-if="loading" class="mt-6 space-y-4" data-test="dashboard-skeleton">
+        <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <div class="h-64 animate-pulse rounded-2xl bg-ledger-mist/70 lg:col-span-7" />
+          <div class="h-64 animate-pulse rounded-2xl bg-white lg:col-span-5" />
+        </div>
+        <div class="h-80 animate-pulse rounded-2xl bg-white" />
       </div>
 
-      <div v-else-if="view" class="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <!-- 总资产主卡 -->
-        <div class="lg:col-span-7 animate-fade-up">
-          <LedgerSummaryCard
-            :view="view"
-            :full-total-asset-cents="fullTotalAsset"
-            :updated-at="latestUpdatedAt"
-            :has-foreign="summary?.has_foreign ?? false"
-            :hidden="hidden"
-            @update:exclude-fixed="excludeFixed = $event"
-            @toggle-hidden="toggleHidden"
-          />
+      <div v-else-if="view" class="mt-6 space-y-4">
+        <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <!-- 总资产主卡：总资产 / 净资产 / 负债率 -->
+          <div class="lg:col-span-7 animate-fade-up">
+            <LedgerSummaryCard
+              :view="view"
+              :full-total-asset-cents="fullTotalAsset"
+              :updated-at="latestUpdatedAt"
+              :has-foreign="summary?.has_foreign ?? false"
+              :hidden="hidden"
+              @update:exclude-fixed="excludeFixed = $event"
+              @toggle-hidden="toggleHidden"
+            />
+          </div>
+
+          <!-- 四笔钱配置 -->
+          <div class="lg:col-span-5 animate-fade-up">
+            <MoneyBucketsCard :buckets="moneyBuckets" :hidden="hidden" />
+          </div>
         </div>
 
-        <!-- 资产结构 -->
-        <section class="lg:col-span-5 animate-fade-up">
-          <div class="flex items-end justify-between">
-            <h2 class="text-sm font-semibold text-ink">资产结构</h2>
-            <RouterLink to="/ledger/items" class="inline-flex items-center gap-1 text-xs text-ink-soft hover:text-ledger-ink">
-              查看流向图
-              <ArrowRight class="h-3.5 w-3.5" />
-            </RouterLink>
-          </div>
-          <div class="mt-3">
-            <LedgerStructureCards :groups="assetGroups" :total-asset-cents="totalAsset" />
-          </div>
-        </section>
+        <!-- 资产趋势 -->
+        <div class="animate-fade-up">
+          <AssetTrendCard :snapshots="snapshots" :hidden="hidden" />
+        </div>
       </div>
 
       <!-- 隐私状态 -->

@@ -478,6 +478,15 @@ func TestSnapshotsUpsertedOnWrite(t *testing.T) {
 	if len(snaps.Items) != 1 || snaps.Items[0].Payload.TotalAssetCents != 0 {
 		t.Fatalf("snapshot after delete = %+v", snaps.Items)
 	}
+	// year=all 返回记账以来全部快照（当前仅当月一条）。
+	w, resp = e.call(t, http.MethodGet, "/api/ledger/snapshots?year=all", 8, "", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("snapshots all: %d %s", w.Code, w.Body.String())
+	}
+	_ = json.Unmarshal(resp.Data, &snaps)
+	if len(snaps.Items) != 1 || snaps.Items[0].Payload.TotalAssetCents != 0 {
+		t.Fatalf("snapshots all = %+v", snaps.Items)
+	}
 }
 
 func TestPurgeDestroysKeyring(t *testing.T) {

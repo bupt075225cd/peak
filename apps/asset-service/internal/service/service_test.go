@@ -218,11 +218,11 @@ func TestItemLimit(t *testing.T) {
 func TestSnapshotsAndYearValidation(t *testing.T) {
 	svc, _ := newService(t)
 	ctx, owner := consented(t, svc)
+	svc.now = func() time.Time { return time.Date(2025, 12, 15, 10, 0, 0, 0, time.UTC) }
 	if _, err := svc.CreateItem(ctx, owner, "t", validInput()); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	year := time.Now().UTC().Format("2006")
-	snaps, err := svc.Snapshots(ctx, owner, year)
+	snaps, err := svc.Snapshots(ctx, owner, "2025")
 	if err != nil || len(snaps) != 1 {
 		t.Fatalf("snapshots = %d, %v", len(snaps), err)
 	}
@@ -232,9 +232,79 @@ func TestSnapshotsAndYearValidation(t *testing.T) {
 	if _, err := svc.Snapshots(ctx, owner, "26"); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
 		t.Fatalf("bad year err = %v", err)
 	}
-	// 默认年份。
-	if _, err := svc.Snapshots(ctx, owner, ""); err != nil {
-		t.Fatalf("default year: %v", err)
+	// 默认年份取当前时间所在年度。
+	if snaps, err := svc.Snapshots(ctx, owner, ""); err != nil || len(snaps) != 1 {
+		t.Fatalf("default year: %v, len=%d", err, len(snaps))
+	}
+	// 记账以来：跨月/跨年快照全部返回（按 period 升序）。
+	svc.now = func() time.Time { return time.Date(2026, 1, 15, 10, 0, 0, 0, time.UTC) }
+	if _, err := svc.CreateItem(ctx, owner, "t", validInput()); err != nil {
+		t.Fatalf("create jan: %v", err)
+	}
+	svc.now = func() time.Time { return time.Date(2026, 2, 15, 10, 0, 0, 0, time.UTC) }
+	if _, err := svc.CreateItem(ctx, owner, "t", validInput()); err != nil {
+		t.Fatalf("create feb: %v", err)
+	}
+	all, err := svc.Snapshots(ctx, owner, "all")
+	if err != nil || len(all) != 3 {
+		t.Fatalf("all snapshots = %d, %v", len(all), err)
+	}
+	if all[0].Period != "2025-12" || all[1].Period != "2026-01" || all[2].Period != "2026-02" {
+		t.Fatalf("all periods = %+v", all)
+	}
+	if all[2].Payload.TotalAssetCents != 3*validInput().AmountCents {
+		t.Fatalf("latest snapshot payload = %+v", all[2].Payload)
+	}
+}
+
+func TestSummaryMoneyBuckets(t *testing.T) {
+	svc, _ := newService(t)
+	svc.opts.MaxItems = 10
+	ctx, owner := consented(t, svc)
+	create := func(category, subType, risk string, amount int64) {
+		t.Helper()
+		in := validInput()
+		in.Name = subType
+		in.Category = category
+		in.SubType = subType
+		in.RiskType = risk
+		in.AmountCents = amount
+		if _, err := svc.CreateItem(ctx, owner, "t", in); err != nil {
+			t.Fatalf("create %s: %v", subType, err)
+		}
+	}
+	create(domain.LedgerCategoryLiquid, "bank_current", domain.LedgerRiskCash, 100)
+	create(domain.LedgerCategoryLiquid, "bank_deposit", domain.LedgerRiskStable, 200)
+	create(domain.LedgerCategoryInvestment, "fund", domain.LedgerRiskLong, 300)
+	// 保险子类优先于风险标签，只归入保险桶。
+	create(domain.LedgerCategoryInvestment, "insurance", domain.LedgerRiskLong, 400)
+	// 未标记风险的其他资产与负债不计入四笔钱。
+	create(domain.LedgerCategoryLiquid, "wallet_app", domain.LedgerRiskNone, 50)
+	create(domain.LedgerCategoryLiability, "mortgage", domain.LedgerRiskNone, 1000)
+
+	summary, err := svc.Summary(ctx, owner, nil)
+	if err != nil {
+		t.Fatalf("summary: %v", err)
+	}
+	want := []struct {
+		key    string
+		label  string
+		amount int64
+		count  int
+	}{
+		{domain.LedgerRiskCash, "活钱", 100, 1},
+		{domain.LedgerRiskStable, "稳健", 200, 1},
+		{domain.LedgerRiskLong, "长期", 300, 1},
+		{"insurance", "保险", 400, 1},
+	}
+	if len(summary.MoneyBuckets) != len(want) {
+		t.Fatalf("buckets = %+v", summary.MoneyBuckets)
+	}
+	for i, w := range want {
+		got := summary.MoneyBuckets[i]
+		if got.Key != w.key || got.Label != w.label || got.AmountCents != w.amount || got.Count != w.count {
+			t.Fatalf("bucket[%d] = %+v, want %+v", i, got, w)
+		}
 	}
 }
 

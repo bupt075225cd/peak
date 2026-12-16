@@ -186,6 +186,15 @@ func TestSnapshots(t *testing.T) {
 	if err != nil || len(list) != 1 || string(list[0].PayloadCipher) != "p2" {
 		t.Fatalf("list snapshots = %+v, %v", list, err)
 	}
+	// 跨年快照全部列出，按 period 升序。
+	prev := &domain.LedgerSnapshot{OwnerRef: "owner-d", Period: "2025-12", PayloadCipher: []byte("p0"), KeyVersion: 1, UpdatedAt: now}
+	if err := r.UpsertSnapshot(ctx, prev); err != nil {
+		t.Fatalf("upsert prev: %v", err)
+	}
+	all, err := r.ListAllSnapshots(ctx, "owner-d")
+	if err != nil || len(all) != 2 || all[0].Period != "2025-12" || all[1].Period != "2026-01" {
+		t.Fatalf("all snapshots = %+v, %v", all, err)
+	}
 	if missing, _ := r.GetSnapshot(ctx, "owner-d", "2026-02"); missing != nil {
 		t.Fatal("missing snapshot must be nil")
 	}

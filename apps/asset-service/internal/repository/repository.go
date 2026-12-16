@@ -224,6 +224,14 @@ func (r *Repository) ListSnapshots(ctx context.Context, owner, periodPrefix stri
 	return snaps, err
 }
 
+// ListAllSnapshots 列出该用户全部月份快照（资产趋势「记账以来」口径）。
+func (r *Repository) ListAllSnapshots(ctx context.Context, owner string) ([]domain.LedgerSnapshot, error) {
+	var snaps []domain.LedgerSnapshot
+	err := r.db.WithContext(ctx).Where("owner_ref = ?", owner).
+		Order("period ASC").Find(&snaps).Error
+	return snaps, err
+}
+
 // UpsertSnapshot 按 (owner_ref, period) 覆盖写入。
 func (r *Repository) UpsertSnapshot(ctx context.Context, snap *domain.LedgerSnapshot) error {
 	return r.db.WithContext(ctx).Clauses(clause.OnConflict{

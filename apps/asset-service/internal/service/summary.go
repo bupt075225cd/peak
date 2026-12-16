@@ -32,16 +32,26 @@ type SummaryGroup struct {
 	Children    []SummaryChild `json:"children"`
 }
 
+// SummaryMoneyBucket 四笔钱分桶：活钱/稳健/长期按风险标签，保险按子类。
+// 仅统计资产（负债不计入四笔钱）；同一资产只落一个桶，保险优先于风险标签。
+type SummaryMoneyBucket struct {
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	AmountCents int64  `json:"amount_cents"`
+	Count       int    `json:"count"`
+}
+
 // Summary 总览聚合结果（解密后在内存完成，SQL 不接触密文）。
 type Summary struct {
-	Groups              []SummaryGroup `json:"groups"`
-	TotalAssetCents     int64          `json:"total_asset_cents"`
-	TotalLiabilityCents int64          `json:"total_liability_cents"`
-	NetAssetCents       int64          `json:"net_asset_cents"`
-	ItemCount           int            `json:"item_count"`
-	UpdatedAt           time.Time      `json:"updated_at"`
-	HasForeign          bool           `json:"has_foreign"`
-	ConsentRequired     bool           `json:"consent_required"`
+	Groups              []SummaryGroup       `json:"groups"`
+	MoneyBuckets        []SummaryMoneyBucket `json:"money_buckets"`
+	TotalAssetCents     int64                `json:"total_asset_cents"`
+	TotalLiabilityCents int64                `json:"total_liability_cents"`
+	NetAssetCents       int64                `json:"net_asset_cents"`
+	ItemCount           int                  `json:"item_count"`
+	UpdatedAt           time.Time            `json:"updated_at"`
+	HasForeign          bool                 `json:"has_foreign"`
+	ConsentRequired     bool                 `json:"consent_required"`
 }
 
 // SnapshotBreakdown 快照明细行。
@@ -109,6 +119,16 @@ func (s *Service) SummaryScoped(ctx context.Context, owner string, memberID *uin
 func buildSummary(items []ItemView) *Summary {
 	byCategory := map[string]*SummaryGroup{}
 	childIndex := map[string]map[string]int{}
+	buckets := []SummaryMoneyBucket{
+		{Key: domain.LedgerRiskCash, Label: "活钱"},
+		{Key: domain.LedgerRiskStable, Label: "稳健"},
+		{Key: domain.LedgerRiskLong, Label: "长期"},
+		{Key: "insurance", Label: "保险"},
+	}
+	bucketIndex := make(map[string]int, len(buckets))
+	for i, b := range buckets {
+		bucketIndex[b.Key] = i
+	}
 	var (
 		totalAsset, totalLiability int64
 		updatedAt                  time.Time
@@ -131,6 +151,11 @@ func buildSummary(items []ItemView) *Summary {
 			totalLiability += item.AmountCents
 		} else {
 			totalAsset += item.AmountCents
+			if key := moneyBucketKey(item); key != "" {
+				idx := bucketIndex[key]
+				buckets[idx].AmountCents += item.AmountCents
+				buckets[idx].Count++
+			}
 		}
 		if item.UpdatedAt.After(updatedAt) {
 			updatedAt = item.UpdatedAt
@@ -160,9 +185,25 @@ func buildSummary(items []ItemView) *Summary {
 		groups = append(groups, *group)
 	}
 	return &Summary{
-		Groups: groups, TotalAssetCents: totalAsset, TotalLiabilityCents: totalLiability,
+		Groups: groups, MoneyBuckets: buckets, TotalAssetCents: totalAsset, TotalLiabilityCents: totalLiability,
 		NetAssetCents: totalAsset - totalLiability, ItemCount: len(items),
 		UpdatedAt: updatedAt, HasForeign: hasForeign,
+	}
+}
+
+// moneyBucketKey 返回资产所属四笔钱分桶；未标记风险且非保险的资产不归桶。
+func moneyBucketKey(item ItemView) string {
+	if domain.LedgerIsLiability(item.Category) {
+		return ""
+	}
+	if item.SubType == "insurance" {
+		return "insurance"
+	}
+	switch item.RiskType {
+	case domain.LedgerRiskCash, domain.LedgerRiskStable, domain.LedgerRiskLong:
+		return item.RiskType
+	default:
+		return ""
 	}
 }
 
@@ -202,17 +243,29 @@ func (s *Service) recomputeSnapshot(ctx context.Context, repo *repository.Reposi
 }
 
 // Snapshots 返回指定年份的月度快照（解密后）。
+// year == "all" 返回记账以来全部月份的月度快照，供总览资产趋势使用。
 func (s *Service) Snapshots(ctx context.Context, owner, year string) ([]SnapshotView, error) {
-	if year == "" {
-		year = s.now().UTC().Format("2006")
-	}
-	if len(year) != 4 {
-		return nil, bizerr.New(bizerr.CodeInvalidArgument, "年份格式应为 YYYY")
+	all := year == "all"
+	if !all {
+		if year == "" {
+			year = s.now().UTC().Format("2006")
+		}
+		if len(year) != 4 {
+			return nil, bizerr.New(bizerr.CodeInvalidArgument, "年份格式应为 YYYY")
+		}
 	}
 	if err := s.ensureConsent(ctx, s.repo, owner); err != nil {
 		return nil, err
 	}
-	rows, err := s.repo.ListSnapshots(ctx, owner, year+"-")
+	var (
+		rows []domain.LedgerSnapshot
+		err  error
+	)
+	if all {
+		rows, err = s.repo.ListAllSnapshots(ctx, owner)
+	} else {
+		rows, err = s.repo.ListSnapshots(ctx, owner, year+"-")
+	}
 	if err != nil {
 		return nil, err
 	}

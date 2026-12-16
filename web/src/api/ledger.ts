@@ -125,6 +125,8 @@ export interface LedgerSummaryGroup {
 
 export interface LedgerSummary {
   groups: LedgerSummaryGroup[]
+  /** 四笔钱分桶：活钱 / 稳健 / 长期 / 保险（仅资产，保险优先于风险标签）。 */
+  money_buckets?: LedgerMoneyBucket[]
   total_asset_cents: number
   total_liability_cents: number
   net_asset_cents: number
@@ -132,6 +134,16 @@ export interface LedgerSummary {
   updated_at: string
   has_foreign: boolean
   consent_required: boolean
+}
+
+/** 四笔钱分桶键：前三项沿用资产风险标签，保险按子类归集。 */
+export type MoneyBucketKey = 'cash' | 'stable' | 'long' | 'insurance'
+
+export interface LedgerMoneyBucket {
+  key: MoneyBucketKey | string
+  label: string
+  amount_cents: number
+  count: number
 }
 
 export interface LedgerItemList {
@@ -494,7 +506,7 @@ export async function deleteMember(id: number): Promise<void> {
 
 // ── 月度快照 ──────────────────────────────────────────────
 
-export async function listSnapshots(year: string): Promise<LedgerSnapshot[]> {
+export async function listSnapshots(year: string = 'all'): Promise<LedgerSnapshot[]> {
   const { data } = await http.get<ApiResponse<{ items: LedgerSnapshot[] }>>('/ledger/snapshots', {
     params: { year },
   })
