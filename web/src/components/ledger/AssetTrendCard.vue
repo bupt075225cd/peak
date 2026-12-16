@@ -58,45 +58,79 @@ function toggleCategory(key: AssetTrendCategory) {
 
 <template>
   <section
-    class="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_10px_30px_-24px_rgba(30,42,68,0.35)] sm:p-6"
+    class="rounded-3xl border border-slate-200/70 bg-white p-5 shadow-[0_20px_45px_-32px_rgba(30,42,68,0.4)] sm:p-7"
     data-test="asset-trend"
   >
-    <div class="flex items-center justify-between gap-3">
-      <h2 class="text-base font-semibold text-ink">资产趋势</h2>
-      <div class="relative">
-        <button
-          type="button"
-          class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-sm text-ink-soft transition-colors hover:bg-slate-50 hover:text-ink cursor-pointer"
-          :aria-expanded="rangeOpen"
-          data-test="asset-trend-range"
-          @click="rangeOpen = !rangeOpen"
-        >
-          {{ rangeLabel }}
-          <ChevronDown class="h-4 w-4" />
-        </button>
+    <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+      <div>
+        <h2 class="text-base font-semibold text-ink">资产趋势</h2>
+        <p class="mt-1 text-xs text-ink-faint">按月记录各类资产与负债变化，可切换时间范围与查看口径</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="relative">
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-ink-soft shadow-sm transition-colors hover:border-slate-300 hover:text-ledger-ink cursor-pointer"
+            :aria-expanded="rangeOpen"
+            data-test="asset-trend-range"
+            @click="rangeOpen = !rangeOpen"
+          >
+            {{ rangeLabel }}
+            <ChevronDown class="h-4 w-4" :class="rangeOpen ? 'rotate-180 transition-transform' : 'transition-transform'" />
+          </button>
+          <div
+            v-if="rangeOpen"
+            class="absolute right-0 top-full z-20 mt-1.5 w-32 overflow-hidden rounded-xl border border-slate-200/80 bg-white py-1 text-sm shadow-xl"
+            data-test="asset-trend-range-menu"
+          >
+            <button
+              v-for="item in RANGE_OPTIONS"
+              :key="item.key"
+              type="button"
+              class="flex w-full items-center justify-between px-3 py-2 text-left transition-colors hover:bg-slate-50 cursor-pointer"
+              :class="range === item.key ? 'font-medium text-ledger-ink' : 'text-ink-soft'"
+              :data-test="`asset-trend-range-${item.key}`"
+              @click="selectRange(item.key)"
+            >
+              {{ item.label }}
+              <Check v-if="range === item.key" class="h-3.5 w-3.5 text-ledger-ink" />
+            </button>
+          </div>
+        </div>
+
         <div
-          v-if="rangeOpen"
-          class="absolute right-0 top-full z-20 mt-1 w-28 overflow-hidden rounded-xl border border-slate-200/80 bg-white py-1 text-sm shadow-lg"
-          data-test="asset-trend-range-menu"
+          v-if="hasData"
+          class="inline-flex rounded-xl bg-slate-100 p-1"
+          data-test="asset-trend-mode"
         >
           <button
-            v-for="item in RANGE_OPTIONS"
-            :key="item.key"
             type="button"
-            class="block w-full px-3 py-2 text-left transition-colors hover:bg-slate-50 cursor-pointer"
-            :class="range === item.key ? 'font-medium text-ledger-ink' : 'text-ink-soft'"
-            :data-test="`asset-trend-range-${item.key}`"
-            @click="selectRange(item.key)"
+            class="rounded-lg px-4 py-1.5 text-sm transition-colors cursor-pointer"
+            :class="mode === 'all' ? 'bg-white font-medium text-ledger-ink shadow-sm' : 'text-ink-soft hover:text-ink'"
+            :aria-pressed="mode === 'all'"
+            data-test="asset-trend-mode-all"
+            @click="mode = 'all'"
           >
-            {{ item.label }}
+            全部
+          </button>
+          <button
+            type="button"
+            class="rounded-lg px-4 py-1.5 text-sm transition-colors cursor-pointer"
+            :class="mode === 'net' ? 'bg-white font-medium text-ledger-ink shadow-sm' : 'text-ink-soft hover:text-ink'"
+            :aria-pressed="mode === 'net'"
+            data-test="asset-trend-mode-net"
+            @click="mode = 'net'"
+          >
+            净资产
           </button>
         </div>
       </div>
     </div>
 
-    <div v-if="!hasData" class="mt-4">
+    <div v-if="!hasData" class="mt-5">
       <div
-        class="flex h-[260px] items-center justify-center rounded-xl border border-dashed border-slate-200"
+        class="flex h-[260px] items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/40"
         data-test="asset-trend-empty"
       >
         <p class="text-xs text-ink-faint">更新资产后会自动生成月度快照，这里将展示资产变化趋势</p>
@@ -106,7 +140,7 @@ function toggleCategory(key: AssetTrendCategory) {
     <template v-else>
       <div
         v-if="mode === 'all'"
-        class="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2"
+        class="mt-5 flex flex-wrap items-center gap-2"
         data-test="asset-trend-legend"
       >
         <button
@@ -115,8 +149,8 @@ function toggleCategory(key: AssetTrendCategory) {
           type="button"
           role="checkbox"
           :aria-checked="visible[item.key]"
-          class="inline-flex items-center gap-1.5 text-xs transition-opacity cursor-pointer"
-          :class="visible[item.key] ? 'text-ink-soft' : 'text-ink-faint opacity-60'"
+          class="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs transition-all cursor-pointer"
+          :class="visible[item.key] ? 'border-slate-200 bg-white text-ink-soft shadow-sm' : 'border-dashed border-slate-200 bg-slate-50 text-ink-faint'"
           :data-test="`asset-trend-toggle-${item.key}`"
           @click="toggleCategory(item.key)"
         >
@@ -124,9 +158,8 @@ function toggleCategory(key: AssetTrendCategory) {
             class="flex h-4 w-4 items-center justify-center rounded"
             :style="{
               backgroundColor: visible[item.key] ? item.color : '#FFFFFF',
-              borderColor: item.color,
+              border: visible[item.key] ? 'none' : `1px solid ${item.color}`,
             }"
-            :class="visible[item.key] ? '' : 'border'"
           >
             <Check v-if="visible[item.key]" class="h-3 w-3 text-white" :stroke-width="3" />
           </span>
@@ -134,31 +167,8 @@ function toggleCategory(key: AssetTrendCategory) {
         </button>
       </div>
 
-      <div class="relative mt-4 h-[300px] w-full" data-test="asset-trend-chart">
+      <div class="relative mt-5 h-[280px] w-full sm:h-[340px]" data-test="asset-trend-chart">
         <VChart class="h-full w-full" :option="option" autoresize />
-      </div>
-
-      <div class="mt-4 grid grid-cols-2 overflow-hidden rounded-lg border border-slate-200 text-sm" data-test="asset-trend-mode">
-        <button
-          type="button"
-          class="py-2 transition-colors cursor-pointer"
-          :class="mode === 'all' ? 'bg-white font-medium text-[#2E7BE6]' : 'bg-slate-50 text-ink-soft hover:text-ink'"
-          :aria-pressed="mode === 'all'"
-          data-test="asset-trend-mode-all"
-          @click="mode = 'all'"
-        >
-          全部
-        </button>
-        <button
-          type="button"
-          class="border-l border-slate-200 py-2 transition-colors cursor-pointer"
-          :class="mode === 'net' ? 'bg-white font-medium text-[#2E7BE6]' : 'bg-slate-50 text-ink-soft hover:text-ink'"
-          :aria-pressed="mode === 'net'"
-          data-test="asset-trend-mode-net"
-          @click="mode = 'net'"
-        >
-          净资产
-        </button>
       </div>
     </template>
   </section>

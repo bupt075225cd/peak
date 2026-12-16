@@ -1,16 +1,20 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ChevronRight } from 'lucide-vue-next'
+import { ChevronRight, Shield } from 'lucide-vue-next'
 import type { LedgerMoneyBucket } from '../../api/ledger'
-import { formatCents, MONEY_MASK } from '../../utils/money'
+import { formatCents, formatPercent, MONEY_MASK, share } from '../../utils/money'
 import MetricHelp from './MetricHelp.vue'
 
 // 四笔钱配置：活钱 / 稳健 / 长期三根期限柱 + 保险保障行。
-const props = defineProps<{
-  buckets: LedgerMoneyBucket[]
-  hidden: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    buckets: LedgerMoneyBucket[]
+    hidden: boolean
+    totalAssetCents?: number
+  }>(),
+  { totalAssetCents: 0 },
+)
 
 interface BucketConfig {
   key: 'cash' | 'stable' | 'long'
@@ -59,6 +63,7 @@ function amountOf(key: string): number {
 const columns = computed(() => BUCKET_CONFIGS.map((config) => ({ ...config, amount: amountOf(config.key) })))
 const maxAmount = computed(() => Math.max(...columns.value.map((column) => column.amount), 0))
 const insuranceAmount = computed(() => amountOf('insurance'))
+const hasShare = computed(() => props.totalAssetCents > 0)
 
 function barHeight(amount: number): string {
   if (amount <= 0 || maxAmount.value <= 0) return '0%'
@@ -68,24 +73,35 @@ function barHeight(amount: number): string {
 function amountText(amount: number): string {
   return props.hidden ? MONEY_MASK : formatCents(amount)
 }
+
+function shareText(amount: number): string {
+  if (!hasShare.value) return ''
+  return props.hidden ? MONEY_MASK : formatPercent(share(amount, props.totalAssetCents))
+}
 </script>
 
 <template>
   <section
-    class="flex h-full flex-col rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_10px_30px_-24px_rgba(30,42,68,0.35)] sm:p-6"
+    class="flex h-full flex-col rounded-3xl border border-slate-200/70 bg-white p-6 shadow-[0_20px_45px_-32px_rgba(30,42,68,0.4)] sm:p-7"
     data-test="money-buckets"
   >
-    <h2 class="text-base font-semibold text-ink">四笔钱配置</h2>
+    <div class="flex flex-wrap items-start justify-between gap-2">
+      <div>
+        <h2 class="text-base font-semibold text-ink">四笔钱配置</h2>
+        <p class="mt-1 text-xs text-ink-faint">按用钱期限把资产分成四笔，查看每笔钱的储备情况</p>
+      </div>
+    </div>
 
-    <div class="mt-5 grid flex-1 grid-cols-3 gap-2 sm:gap-4">
+    <div class="mt-5 grid flex-1 grid-cols-3 gap-3 sm:gap-4">
       <div
         v-for="column in columns"
         :key="column.key"
-        class="flex flex-col items-center"
+        class="flex min-w-0 flex-col rounded-2xl border border-slate-100 bg-slate-50/70 px-2.5 py-4 sm:px-4"
         :data-test="`money-bucket-${column.key}`"
       >
-        <div class="flex items-center gap-0.5">
-          <span class="text-sm font-medium" :style="{ color: column.color }">{{ column.label }}</span>
+        <div class="flex items-center justify-center gap-0.5">
+          <span class="h-2 w-2 rounded-full" :style="{ backgroundColor: column.color }" />
+          <span class="ml-1 text-sm font-medium" :style="{ color: column.color }">{{ column.label }}</span>
           <MetricHelp
             :test-key="`money-${column.key}`"
             :label="column.label"
@@ -95,47 +111,54 @@ function amountText(amount: number): string {
           />
         </div>
         <p
-          class="mt-2 text-center text-sm font-semibold tabular-nums text-ink"
+          class="mt-2.5 text-center text-sm font-semibold tabular-nums text-ink"
           :data-test="`money-bucket-amount-${column.key}`"
         >
-          {{ amountText(column.amount) }} 元
+          {{ amountText(column.amount) }}
+          <span class="text-[11px] font-normal text-ink-faint">元</span>
         </p>
-        <div class="mt-5 flex h-36 w-full items-end justify-center sm:h-40">
-          <div class="flex h-full w-[72%] items-end overflow-hidden rounded-t-md bg-[#F3F4F6]">
+        <p v-if="hasShare" class="mt-1 text-center text-[11px] tabular-nums text-ink-faint">
+          占资产 {{ shareText(column.amount) }}
+        </p>
+        <div class="mt-auto flex h-32 items-end justify-center pt-4 sm:h-40">
+          <div class="flex h-full w-10 items-end overflow-hidden rounded-t-lg bg-white/90 ring-1 ring-inset ring-slate-200/60 sm:w-12">
             <div
-              class="w-full rounded-t-md transition-all duration-500"
+              class="w-full rounded-t-lg transition-all duration-500"
               :style="{ height: barHeight(column.amount), backgroundColor: column.color }"
               :data-test="`money-bucket-bar-${column.key}`"
             />
           </div>
         </div>
-        <p class="mt-2 text-center text-xs text-ink-faint">{{ column.range }}</p>
+        <p class="mt-2.5 text-center text-xs text-ink-faint">{{ column.range }}</p>
       </div>
     </div>
 
     <RouterLink
       to="/ledger/items?category=investment"
-      class="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 transition-colors hover:border-slate-300"
+      class="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E8DFD2] bg-[#FBF8F3] px-4 py-3.5 transition-colors hover:border-[#D9CBB5] hover:bg-[#F8F3EA]"
       data-test="money-bucket-insurance"
     >
-      <div class="flex items-center gap-2">
-        <span class="text-sm font-medium text-[#A5814C]">保险</span>
-        <span
-          class="text-sm font-semibold tabular-nums text-ink"
-          data-test="money-bucket-amount-insurance"
-        >
-          {{ amountText(insuranceAmount) }} 元
+      <div class="flex items-center gap-2.5">
+        <span class="flex h-8 w-8 items-center justify-center rounded-xl bg-white text-[#A5814C] ring-1 ring-inset ring-[#E8DFD2]">
+          <Shield class="h-4 w-4" />
         </span>
+        <div>
+          <span class="text-sm font-medium text-[#8F6F3E]">保险</span>
+          <p class="text-sm font-semibold tabular-nums text-ink" data-test="money-bucket-amount-insurance">
+            {{ amountText(insuranceAmount) }}
+            <span class="text-[11px] font-normal text-ink-faint">元</span>
+          </p>
+        </div>
       </div>
-      <div class="flex items-center gap-1.5">
+      <div class="flex flex-wrap items-center gap-1.5">
         <span
           v-for="tag in INSURANCE_TAGS"
           :key="tag"
-          class="rounded-full bg-[#EEF5F2] px-2.5 py-1 text-[11px] text-[#5C8A7B]"
+          class="rounded-full bg-white/80 px-2.5 py-1 text-[11px] text-[#8C7552] ring-1 ring-inset ring-[#E8DFD2]"
         >
           {{ tag }}
         </span>
-        <ChevronRight class="h-4 w-4 text-ink-faint" />
+        <ChevronRight class="h-4 w-4 text-[#B6A17D]" />
       </div>
     </RouterLink>
   </section>

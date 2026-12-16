@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { Plus, ShieldCheck } from 'lucide-vue-next'
+import { ChevronDown, Plus, ShieldCheck } from 'lucide-vue-next'
 import AssetTrendCard from '../components/ledger/AssetTrendCard.vue'
 import LedgerConfirmDialog from '../components/ledger/LedgerConfirmDialog.vue'
 import LedgerSummaryCard from '../components/ledger/LedgerSummaryCard.vue'
@@ -179,18 +179,18 @@ async function confirmRemoveMember() {
 </script>
 
 <template>
-  <div class="min-h-screen bg-[#F7F8FA]">
-    <div class="mx-auto max-w-6xl px-6 py-8">
-      <header class="flex flex-wrap items-end justify-between gap-4">
+  <div class="min-h-screen bg-gradient-to-b from-[#F2F5FA] via-[#F7F8FA] to-[#F7F8FA]">
+    <div class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-9">
+      <header class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 class="text-2xl font-semibold tracking-tight text-ink">家庭资产总览</h1>
-          <p class="mt-1.5 text-sm text-ink-soft">每月更新一次，看清资产结构与家庭净资产的变化。</p>
+          <h1 class="text-2xl font-semibold tracking-tight text-ink sm:text-[28px]">家庭资产总览</h1>
+          <p class="mt-1.5 text-sm text-ink-soft">每月更新一次，看清资产配置与家庭净资产的变化。</p>
         </div>
         <div class="flex items-center gap-2">
           <!-- 更新资产的唯一入口：进入按分类逐项更新的流程 -->
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-slate-500/20 transition-colors hover:bg-[#2B3A5C] cursor-pointer"
+            class="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl bg-ledger-ink px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-ledger-ink/20 transition-all hover:-translate-y-0.5 hover:bg-[#2B3A5C] cursor-pointer sm:w-auto"
             data-test="open-update-assets"
             @click="router.push('/ledger/update')"
           >
@@ -201,7 +201,7 @@ async function confirmRemoveMember() {
       </header>
 
       <!-- 成员切换：全部 / 我 / 各成员；右侧进入家庭成员管理 -->
-      <div v-if="!consentGate" class="mt-6 animate-fade-up">
+      <div v-if="!consentGate" class="mt-5 animate-fade-up">
         <MemberBar
           :members="visibleMembers"
           :active="memberScope"
@@ -210,18 +210,18 @@ async function confirmRemoveMember() {
         />
       </div>
 
-      <p v-if="error" class="mt-4 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-ledger-up" data-test="dashboard-error">
+      <p v-if="error" class="mt-4 rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-ledger-up" data-test="dashboard-error">
         {{ error }}
       </p>
 
       <!-- 首次使用：隐私告知入口 -->
       <div
         v-if="consentGate"
-        class="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ledger-ink/15 bg-white px-5 py-4"
+        class="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-ledger-ink/10 bg-white p-5 shadow-[0_20px_45px_-32px_rgba(30,42,68,0.4)]"
         data-test="consent-banner"
       >
         <div class="flex items-start gap-3">
-          <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-ledger-mist text-ledger-ink">
+          <span class="flex h-10 w-10 items-center justify-center rounded-2xl bg-ledger-mist text-ledger-ink">
             <ShieldCheck class="h-4 w-4" />
           </span>
           <div>
@@ -238,18 +238,18 @@ async function confirmRemoveMember() {
         </button>
       </div>
 
-      <div v-if="loading" class="mt-6 space-y-4" data-test="dashboard-skeleton">
-        <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <div class="h-64 animate-pulse rounded-2xl bg-ledger-mist/70 lg:col-span-7" />
-          <div class="h-64 animate-pulse rounded-2xl bg-white lg:col-span-5" />
+      <div v-if="loading" class="mt-6 space-y-5" data-test="dashboard-skeleton">
+        <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <div class="h-[320px] animate-pulse rounded-3xl bg-ledger-ink/10 lg:col-span-5" />
+          <div class="h-[320px] animate-pulse rounded-3xl bg-white lg:col-span-7" />
         </div>
-        <div class="h-80 animate-pulse rounded-2xl bg-white" />
+        <div class="h-[420px] animate-pulse rounded-3xl bg-white" />
       </div>
 
-      <div v-else-if="view" class="mt-6 space-y-4">
-        <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      <div v-else-if="view" class="mt-6 space-y-5">
+        <div class="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-stretch">
           <!-- 总资产主卡：总资产 / 净资产 / 负债率 -->
-          <div class="lg:col-span-7 animate-fade-up">
+          <div class="lg:col-span-5 animate-fade-up">
             <LedgerSummaryCard
               :view="view"
               :full-total-asset-cents="fullTotalAsset"
@@ -262,8 +262,8 @@ async function confirmRemoveMember() {
           </div>
 
           <!-- 四笔钱配置 -->
-          <div class="lg:col-span-5 animate-fade-up">
-            <MoneyBucketsCard :buckets="moneyBuckets" :hidden="hidden" />
+          <div class="lg:col-span-7 animate-fade-up">
+            <MoneyBucketsCard :buckets="moneyBuckets" :hidden="hidden" :total-asset-cents="fullTotalAsset" />
           </div>
         </div>
 
@@ -274,22 +274,34 @@ async function confirmRemoveMember() {
       </div>
 
       <!-- 隐私状态 -->
-      <footer class="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/70 bg-white px-5 py-3.5">
-        <button
-          type="button"
-          class="inline-flex items-center gap-1.5 text-xs text-ink-soft transition-colors hover:text-ledger-ink cursor-pointer"
-          data-test="privacy-badge"
-          @click="privacyOpen = !privacyOpen"
+      <footer class="mt-6 overflow-hidden rounded-3xl border border-slate-200/70 bg-white/90 shadow-[0_20px_45px_-34px_rgba(30,42,68,0.35)] backdrop-blur">
+        <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+          <button
+            type="button"
+            class="inline-flex items-center gap-2 text-xs text-ink-soft transition-colors hover:text-ledger-ink cursor-pointer"
+            data-test="privacy-badge"
+            @click="privacyOpen = !privacyOpen"
+          >
+            <span class="flex h-7 w-7 items-center justify-center rounded-full bg-ledger-down/10 text-ledger-down">
+              <ShieldCheck class="h-4 w-4" />
+            </span>
+            <span class="font-medium">隐私保护已开启</span>
+            <ChevronDown class="h-3.5 w-3.5 text-ink-faint transition-transform" :class="privacyOpen ? 'rotate-180' : ''" />
+          </button>
+          <div class="flex items-center gap-4 text-xs">
+            <RouterLink to="/ledger/items" class="text-ink-soft transition-colors hover:text-ledger-ink">资产组成</RouterLink>
+            <span class="h-3 w-px bg-slate-200" />
+            <RouterLink to="/ledger/items" class="text-ink-faint transition-colors hover:text-ink-soft">数据导出与注销</RouterLink>
+          </div>
+        </div>
+        <div
+          v-if="privacyOpen"
+          class="border-t border-slate-100 bg-slate-50/50 px-5 py-4 text-xs leading-relaxed text-ink-soft animate-fade-up"
         >
-          <ShieldCheck class="h-3.5 w-3.5 text-ledger-down" />
-          隐私保护已开启
-        </button>
-        <RouterLink to="/ledger/items" class="text-xs text-ink-faint hover:text-ink-soft">数据导出与注销</RouterLink>
+          金额、名称、备注与成员昵称均为 AES-256-GCM 密文，密钥按用户独立派生且不落库；业务表只保存不可逆伪名。
+          注销账本后密钥被销毁，密文永久不可解。浏览器不会保存任何金额，切到后台会自动隐藏。
+        </div>
       </footer>
-      <div v-if="privacyOpen" class="mt-2 rounded-2xl border border-slate-200/70 bg-white px-5 py-4 text-xs leading-relaxed text-ink-soft animate-fade-up">
-        金额、名称、备注与成员昵称均为 AES-256-GCM 密文，密钥按用户独立派生且不落库；业务表只保存不可逆伪名。
-        注销账本后密钥被销毁，密文永久不可解。浏览器不会保存任何金额，切到后台会自动隐藏。
-      </div>
     </div>
 
     <PrivacyConsentDialog
