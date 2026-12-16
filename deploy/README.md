@@ -245,24 +245,53 @@ docker compose --env-file .env.production -f docker-compose.prod.yml ps
 ### HTTPS / TLS 证书
 
 `web/nginx.conf` 从容器内 `/etc/nginx/certs/fullchain.pem` 与 `/etc/nginx/certs/privkey.pem` 读取证书；
-`docker-compose.prod.yml` 默认把宿主机 `./deploy/certs`（可用 `TLS_CERT_DIR` 覆盖）挂载为该目录。
+`docker-compose.prod.yml` 默认把宿主机 `./deploy/certs`（可用 `.env.production` 的 `TLS_CERT_DIR` 覆盖）挂载为该目录。
+
+#### 用 deploy-to-host.sh 部署（自动创建目录并放入证书）
+
+`deploy-to-host.sh` 已集成证书准备：部署前自动在目标主机创建证书目录（默认 `/opt/peak/deploy/certs`，
+若 `.env.production` 设置了 `TLS_CERT_DIR` 则按其路径），上传证书与私钥并设置权限（目录 700、私钥 600、证书 644）。
 
 ```bash
-# 在部署机（证书私钥勿入库、勿提交，deploy/certs/ 已在 .gitignore）
+# 方式 A：在本地仓库 deploy/certs/ 放置证书（目录已 .gitignore，勿提交私钥）
 mkdir -p deploy/certs
-# 方式 A：证书签发机构已提供证书文件，直接放置并确认权限
 cp fullchain.pem deploy/certs/fullchain.pem
 cp privkey.pem   deploy/certs/privkey.pem
-chmod 600 deploy/certs/privkey.pem
+./deploy/deploy-to-host.sh root@<host>
 
-# 方式 B：Let's Encrypt（DNS-01 签发，不占用 80 端口）
-certbot certonly --manual --preferred-challenges dns -d <域名>
-cp /etc/letsencrypt/live/<域名>/fullchain.pem deploy/certs/fullchain.pem
-cp /etc/letsencrypt/live/<域名>/privkey.pem   deploy/certs/privkey.pem
+# 方式 B：不放到仓库目录，用 --cert/--key 显式指定本地文件
+./deploy/deploy-to-host.sh --cert /path/fullchain.pem --key /path/privkey.pem root@<host>
+
+# 方式 C：证书已在目标主机上（如远端 certbot 自动续签），跳过上传并复用
+./deploy/deploy-to-host.sh --skip-cert-upload root@<host>
 ```
 
-放置证书后启动/重建 `web` 容器；续签证书后执行
-`docker compose --env-file .env.production -f docker-compose.prod.yml exec web nginx -s reload` 热加载。
+脚本上传前会用 `openssl` 校验证书格式、私钥未加密且证书与私钥匹配；本地默认证书不存在但目标主机已有证书时也会自动复用。
+若手动执行 `docker compose`（不走脚本），请按上面路径自行将证书放到 `TLS_CERT_DIR`（默认部署机 `/opt/peak/deploy/certs/`）。
+
+#### 如何获取证书
+
+1. **云厂商免费 DV 证书（阿里云/腾讯云等控制台申请，最省事）**
+   - 在 SSL 证书控制台申请免费 DV 证书并完成域名所有权验证；
+   - 下载 **Nginx 格式**压缩包，得到 `*.pem`（含服务器证书与中间证书，作为 `fullchain.pem`）与 `*.key`（作为 `privkey.pem`）。
+   - 域名解析需指向部署服务器；若服务器在中国大陆且绑定域名对外提供 80/443 访问，需先完成 ICP 备案。
+2. **Let's Encrypt 免费证书（90 天有效期，可用 DNS-01 签发，不依赖 80 端口）**
+   ```bash
+   # 在能执行 DNS TXT 验证的机器上安装 certbot（如 apt install certbot）
+   certbot certonly --manual --preferred-challenges dns -d <域名>
+   # 按提示在域名解析添加 TXT 记录 _acme-challenge.<域名>，等待生效后回车
+   # 产物：
+   #   /etc/letsencrypt/live/<域名>/fullchain.pem
+   #   /etc/letsencrypt/live/<域名>/privkey.pem
+   ```
+   `fullchain.pem` 已包含中间证书，直接作为证书文件使用。当前 web 容器占用 80/443，`--standalone` 或需要 80 端口的 `--webroot` 会失败；
+   推荐使用 DNS-01（或云厂商 DNS API 插件/acme.sh 自动续签），续签后替换 `deploy/certs/` 里的文件并重新运行
+   `deploy-to-host.sh`（或远端续签场景执行 `docker compose --env-file .env.production -f docker-compose.prod.yml exec web nginx -s reload` 热加载）。
+3. **仅本地测试可自签（浏览器会提示警告，禁止用于生产）**
+   ```bash
+   openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+     -keyout privkey.pem -out fullchain.pem -subj "/CN=localhost"
+   ```
 
 验证：
 
