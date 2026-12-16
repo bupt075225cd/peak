@@ -1,18 +1,38 @@
 <script setup lang="ts">
-import { Download, ShieldCheck, Trash2 } from 'lucide-vue-next'
+import { ref } from 'vue'
+import { Download, ShieldCheck, Trash2, Upload } from 'lucide-vue-next'
 import type { LedgerDeletion } from '../../api/ledger'
 import { formatDate } from '../../utils/money'
 
 defineProps<{
   deletion: LedgerDeletion | null
   exporting: boolean
+  importing: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'export'): void
+  (e: 'import-file', file: File): void
   (e: 'open-deletion'): void
   (e: 'cancel-deletion'): void
 }>()
+
+const fileInput = ref<HTMLInputElement | null>(null)
+
+function pickImportFile(): void {
+  const input = fileInput.value
+  if (!input) return
+  input.value = ''
+  input.click()
+}
+
+function onFileChange(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  emit('import-file', file)
+  input.value = ''
+}
 </script>
 
 <template>
@@ -25,7 +45,7 @@ const emit = defineEmits<{
         <div>
           <h2 class="text-sm font-semibold text-ink">数据与隐私</h2>
           <p class="mt-0.5 max-w-xl text-xs leading-relaxed text-ink-faint">
-            你可以随时导出全部账本数据（可携带权），或注销账本。导出与注销都会写入不可篡改的审计日志，且需要重新验证身份。
+            你可以随时导出全部账本数据（可携带权）、从导出文件导入恢复，或注销账本。导出、导入与注销都会写入不可篡改的审计日志，且需要重新验证身份。
           </p>
         </div>
       </div>
@@ -33,7 +53,25 @@ const emit = defineEmits<{
         <button
           type="button"
           class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-ink-soft transition-colors hover:border-ledger-ink/30 hover:text-ledger-ink disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-          :disabled="exporting"
+          :disabled="importing || exporting"
+          data-test="import-data"
+          @click="pickImportFile"
+        >
+          <Upload class="h-4 w-4" />
+          {{ importing ? '导入中…' : '导入恢复' }}
+        </button>
+        <input
+          ref="fileInput"
+          type="file"
+          accept=".json,application/json"
+          class="hidden"
+          data-test="import-file-input"
+          @change="onFileChange"
+        />
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-ink-soft transition-colors hover:border-ledger-ink/30 hover:text-ledger-ink disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+          :disabled="exporting || importing"
           data-test="export-data"
           @click="emit('export')"
         >

@@ -22,6 +22,7 @@ import {
   getMeta,
   getReturns,
   getSummary,
+  importLedger,
   isReauthRequired,
   listCashFlows,
   listItems,
@@ -247,6 +248,33 @@ describe('隐私接口', () => {
     const result = await exportLedger()
     expect(result.filename).toBe('家庭账本.json')
     expect(result.blob.size).toBeGreaterThan(0)
+  })
+
+  it('导入恢复提交解析后的 JSON 与模式参数', async () => {
+    const result = {
+      mode: 'replace',
+      items: 2,
+      members: 1,
+      snapshots: 1,
+      valuations: 0,
+      cash_flows: 0,
+      cashflow_items: 1,
+      cashflow_entries: 0,
+    }
+    httpPost.mockResolvedValueOnce(ok(result))
+    await expect(importLedger('{"exported_at":"2026-03-15T00:00:00Z","items":[]}', 'replace')).resolves.toEqual(result)
+    expect(httpPost).toHaveBeenCalledWith(
+      '/ledger/privacy/import',
+      { exported_at: '2026-03-15T00:00:00Z', items: [] },
+      { params: { mode: 'replace' }, timeout: 60000 },
+    )
+  })
+
+  it('导入文件不是有效 JSON 时返回明确错误', async () => {
+    await expect(importLedger('{bad')).rejects.toMatchObject({
+      response: { status: 400, data: { message: '导入文件不是有效的 JSON 文件' } },
+    })
+    expect(httpPost).not.toHaveBeenCalled()
   })
 
   it('注销状态查询、申请、撤销与立即清除', async () => {

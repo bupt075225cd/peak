@@ -399,6 +399,71 @@ func TestExportRequiresFreshToken(t *testing.T) {
 	}
 }
 
+func TestImportRequiresFreshTokenAndRestores(t *testing.T) {
+	e := setup(t)
+	e.consent(t, 9)
+	e.createItem(t, 9, "基金账户", 900_000)
+
+	w, _ := e.call(t, http.MethodGet, "/api/ledger/privacy/export", 9, nowIat(), nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("export = %d %s", w.Code, w.Body.String())
+	}
+	exportRaw := append([]byte(nil), w.Body.Bytes()...)
+
+	w, resp := e.call(t, http.MethodPost, "/api/ledger/privacy/import", 9, "", json.RawMessage(exportRaw))
+	if w.Code != http.StatusPreconditionRequired || resp.Code != 1007 {
+		t.Fatalf("import without iat = %d/%d, want 428/1007", w.Code, resp.Code)
+	}
+	stale := strconv.FormatInt(time.Now().Add(-time.Hour).Unix(), 10)
+	w, _ = e.call(t, http.MethodPost, "/api/ledger/privacy/import", 9, stale, json.RawMessage(exportRaw))
+	if w.Code != http.StatusPreconditionRequired {
+		t.Fatalf("import with stale iat = %d, want 428", w.Code)
+	}
+	w, _ = e.call(t, http.MethodPost, "/api/ledger/privacy/import?mode=bad", 9, nowIat(), json.RawMessage(exportRaw))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("import bad mode = %d, want 400", w.Code)
+	}
+	// 未同意告知的其他用户不能借用导出文件导入。
+	w, _ = e.call(t, http.MethodPost, "/api/ledger/privacy/import", 10, nowIat(), json.RawMessage(exportRaw))
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("import without consent = %d, want 403", w.Code)
+	}
+	w, _ = e.call(t, http.MethodPost, "/api/ledger/privacy/import", 9, nowIat(), json.RawMessage(`{"items":[]}`))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("import invalid payload = %d, want 400", w.Code)
+	}
+
+	e.createItem(t, 9, "多余资产", 100_000)
+	w, resp = e.call(t, http.MethodPost, "/api/ledger/privacy/import?mode=replace", 9, nowIat(), json.RawMessage(exportRaw))
+	if w.Code != http.StatusOK {
+		t.Fatalf("import = %d %s", w.Code, w.Body.String())
+	}
+	var result struct {
+		Mode  string `json:"mode"`
+		Items int    `json:"items"`
+	}
+	if err := json.Unmarshal(resp.Data, &result); err != nil {
+		t.Fatalf("decode import result: %v", err)
+	}
+	if result.Mode != "replace" || result.Items != 1 {
+		t.Fatalf("import result = %+v", result)
+	}
+
+	_, resp = e.call(t, http.MethodGet, "/api/ledger/items", 9, "", nil)
+	var list struct {
+		Items []struct {
+			Name string `json:"name"`
+		} `json:"items"`
+		Total int `json:"total"`
+	}
+	if err := json.Unmarshal(resp.Data, &list); err != nil {
+		t.Fatalf("decode items: %v", err)
+	}
+	if list.Total != 1 || len(list.Items) != 1 || list.Items[0].Name != "基金账户" {
+		t.Fatalf("items after import = %+v", list)
+	}
+}
+
 func TestMembersLifecycle(t *testing.T) {
 	e := setup(t)
 	e.consent(t, 7)

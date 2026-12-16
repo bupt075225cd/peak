@@ -87,6 +87,9 @@ const removeError = ref('')
 
 const {
   exporting,
+  importing,
+  importError,
+  importNotice,
   deletion,
   deletionOpen,
   deletionBusy,
@@ -96,10 +99,51 @@ const {
   reauthAction,
   loadDeletion,
   handleExport,
+  handleImport,
   handleDeletion,
   handleCancelDeletion,
   onReauthSuccess,
-} = useLedgerPrivacyActions()
+} = useLedgerPrivacyActions({ onImported: refreshAfterImport })
+
+const importFile = ref<File | null>(null)
+
+function readFileText(file: File): Promise<string> {
+  if (typeof file.text === 'function') return file.text()
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result ?? ''))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsText(file)
+  })
+}
+
+function onImportFile(file: File): void {
+  importError.value = ''
+  importNotice.value = ''
+  importFile.value = file
+}
+
+async function confirmImport(): Promise<void> {
+  const file = importFile.value
+  if (!file || importing.value) return
+  importFile.value = null
+  try {
+    const raw = await readFileText(file)
+    await handleImport(raw, 'replace')
+  } catch (err) {
+    console.error('读取导入文件失败', err)
+    importError.value = errorMessage(err, '读取导入文件失败')
+  }
+}
+
+async function refreshAfterImport(): Promise<void> {
+  if (memberFilter.value !== '') memberFilter.value = ''
+  try {
+    await Promise.all([reload(), loadSummary(), loadMembers()])
+  } catch (err) {
+    console.error('刷新导入后的账本失败', err)
+  }
+}
 
 onMounted(bootstrap)
 
@@ -396,11 +440,18 @@ async function confirmRemove() {
       </div>
 
       <p
-        v-if="error || privacyError"
+        v-if="error || privacyError || importError"
         class="mt-4 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-ledger-up"
         data-test="items-error"
       >
-        {{ error || privacyError }}
+        {{ error || privacyError || importError }}
+      </p>
+      <p
+        v-if="importNotice"
+        class="mt-4 rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm text-emerald-700"
+        data-test="import-notice"
+      >
+        {{ importNotice }}
       </p>
 
       <div v-if="loading" class="mt-4 space-y-2" data-test="items-skeleton">
@@ -444,13 +495,15 @@ async function confirmRemove() {
       <LedgerPrivacyPanel
         :deletion="deletion"
         :exporting="exporting"
+        :importing="importing"
         @export="handleExport"
+        @import-file="onImportFile"
         @open-deletion="deletionOpen = true"
         @cancel-deletion="handleCancelDeletion"
       />
 
       <p class="mt-6 text-center text-[11px] text-ink-faint">
-        金额不进浏览器存储，页面切到后台会自动隐藏；删除与导出都会写入审计日志。
+        金额不进浏览器存储，页面切到后台会自动隐藏；删除、导出与导入都会写入审计日志。
       </p>
     </div>
 
@@ -464,6 +517,18 @@ async function confirmRemove() {
       :error="removeError"
       @close="removeTarget = null"
       @confirm="confirmRemove"
+    />
+
+    <LedgerConfirmDialog
+      v-if="importFile"
+      title="导入并恢复账本？"
+      :message="`将使用「${importFile.name}」覆盖当前账本中的资产条目、成员、市值校准、资金流水、年度现金流与快照；投资组合资产与交易不受影响。该操作不可撤销。`"
+      confirm-text="确认导入"
+      danger
+      :busy="importing"
+      :error="importError"
+      @close="importFile = null"
+      @confirm="confirmImport"
     />
 
     <PrivacyConsentDialog

@@ -360,6 +360,114 @@ func TestDeleteAllItems(t *testing.T) {
 	}
 }
 
+func TestClearLedgerDataPreservesPrivacyRecords(t *testing.T) {
+	r := newRepo(t)
+	ctx := context.Background()
+	owner := "owner-clear"
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	if err := r.CreateKeyring(ctx, &domain.LedgerKeyring{OwnerRef: owner, Salt: []byte("salt"), KeyVersion: 1}); err != nil {
+		t.Fatalf("keyring: %v", err)
+	}
+	if err := r.CreateItem(ctx, sampleItem(owner)); err != nil {
+		t.Fatalf("item: %v", err)
+	}
+	if err := r.CreateItem(ctx, sampleItem("owner-other")); err != nil {
+		t.Fatalf("other item: %v", err)
+	}
+	if err := r.CreateMember(ctx, &domain.LedgerMember{OwnerRef: owner, RowUID: "m", KeyVersion: 1, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatalf("member: %v", err)
+	}
+	if err := r.UpsertSnapshot(ctx, &domain.LedgerSnapshot{OwnerRef: owner, Period: "2026-01", PayloadCipher: []byte("p"), KeyVersion: 1, UpdatedAt: now}); err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	if err := r.UpsertValuation(ctx, &domain.LedgerValuation{
+		OwnerRef: owner, RowUID: "v", ValueDate: "2026-01-01", ValueCipher: []byte("a"),
+		KeyVersion: 1, RowMAC: []byte("m"), CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("valuation: %v", err)
+	}
+	if err := r.CreateCashFlow(ctx, &domain.LedgerCashFlow{
+		OwnerRef: owner, RowUID: "f", FlowDate: "2026-01-01", Direction: domain.LedgerFlowIn,
+		AmountCipher: []byte("a"), NoteCipher: []byte("n"), KeyVersion: 1, RowMAC: []byte("m"),
+		CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("cash flow: %v", err)
+	}
+	if err := r.CreateCashflowItem(ctx, &domain.LedgerCashflowItem{
+		OwnerRef: owner, RowUID: "ci", Year: "2026", Direction: domain.CashflowDirectionIncome,
+		Kind: domain.CashflowKindSalary, Frequency: domain.CashflowFrequencyMonthly,
+		NameCipher: []byte("n"), AmountCipher: []byte("a"), KeyVersion: 1, Version: 1,
+		CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("cashflow item: %v", err)
+	}
+	if err := r.CreateCashflowEntry(ctx, &domain.LedgerCashflowEntry{
+		OwnerRef: owner, RowUID: "ce", ItemID: 1, Direction: domain.CashflowDirectionIncome,
+		Month: "2026-01", AmountCipher: []byte("a"), NoteCipher: []byte("n"),
+		KeyVersion: 1, Version: 1, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("cashflow entry: %v", err)
+	}
+	if err := r.CreateCashflowAutoRecord(ctx, &domain.LedgerCashflowAutoRecord{
+		OwnerRef: owner, ItemID: 1, Month: "2026-01", CreatedAt: now,
+	}); err != nil {
+		t.Fatalf("auto record: %v", err)
+	}
+	if err := r.AppendAudit(ctx, owner, "item.create", "item", "1", ""); err != nil {
+		t.Fatalf("audit: %v", err)
+	}
+	if err := r.CreateConsent(ctx, &domain.LedgerConsent{OwnerRef: owner, PolicyVersion: "v1", ConsentedAt: now}); err != nil {
+		t.Fatalf("consent: %v", err)
+	}
+	if err := r.UpsertDeletion(ctx, &domain.LedgerDeletionRequest{OwnerRef: owner, Status: domain.LedgerDeletionPending, RequestedAt: now, ExecuteAfter: now}); err != nil {
+		t.Fatalf("deletion: %v", err)
+	}
+
+	if err := r.ClearLedgerData(ctx, owner); err != nil {
+		t.Fatalf("clear: %v", err)
+	}
+	if n, _ := r.CountItems(ctx, owner); n != 0 {
+		t.Fatalf("items left: %d", n)
+	}
+	if n, _ := r.CountMembers(ctx, owner); n != 0 {
+		t.Fatalf("members left: %d", n)
+	}
+	if snaps, _ := r.ListAllSnapshots(ctx, owner); len(snaps) != 0 {
+		t.Fatalf("snapshots left: %d", len(snaps))
+	}
+	if n, _ := r.CountValuations(ctx, owner); n != 0 {
+		t.Fatalf("valuations left: %d", n)
+	}
+	if n, _ := r.CountCashFlows(ctx, owner); n != 0 {
+		t.Fatalf("cash flows left: %d", n)
+	}
+	if rows, _ := r.ListCashflowItems(ctx, owner); len(rows) != 0 {
+		t.Fatalf("cashflow items left: %d", len(rows))
+	}
+	if rows, _ := r.ListAllCashflowEntries(ctx, owner); len(rows) != 0 {
+		t.Fatalf("cashflow entries left: %d", len(rows))
+	}
+	if rows, _ := r.ListCashflowAutoRecords(ctx, owner, "2026"); len(rows) != 0 {
+		t.Fatalf("auto records left: %d", len(rows))
+	}
+	if other, _ := r.CountItems(ctx, "owner-other"); other != 1 {
+		t.Fatalf("other owner items = %d, want 1", other)
+	}
+	if keyring, _ := r.GetKeyring(ctx, owner); keyring == nil {
+		t.Fatal("keyring must be preserved")
+	}
+	if consent, _ := r.GetConsent(ctx, owner, "v1"); consent == nil {
+		t.Fatal("consent must be preserved")
+	}
+	if deletion, _ := r.GetDeletion(ctx, owner); deletion == nil {
+		t.Fatal("deletion request must be preserved")
+	}
+	if logs, _ := r.ListAuditLogs(ctx, owner); len(logs) == 0 {
+		t.Fatal("audit logs must be preserved")
+	}
+}
+
 func TestValuationCRUDAndUpsert(t *testing.T) {
 	r := newRepo(t)
 	ctx := context.Background()

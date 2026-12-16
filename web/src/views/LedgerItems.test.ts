@@ -17,6 +17,7 @@ const {
   updateItem,
   deleteItem,
   exportLedger,
+  importLedger,
   getDeletion,
   requestDeletion,
   cancelDeletion,
@@ -35,6 +36,7 @@ const {
   updateItem: vi.fn(),
   deleteItem: vi.fn(),
   exportLedger: vi.fn(),
+  importLedger: vi.fn(),
   getDeletion: vi.fn(),
   requestDeletion: vi.fn(),
   cancelDeletion: vi.fn(),
@@ -58,6 +60,7 @@ vi.mock('../api/ledger', async () => {
     updateItem,
     deleteItem,
     exportLedger,
+    importLedger,
     getDeletion,
     requestDeletion,
     cancelDeletion,
@@ -162,7 +165,7 @@ beforeEach(() => {
   resetLedgerMetaCache()
   sessionStorage.clear()
   useLedgerPrivacy().show()
-  Object.values({ getMeta, getConsent, acceptConsent, listMembers, listItems, getSummary, createItem, updateItem, deleteItem, exportLedger, getDeletion, requestDeletion, cancelDeletion, downloadBlob, watermarkDataURL, getMe, passwordLogin }).forEach((fn) => fn.mockReset())
+  Object.values({ getMeta, getConsent, acceptConsent, listMembers, listItems, getSummary, createItem, updateItem, deleteItem, exportLedger, importLedger, getDeletion, requestDeletion, cancelDeletion, downloadBlob, watermarkDataURL, getMe, passwordLogin }).forEach((fn) => fn.mockReset())
 
   getMeta.mockResolvedValue(meta)
   getConsent.mockResolvedValue({ policy_version: 'v1', required: false, consented_at: '2026-10-01T00:00:00Z' })
@@ -175,6 +178,16 @@ beforeEach(() => {
   updateItem.mockResolvedValue({ ...item, version: 2 })
   deleteItem.mockResolvedValue(undefined)
   exportLedger.mockResolvedValue({ blob: new Blob(['{}']), filename: '账本.json' })
+  importLedger.mockResolvedValue({
+    mode: 'replace',
+    items: 2,
+    members: 1,
+    snapshots: 1,
+    valuations: 0,
+    cash_flows: 0,
+    cashflow_items: 1,
+    cashflow_entries: 0,
+  })
   requestDeletion.mockResolvedValue({
     status: 'pending',
     requested_at: '2026-10-23T00:00:00Z',
@@ -376,6 +389,84 @@ describe('LedgerItems.vue 明细', () => {
 
     expect(exportLedger).toHaveBeenCalledTimes(2)
     expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), '账本.json')
+  })
+
+  it('导入恢复需二次确认，成功后刷新数据并展示提示', async () => {
+    const wrapper = await mountView()
+    const input = wrapper.find('[data-test="import-file-input"]')
+    const raw = '{"exported_at":"2026-03-15T00:00:00Z","items":[]}'
+    const file = { name: '家庭资产账本-导出-20260315.json', text: async () => raw } as unknown as File
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+    await input.trigger('change')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('导入并恢复账本？')
+    expect(wrapper.text()).toContain('覆盖当前账本')
+    listItems.mockClear()
+    getSummary.mockClear()
+    listMembers.mockClear()
+
+    await wrapper.find('[data-test="confirm-action"]').trigger('click')
+    await flushPromises()
+
+    expect(importLedger).toHaveBeenCalledWith(raw, 'replace')
+    expect(listItems).toHaveBeenCalled()
+    expect(getSummary).toHaveBeenCalled()
+    expect(listMembers).toHaveBeenCalled()
+    expect(wrapper.find('[data-test="import-notice"]').text()).toContain('已恢复 2 条资产记录')
+    expect(wrapper.text()).not.toContain('导入并恢复账本？')
+  })
+
+  it('导入遇到 428 时弹出重认证，验证成功后自动重试并刷新', async () => {
+    importLedger.mockRejectedValueOnce({ response: { status: 428 } })
+    const wrapper = await mountView()
+    const input = wrapper.find('[data-test="import-file-input"]')
+    const file = { name: '备份.json', text: async () => '{"exported_at":"2026-03-15T00:00:00Z"}' } as unknown as File
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+    await input.trigger('change')
+    await flushPromises()
+    await wrapper.find('[data-test="confirm-action"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('重新验证身份')
+    await wrapper.findComponent(ReauthDialog).vm.$emit('success')
+    await flushPromises()
+
+    expect(importLedger).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-test="import-notice"]').exists()).toBe(true)
+  })
+
+  it('导入失败展示服务端错误信息', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    importLedger.mockRejectedValueOnce({
+      response: { status: 400, data: { message: '导入文件不是有效的账本导出 JSON' } },
+    })
+    const wrapper = await mountView()
+    const input = wrapper.find('[data-test="import-file-input"]')
+    const file = { name: '损坏.json', text: async () => '{}' } as unknown as File
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+    await input.trigger('change')
+    await flushPromises()
+    await wrapper.find('[data-test="confirm-action"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="items-error"]').text()).toContain('导入文件不是有效的账本导出 JSON')
+    errorSpy.mockRestore()
+  })
+
+  it('读取导入文件失败时展示错误', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const wrapper = await mountView()
+    const input = wrapper.find('[data-test="import-file-input"]')
+    const file = { name: '坏文件.json', text: async () => Promise.reject(new Error('read failed')) } as unknown as File
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+    await input.trigger('change')
+    await flushPromises()
+    await wrapper.find('[data-test="confirm-action"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="items-error"]').text()).toContain('读取导入文件失败')
+    errorSpy.mockRestore()
   })
 
   it('申请注销后展示冷静期提示', async () => {

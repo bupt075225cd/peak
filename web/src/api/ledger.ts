@@ -917,6 +917,40 @@ export async function exportLedger(): Promise<{ blob: Blob; filename: string }> 
   }
 }
 
+export type LedgerImportMode = 'replace' | 'merge'
+
+export interface LedgerImportResult {
+  mode: LedgerImportMode
+  items: number
+  members: number
+  snapshots: number
+  valuations: number
+  cash_flows: number
+  cashflow_items: number
+  cashflow_entries: number
+}
+
+/**
+ * 从导出的 JSON 文件文本恢复账本：需新鲜令牌，服务端重新加密后写入。
+ * 覆盖模式会清空导出范围内的现有数据（投资组合资产与交易不受影响）。
+ */
+export async function importLedger(
+  raw: string,
+  mode: LedgerImportMode = 'replace',
+): Promise<LedgerImportResult> {
+  let payload: unknown
+  try {
+    payload = JSON.parse(raw)
+  } catch {
+    throw { response: { status: 400, data: { message: '导入文件不是有效的 JSON 文件' } } }
+  }
+  const { data } = await http.post<ApiResponse<LedgerImportResult>>('/ledger/privacy/import', payload, {
+    params: { mode },
+    timeout: 60000,
+  })
+  return data.data as LedgerImportResult
+}
+
 export function parseFilename(disposition?: string): string | null {
   if (!disposition) return null
   const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(disposition)

@@ -5,6 +5,7 @@
 package handler
 
 import (
+	"io"
 	"net/url"
 	"strconv"
 	"strings"
@@ -49,6 +50,7 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 		api.GET("/privacy/consent", h.consentStatus)
 		api.POST("/privacy/consent", h.acceptConsent)
 		api.GET("/privacy/export", h.export)
+		api.POST("/privacy/import", h.importData)
 		api.GET("/privacy/deletion", h.deletionStatus)
 		api.POST("/privacy/deletion", h.requestDeletion)
 		api.DELETE("/privacy/deletion", h.cancelDeletion)
@@ -320,6 +322,36 @@ func (h *Handler) export(c *gin.Context) {
 	}
 	c.Header("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(filename))
 	c.Data(200, "application/json; charset=utf-8", payload)
+}
+
+// maxImportBytes 导入 JSON 大小上限（导出文件为明文 JSON，正常远小于该值）。
+const maxImportBytes = 20 << 20
+
+// importData 从导出 JSON 恢复账本：涉及敏感数据写入，要求新鲜令牌（重认证）。
+func (h *Handler) importData(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	if err := h.requireFresh(c); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(c.Request.Body, maxImportBytes+1))
+	if err != nil {
+		httpx.Fail(c, errors.New(errors.CodeInvalidArgument, "读取导入文件失败"))
+		return
+	}
+	if len(raw) > maxImportBytes {
+		httpx.Fail(c, errors.New(errors.CodeInvalidArgument, "导入文件过大"))
+		return
+	}
+	result, err := h.svc.Import(c.Request.Context(), owner, traceID(c), raw, c.Query("mode"))
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, result)
 }
 
 func (h *Handler) deletionStatus(c *gin.Context) {
