@@ -29,6 +29,10 @@ function buildRouter() {
       { path: '/list', name: 'list', component: { template: '<div>list-page</div>' } },
       { path: '/poetry', name: 'poetry-dashboard', component: { template: '<div>poetry-page</div>' } },
       { path: '/poetry/list', name: 'poetry-list', component: { template: '<div>poetry-list-page</div>' } },
+      { path: '/ledger', name: 'ledger-dashboard', component: { template: '<div>ledger-page</div>' } },
+      { path: '/ledger/items', name: 'ledger-items', component: { template: '<div>ledger-items-page</div>' } },
+      { path: '/ledger/cashflow', name: 'ledger-cashflow', component: { template: '<div>ledger-cashflow-page</div>' } },
+      { path: '/ledger/returns', name: 'ledger-returns', component: { template: '<div>ledger-returns-page</div>' } },
     ],
   })
 }
@@ -226,5 +230,20 @@ describe('App.vue（已登录）', () => {
     const { wrapper } = await mountLoggedIn()
     await flushPromises()
     expect(wrapper.find('[data-test="user-menu-trigger"]').exists()).toBe(true)
+  })
+
+  it('账本导航顺序为总览、资产组成、现金流、投资收益', async () => {
+    login('test-token')
+    const router = buildRouter()
+    router.push('/ledger')
+    await router.isReady()
+    const wrapper = mount(App, { global: { plugins: [router] } })
+    await flushPromises()
+    expect(wrapper.find('[data-test="app-brand"]').text()).toBe('Peak 家庭账本')
+    const labels = wrapper
+      .findAll('nav a')
+      .filter((a) => a.attributes('href')?.startsWith('/ledger'))
+      .map((a) => a.text().trim())
+    expect(labels).toEqual(['总览', '资产组成', '现金流', '投资收益'])
   })
 })
