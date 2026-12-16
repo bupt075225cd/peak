@@ -32,20 +32,20 @@ const ratioWidth = computed(() => {
 
 <template>
   <section
-    class="relative flex h-full flex-col overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#1E2A44] via-[#26375C] to-[#3C4179] p-6 text-white shadow-[0_24px_55px_-26px_rgba(30,42,68,0.75)] sm:p-7"
+    class="relative flex h-full flex-col overflow-hidden rounded-3xl border border-white/70 bg-gradient-to-br from-ledger-mist via-[#F2F4FA] to-white p-6 shadow-[0_20px_45px_-32px_rgba(30,42,68,0.45)] sm:p-7"
     data-test="summary-card"
   >
-    <div class="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-[#A9A3D4]/25 blur-3xl" />
-    <div class="pointer-events-none absolute -bottom-24 -left-16 h-56 w-56 rounded-full bg-[#63C6A5]/10 blur-3xl" />
+    <div class="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-white/60 blur-3xl" />
+    <div class="pointer-events-none absolute -bottom-24 -left-16 h-56 w-56 rounded-full bg-ledger-invest/10 blur-3xl" />
 
     <div class="relative flex items-start justify-between gap-4">
       <div class="flex items-center gap-1.5">
-        <h2 class="text-sm font-medium text-white/75" data-test="ledger-total-title">
+        <h2 class="text-sm font-medium text-ink-soft" data-test="ledger-total-title">
           {{ view.excludeFixed ? '资产汇总' : '总资产（元）' }}
         </h2>
         <button
           type="button"
-          class="rounded-lg p-1.5 text-white/65 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
+          class="rounded-lg p-1.5 text-ink-faint transition-colors hover:bg-white/70 hover:text-ink-soft cursor-pointer"
           :aria-label="hidden ? '显示金额' : '隐藏金额'"
           data-test="ledger-eye"
           @click="emit('toggle-hidden')"
@@ -56,19 +56,21 @@ const ratioWidth = computed(() => {
       </div>
 
       <div class="flex items-center gap-2">
-        <span class="text-xs text-white/65">排除固定资产</span>
+        <span class="text-xs text-ink-soft">排除固定资产</span>
+        <!-- 关闭态轨道不能取近白色：卡片底色本身就是淡紫灰，白点在白底上看不出轮廓，
+             这里用半透明灰做轨道，靠明度差把圆点托出来。 -->
         <button
           type="button"
           role="switch"
           :aria-checked="view.excludeFixed"
           class="relative h-6 w-11 rounded-full transition-colors duration-200 cursor-pointer"
-          :class="view.excludeFixed ? 'bg-white' : 'bg-white/20 ring-1 ring-inset ring-white/20'"
+          :class="view.excludeFixed ? 'bg-ledger-ink' : 'bg-slate-400/60 ring-1 ring-inset ring-slate-500/35'"
           data-test="exclude-fixed"
           @click="emit('update:excludeFixed', !view.excludeFixed)"
         >
           <span
-            class="absolute top-0.5 h-5 w-5 rounded-full shadow transition-all duration-200"
-            :class="view.excludeFixed ? 'left-[22px] bg-ledger-ink' : 'left-0.5 bg-white'"
+            class="absolute top-0.5 h-5 w-5 rounded-full bg-white shadow ring-1 ring-slate-900/5 transition-all duration-200"
+            :class="view.excludeFixed ? 'left-[22px]' : 'left-0.5'"
           />
         </button>
       </div>
@@ -76,50 +78,50 @@ const ratioWidth = computed(() => {
 
     <div class="relative mt-6">
       <p
-        class="text-[34px] font-semibold leading-none tracking-tight text-white tabular-nums transition-opacity sm:text-[40px] xl:text-[44px]"
+        class="text-[34px] font-semibold leading-none tracking-tight text-ledger-ink tabular-nums transition-opacity sm:text-[40px] xl:text-[44px]"
         data-test="ledger-total"
       >
         {{ totalText }}
       </p>
-      <p class="mt-3.5 flex flex-wrap items-center gap-2 text-xs text-white/50">
+      <p class="mt-3.5 flex flex-wrap items-center gap-2 text-xs text-ink-faint">
         <span>{{ formatDate(updatedAt) }} 更新</span>
-        <span v-if="hasForeign" class="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-white/75 ring-1 ring-inset ring-white/10">
+        <span v-if="hasForeign" class="rounded-full bg-white/70 px-2.5 py-0.5 text-[11px] text-ink-soft ring-1 ring-inset ring-slate-200/70">
           含外币，按面值计入
         </span>
       </p>
     </div>
 
     <div class="relative mt-auto pt-6">
-      <div class="grid grid-cols-2 gap-3 border-t border-white/10 pt-5">
-        <div class="rounded-2xl bg-white/[0.07] p-4 ring-1 ring-inset ring-white/10">
-          <p class="text-xs text-white/60">净资产</p>
+      <div class="grid grid-cols-2 gap-3 border-t border-white/80 pt-5">
+        <div class="rounded-2xl bg-white/75 p-4 ring-1 ring-inset ring-slate-200/60">
+          <p class="text-xs text-ink-faint">净资产</p>
           <p
             class="mt-1.5 text-xl font-semibold tabular-nums"
-            :class="netAssetCents < 0 && !hidden ? 'text-[#FFB3A8]' : 'text-white'"
+            :class="netAssetCents < 0 && !hidden ? 'text-ledger-up' : 'text-ledger-ink'"
             data-test="ledger-net"
           >
             {{ netText }}
           </p>
         </div>
-        <div class="rounded-2xl bg-white/[0.07] p-4 ring-1 ring-inset ring-white/10">
-          <p class="text-xs text-white/60">负债率</p>
+        <div class="rounded-2xl bg-white/75 p-4 ring-1 ring-inset ring-slate-200/60">
+          <p class="text-xs text-ink-faint">负债率</p>
           <p
             class="mt-1.5 text-xl font-semibold tabular-nums"
-            :class="ratio > 0.6 ? 'text-[#FFB3A8]' : 'text-[#8FE0C9]'"
+            :class="ratio > 0.6 ? 'text-ledger-up' : 'text-ledger-down'"
           >
             {{ ratioText }}
           </p>
-          <div class="mt-2.5 h-1.5 overflow-hidden rounded-full bg-white/15">
+          <div class="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-200/70">
             <div
               class="h-full rounded-full transition-all duration-500"
-              :style="{ width: ratioWidth, backgroundColor: ratio > 0.6 ? '#FFB3A8' : '#8FE0C9' }"
+              :style="{ width: ratioWidth, backgroundColor: ratio > 0.6 ? '#D95C4A' : '#3E9E7E' }"
             />
           </div>
         </div>
       </div>
 
-      <p class="mt-5 inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] px-3 py-1.5 text-[11px] text-white/70 ring-1 ring-inset ring-white/10">
-        <ShieldCheck class="h-3.5 w-3.5 text-[#8FE0C9]" />
+      <p class="mt-5 inline-flex items-center gap-1.5 rounded-full bg-white/70 px-3 py-1.5 text-[11px] text-ink-soft ring-1 ring-inset ring-slate-200/60">
+        <ShieldCheck class="h-3.5 w-3.5 text-ledger-down" />
         金额已加密存储，仅你本人可见
       </p>
     </div>
