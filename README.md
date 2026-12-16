@@ -234,8 +234,15 @@ make run-sqlite SERVICES=asset               # 基础服务 + 账本服务 + 前
 make run-sqlite SERVICES="question asset"    # 基础服务 + 指定多个 app 服务 + 前端
 make run-sqlite SERVICES=                    # 只启动基础服务 + 前端
 make run-sqlite FRONTEND=false               # 只启动后端，不起前端
+make run-sqlite HTTPS=true                   # 前端启用 HTTPS（自动生成自签证书）
+make run-sqlite SERVICES=asset HTTPS=true    # 仅账本服务 + 前端 HTTPS
 make stop-sqlite                             # 停止服务并清空 /tmp/peak-run/data 与日志
 ```
+
+本地 HTTPS 调测：`HTTPS=true` 时 `scripts/run-web.sh` 会在 `web/certs/`（已 gitignore）
+自动生成自签证书 `localhost.pem` / `localhost-key.pem`（含 `localhost` 与 `127.0.0.1` SAN），
+Vite 开发服务器以 HTTPS 启动；浏览器首次访问会提示证书不受信任，手动继续即可。
+前端仍通过 Vite `/api` 代理访问 `http://localhost:8080` 网关，容器内/本地微服务间保持 HTTP。
 
 基础服务 `gateway`、`user`、`recognition` **始终编译并启动**（网关入口、登录鉴权、识别能力）；
 只有 app 服务 `question`、`poetry`、`asset` 可选，`SERVICES` 只能填这三个，未指定时全部启动。

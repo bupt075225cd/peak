@@ -1,12 +1,23 @@
 import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 
+// 本地调测可选 HTTPS：由 scripts/run-web.sh 在 WEB_HTTPS=true 时生成/提供自签证书。
+const env = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env
+const httpsEnabled = env.WEB_HTTPS === '1' || env.WEB_HTTPS === 'true'
+
 export default defineConfig({
   plugins: [vue()],
   server: {
     host: '0.0.0.0',
     allowedHosts: true,
     port: 5173,
+    // 仅开发服务器启用 TLS；Vite 支持 cert/key 直接传文件路径。
+    https: httpsEnabled
+      ? {
+          cert: env.WEB_HTTPS_CERT || 'certs/localhost.pem',
+          key: env.WEB_HTTPS_KEY || 'certs/localhost-key.pem',
+        }
+      : undefined,
     proxy: {
       '/api': {
         target: 'http://localhost:8080',

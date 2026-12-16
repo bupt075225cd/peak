@@ -46,6 +46,8 @@ AUTH_MASTER_CODE ?= false
 # 前端调测服务（Vite）：默认随 run-sqlite 一起启动，FRONTEND=false 关闭
 FRONTEND ?= true
 WEB_PORT ?= 5173
+# 前端 HTTPS 调测：HTTPS=true 使用 web/certs 下自签证书（缺失自动生成）
+HTTPS ?= false
 
 ## 静态检查：Go vet + 前端 vue-tsc 类型检查
 check:
@@ -146,6 +148,7 @@ endef
 ##   make run-sqlite SERVICES="question asset"    多个 app 服务用空格分隔
 ##   make run-sqlite SERVICES=                    只启动基础服务
 ##   make run-sqlite FRONTEND=false               不启动前端调测服务
+##   make run-sqlite HTTPS=true                   前端使用自签证书启用 HTTPS（https://localhost:5173）
 ##   make run-sqlite AUTH_MASTER_CODE=true        开发模式超级验证码 000000
 ##   make stop-sqlite                             停止全部服务并清空数据
 ##
@@ -195,14 +198,14 @@ run-sqlite:
 	done; \
 	case "$(FRONTEND)" in \
 		true|1) \
-			echo "==> 启动 web (:$(WEB_PORT))"; \
-			( cd "$(CURDIR)" && exec bash scripts/run-web.sh "$(PEAK_RUN)/web.pid" --host 0.0.0.0 --port $(WEB_PORT) --strictPort > "$(PEAK_RUN)/web.log" 2>&1 ) & \
+			echo "==> 启动 web (:$(WEB_PORT)$([ "$(HTTPS)" = "true" ] || [ "$(HTTPS)" = "1" ] && echo ", HTTPS 自签"))"; \
+			( cd "$(CURDIR)" && exec env WEB_HTTPS="$(HTTPS)" bash scripts/run-web.sh "$(PEAK_RUN)/web.pid" --host 0.0.0.0 --port $(WEB_PORT) --strictPort > "$(PEAK_RUN)/web.log" 2>&1 ) & \
 			;; \
 	esac; \
 	sleep 2; \
 	echo "✓ 基础服务: $(BASE_SERVICES)"; \
 	if [ -n "$(SERVICES)" ]; then echo "✓ app 服务: $(SERVICES)"; else echo "✓ 未启动 app 服务（仅基础服务）"; fi; \
-	case "$(FRONTEND)" in true|1) echo "✓ 前端: http://localhost:$(WEB_PORT)";; esac; \
+	case "$(FRONTEND)" in true|1) if [ "$(HTTPS)" = "true" ] || [ "$(HTTPS)" = "1" ]; then echo "✓ 前端: https://localhost:$(WEB_PORT)（自签证书，浏览器需手动信任）"; else echo "✓ 前端: http://localhost:$(WEB_PORT)"; fi;; esac; \
 	echo "  端口: gateway=:8080 question=:8081 recognition=:8082 user=:8083 poetry=:8084 asset=:8085"; \
 	echo "  日志: $(PEAK_RUN)/<服务名>.log"; \
 	echo "  数据库(空库): $(PEAK_DATA)/<服务名>.db"
