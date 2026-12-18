@@ -5,6 +5,7 @@ import LedgerItems from './LedgerItems.vue'
 import ReauthDialog from '../components/ledger/ReauthDialog.vue'
 import { resetLedgerMetaCache } from '../composables/useLedgerMeta'
 import { useLedgerPrivacy } from '../composables/useLedgerPrivacy'
+import { todayISODate } from '../utils/returns'
 
 const {
   getMeta,
@@ -102,7 +103,11 @@ const meta = {
       sub_types: [{ key: 'house_self', label: '房产（自住）', icon: 'House', is_fixed: true }],
     },
   ],
-  risk_types: [{ key: 'none', label: '不标记' }],
+  risk_types: [
+    { key: 'cash', label: '活钱' },
+    { key: 'fixed', label: '固定' },
+    { key: 'none', label: '不标记' },
+  ],
   currencies: [{ key: 'CNY', label: '人民币', symbol: '¥' }],
   consent_policy_version: 'v1',
   consent_required: false,
@@ -148,6 +153,7 @@ function buildRouter() {
     routes: [
       { path: '/ledger/items', name: 'ledger-items', component: LedgerItems },
       { path: '/ledger', name: 'ledger-dashboard', component: { template: '<div />' } },
+      { path: '/ledger/update', name: 'ledger-update', component: { template: '<div />' } },
     ],
   })
 }
@@ -208,11 +214,36 @@ describe('LedgerItems.vue 明细', () => {
     expect(wrapper.text()).toContain('1 / 1')
   })
 
-  it('右上角只保留「添加资产」入口，分类与子类在弹窗内选择', async () => {
+  it('已有资产时右上角显示「更新资产」，点击进入更新流程', async () => {
     const wrapper = await mountView()
     expect(wrapper.find('[data-test="items-fixed-picker"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="add-item"]').exists()).toBe(false)
 
-    await wrapper.find('[data-test="add-item"]').trigger('click')
+    const button = wrapper.find('[data-test="open-update-assets"]')
+    expect(button.exists()).toBe(true)
+    expect(button.text()).toContain('更新资产')
+
+    await button.trigger('click')
+    await flushPromises()
+    expect((wrapper.vm as unknown as { $route: { path: string } }).$route.path).toBe('/ledger/update')
+  })
+
+  it('还没有资产时右上角显示「添加资产」，分类与子类在弹窗内选择', async () => {
+    getSummary.mockResolvedValue({
+      ...summary,
+      groups: [],
+      total_asset_cents: 0,
+      total_liability_cents: 0,
+      net_asset_cents: 0,
+      item_count: 0,
+    })
+    const wrapper = await mountView()
+    const button = wrapper.find('[data-test="add-item"]')
+    expect(button.exists()).toBe(true)
+    expect(button.text()).toContain('添加资产')
+    expect(wrapper.find('[data-test="open-update-assets"]').exists()).toBe(false)
+
+    await button.trigger('click')
     await flushPromises()
 
     expect(wrapper.find('[data-test="asset-flow-title"]').text()).toBe('添加资产')
@@ -321,6 +352,14 @@ describe('LedgerItems.vue 明细', () => {
   })
 
   it('新增资产按「分类 → 子类 → 录入」流程提交后刷新列表', async () => {
+    getSummary.mockResolvedValue({
+      ...summary,
+      groups: [],
+      total_asset_cents: 0,
+      total_liability_cents: 0,
+      net_asset_cents: 0,
+      item_count: 0,
+    })
     const wrapper = await mountView()
     await wrapper.find('[data-test="add-item"]').trigger('click')
     await flushPromises()
@@ -330,6 +369,9 @@ describe('LedgerItems.vue 明细', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="asset-title"]').text()).toBe('添加银行活期')
+    const dateInput = wrapper.find('[data-test="asset-updated-at"]')
+    expect((dateInput.element as HTMLInputElement).value).toBe(todayISODate())
+    await dateInput.setValue('2023-12-31')
     await wrapper.find('[data-test="asset-name"]').setValue('招行定期')
     await wrapper.find('[data-test="asset-amount"]').setValue('5000')
 
@@ -347,6 +389,7 @@ describe('LedgerItems.vue 明细', () => {
         category: 'liquid',
         sub_type: 'bank_current',
         amount_cents: 500000,
+        updated_at: '2023-12-31',
       }),
     )
     // 新增后弹窗保留，录入层收起，分组列表出现新条目。
@@ -368,12 +411,21 @@ describe('LedgerItems.vue 明细', () => {
     expect(wrapper.find('[data-test="asset-flow-title"]').text()).toBe('更新资产')
     expect(wrapper.find('[data-test="asset-title"]').text()).toBe('编辑银行活期')
     expect((wrapper.find('[data-test="asset-name"]').element as HTMLInputElement).value).toBe('招行活期')
+    const dateInput = wrapper.find('[data-test="asset-updated-at"]')
+    expect((dateInput.element as HTMLInputElement).value).toBe(todayISODate())
+    expect(wrapper.find('[data-test="asset-risk-fixed"]').text()).toBe('固定')
 
+    await dateInput.setValue('2024-01-02')
+    await wrapper.find('[data-test="asset-risk-fixed"]').trigger('click')
     await wrapper.find('[data-test="asset-amount"]').setValue('6000')
     await wrapper.find('[data-test="asset-submit"]').trigger('click')
     await flushPromises()
 
-    expect(updateItem).toHaveBeenCalledWith(1, expect.objectContaining({ amount_cents: 600000 }), 1)
+    expect(updateItem).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ amount_cents: 600000, updated_at: '2024-01-02', risk_type: 'fixed' }),
+      1,
+    )
   })
 
   it('导出遇到 428 时弹出重认证，验证成功后自动重试', async () => {
@@ -510,6 +562,7 @@ describe('LedgerItems.vue 明细', () => {
     })
     listItems.mockResolvedValue(listResult({ items: [], total: 0, sum_cents: 0, category_counts: {} }))
     const wrapper = await mountView()
+    expect(wrapper.find('[data-test="add-item"]').text()).toContain('添加资产')
 
     const empty = wrapper.find('[data-test="composition-chart-empty"]')
     expect(empty.exists()).toBe(true)

@@ -17,7 +17,7 @@ func validInsuranceInput() InsurancePolicyInput {
 	return InsurancePolicyInput{
 		Name: "百万医疗险", Company: "平安保险",
 		Category: domain.LedgerInsuranceMedical, Frequency: domain.LedgerInsuranceYearly,
-		AmountCents: 120_000,
+		AmountCents: 120_000, CoverageCents: 4_000_000,
 	}
 }
 
@@ -49,6 +49,8 @@ func TestInsurancePolicyLifecycle(t *testing.T) {
 		{"bad frequency", func(in *InsurancePolicyInput) { in.Frequency = "daily" }},
 		{"zero amount", func(in *InsurancePolicyInput) { in.AmountCents = 0 }},
 		{"too large", func(in *InsurancePolicyInput) { in.AmountCents = MaxAmountCents + 1 }},
+		{"zero coverage", func(in *InsurancePolicyInput) { in.CoverageCents = 0 }},
+		{"too large coverage", func(in *InsurancePolicyInput) { in.CoverageCents = MaxAmountCents + 1 }},
 		{"id card", func(in *InsurancePolicyInput) { in.Name = "保单 110101199003072316" }},
 	}
 	for _, tc := range cases {
@@ -78,7 +80,7 @@ func TestInsurancePolicyLifecycle(t *testing.T) {
 	}
 	if created.Name != in.Name || created.Company != in.Company || created.InsuredName != "干锅" ||
 		created.FrequencyLabel != "月度缴费" || created.CategoryLabel != "医疗" ||
-		created.AnnualPremiumCents != in.AmountCents*12 || created.Version != 1 {
+		created.AnnualPremiumCents != in.AmountCents*12 || created.CoverageCents != in.CoverageCents || created.Version != 1 {
 		t.Fatalf("created = %+v", created)
 	}
 
@@ -87,8 +89,8 @@ func TestInsurancePolicyLifecycle(t *testing.T) {
 	if err != nil || row == nil {
 		t.Fatalf("stored row = %+v, %v", row, err)
 	}
-	for _, plain := range []string{in.Name, in.Company, "干锅", "120000"} {
-		for _, cipher := range [][]byte{row.NameCipher, row.CompanyCipher, row.InsuredCipher, row.PremiumCipher} {
+	for _, plain := range []string{in.Name, in.Company, "干锅", "120000", "4000000"} {
+		for _, cipher := range [][]byte{row.NameCipher, row.CompanyCipher, row.InsuredCipher, row.PremiumCipher, row.CoverageCipher} {
 			if bytes.Contains(cipher, []byte(plain)) {
 				t.Fatalf("plaintext %q leaked into ciphertext", plain)
 			}
@@ -147,13 +149,14 @@ func TestInsurancePolicyLifecycle(t *testing.T) {
 		InsurancePolicyInput: InsurancePolicyInput{
 			Name: "重疾险", Company: "中国人寿", MemberID: nil,
 			Category: domain.LedgerInsuranceCritical, Frequency: domain.LedgerInsuranceQuarterly,
-			AmountCents: 50_000,
+			AmountCents: 50_000, CoverageCents: 3_000_000,
 		},
 		Version: 1,
 	}
 	updated, err := svc.UpdateInsurancePolicy(ctx, owner, "t", created.ID, update)
 	if err != nil || updated.Version != 2 || updated.InsuredName != "" ||
-		updated.AnnualPremiumCents != 200_000 || updated.Category != domain.LedgerInsuranceCritical {
+		updated.AnnualPremiumCents != 200_000 || updated.CoverageCents != 3_000_000 ||
+		updated.Category != domain.LedgerInsuranceCritical {
 		t.Fatalf("updated = %+v, %v", updated, err)
 	}
 	if _, err := svc.UpdateInsurancePolicy(ctx, owner, "t", created.ID, update); bizerr.CodeOf(err) != bizerr.CodeConflict {
@@ -244,7 +247,8 @@ func TestInsuranceExportImport(t *testing.T) {
 		t.Fatalf("unmarshal: %v", err)
 	}
 	if len(payload.InsurancePolicies) != 1 || payload.InsurancePolicies[0].InsuredName != "配偶" ||
-		payload.InsurancePolicies[0].AnnualPremiumCents != in.AmountCents*12 {
+		payload.InsurancePolicies[0].AnnualPremiumCents != in.AmountCents*12 ||
+		payload.InsurancePolicies[0].CoverageCents != in.CoverageCents {
 		t.Fatalf("exported policies = %+v", payload.InsurancePolicies)
 	}
 
@@ -255,7 +259,8 @@ func TestInsuranceExportImport(t *testing.T) {
 	}
 	list, err := svc.ListInsurancePolicies(ctx, owner)
 	if err != nil || len(list) != 1 || list[0].Name != in.Name || list[0].InsuredName != "配偶" ||
-		list[0].AnnualPremiumCents != in.AmountCents*12 || list[0].MemberID == nil {
+		list[0].AnnualPremiumCents != in.AmountCents*12 || list[0].CoverageCents != in.CoverageCents ||
+		list[0].MemberID == nil {
 		t.Fatalf("imported policies = %+v, %v", list, err)
 	}
 	members, err := svc.ListMembers(ctx, owner)
@@ -276,7 +281,8 @@ func TestInsuranceExportImport(t *testing.T) {
 	bad := ExportPayload{
 		ExportedAt: time.Now().UTC(),
 		InsurancePolicies: []InsurancePolicyView{{
-			Name: "x", Company: "y", Category: "bad", Frequency: domain.LedgerInsuranceYearly, AmountCents: 1,
+			Name: "x", Company: "y", Category: "bad", Frequency: domain.LedgerInsuranceYearly,
+			AmountCents: 1, CoverageCents: 1,
 		}},
 	}
 	badRaw, _ := json.Marshal(bad)

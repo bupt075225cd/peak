@@ -43,11 +43,11 @@ type SummaryMoneyBucket struct {
 
 // Summary 总览聚合结果（解密后在内存完成，SQL 不接触密文）。
 type Summary struct {
-	Groups              []SummaryGroup       `json:"groups"`
-	MoneyBuckets        []SummaryMoneyBucket `json:"money_buckets"`
-	TotalAssetCents     int64                `json:"total_asset_cents"`
-	TotalLiabilityCents int64                `json:"total_liability_cents"`
-	NetAssetCents       int64                `json:"net_asset_cents"`
+	Groups                      []SummaryGroup       `json:"groups"`
+	MoneyBuckets                []SummaryMoneyBucket `json:"money_buckets"`
+	TotalAssetCents             int64                `json:"total_asset_cents"`
+	TotalLiabilityCents         int64                `json:"total_liability_cents"`
+	NetAssetCents               int64                `json:"net_asset_cents"`
 	ItemCount                   int                  `json:"item_count"`
 	InsurancePolicyCount        int                  `json:"insurance_policy_count"`
 	InsuranceAnnualPremiumCents int64                `json:"insurance_annual_premium_cents"`
@@ -232,8 +232,8 @@ func buildSummary(items []ItemView) *Summary {
 	}
 }
 
-// moneyBucketKey 返回资产所属四笔钱分桶；未标记风险或负债不归入活钱/稳健/长期，
-// 保险桶由保单每年保费单独汇总（见 applyInsuranceSummary）。
+// moneyBucketKey 返回资产所属四笔钱分桶；未标记、固定类型或负债不归入活钱/稳健/长期，
+// 固定类型仅在资产趋势快照明细中单独成桶；保险桶由保单每年保费单独汇总（见 applyInsuranceSummary）。
 func moneyBucketKey(item ItemView) string {
 	if domain.LedgerIsLiability(item.Category) {
 		return ""
@@ -255,15 +255,7 @@ func (s *Service) recomputeSnapshot(ctx context.Context, repo *repository.Reposi
 	summary := buildSummary(views)
 	payload := SnapshotPayload{
 		TotalAssetCents: summary.TotalAssetCents, TotalLiabilityCents: summary.TotalLiabilityCents,
-		NetAssetCents: summary.NetAssetCents, Breakdown: []SnapshotBreakdown{},
-	}
-	for _, g := range summary.Groups {
-		if g.Count == 0 {
-			continue
-		}
-		payload.Breakdown = append(payload.Breakdown, SnapshotBreakdown{
-			Category: g.Category, Label: g.Label, AmountCents: g.AmountCents, Count: g.Count,
-		})
+		NetAssetCents: summary.NetAssetCents, Breakdown: snapshotBreakdown(summary, views),
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -279,6 +271,61 @@ func (s *Service) recomputeSnapshot(ctx context.Context, repo *repository.Reposi
 		OwnerRef: owner, Period: period, PayloadCipher: sealed,
 		KeyVersion: keyVersion, UpdatedAt: now,
 	})
+}
+
+// snapshotBreakdown 按标记的资产类型分桶生成快照明细；未标记资产归入「其他」，
+// 负债单列，便于总览趋势展示。
+func snapshotBreakdown(summary *Summary, views []ItemView) []SnapshotBreakdown {
+	buckets := map[string]SummaryMoneyBucket{}
+	for _, b := range summary.MoneyBuckets {
+		buckets[b.Key] = b
+	}
+	cash, stable, long := buckets[domain.LedgerRiskCash], buckets[domain.LedgerRiskStable], buckets[domain.LedgerRiskLong]
+	var fixedAmount int64
+	fixedCount := 0
+	for _, item := range views {
+		if !domain.LedgerIsLiability(item.Category) && item.RiskType == domain.LedgerRiskFixed {
+			fixedAmount += item.AmountCents
+			fixedCount++
+		}
+	}
+	markedAmount := cash.AmountCents + stable.AmountCents + long.AmountCents + fixedAmount
+	markedCount := cash.Count + stable.Count + long.Count + fixedCount
+	liabilityCount := 0
+	for _, g := range summary.Groups {
+		if g.Category == domain.LedgerCategoryLiability {
+			liabilityCount += g.Count
+		}
+	}
+	assetCount := summary.ItemCount - liabilityCount
+	otherAmount := summary.TotalAssetCents - markedAmount
+	otherCount := assetCount - markedCount
+	rows := []struct {
+		key    string
+		amount int64
+		count  int
+	}{
+		{domain.LedgerRiskCash, cash.AmountCents, cash.Count},
+		{domain.LedgerRiskStable, stable.AmountCents, stable.Count},
+		{domain.LedgerRiskLong, long.AmountCents, long.Count},
+		{domain.LedgerRiskFixed, fixedAmount, fixedCount},
+		{domain.LedgerSnapshotOther, otherAmount, otherCount},
+		{domain.LedgerCategoryLiability, summary.TotalLiabilityCents, liabilityCount},
+	}
+	out := make([]SnapshotBreakdown, 0, len(rows))
+	for _, row := range rows {
+		if row.count == 0 && row.amount == 0 {
+			continue
+		}
+		if row.count < 0 {
+			row.count = 0
+		}
+		out = append(out, SnapshotBreakdown{
+			Category: row.key, Label: domain.LedgerSnapshotCategoryLabel(row.key),
+			AmountCents: row.amount, Count: row.count,
+		})
+	}
+	return out
 }
 
 // Snapshots 返回指定年份的月度快照（解密后）。

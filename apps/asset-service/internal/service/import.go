@@ -307,7 +307,8 @@ func (s *Service) validateImportPayload(payload *ExportPayload) (*preparedImport
 	for _, v := range payload.InsurancePolicies {
 		in := InsurancePolicyInput{
 			Name: v.Name, Company: v.Company, MemberID: v.MemberID,
-			Category: v.Category, Frequency: v.Frequency, AmountCents: v.AmountCents,
+			Category: v.Category, Frequency: v.Frequency,
+			AmountCents: v.AmountCents, CoverageCents: v.CoverageCents,
 		}
 		if err := validateInsurancePolicy(&in); err != nil {
 			return nil, err
@@ -344,7 +345,7 @@ func (s *Service) validateImportPayload(payload *ExportPayload) (*preparedImport
 		}
 		breakdown := make([]SnapshotBreakdown, 0, len(sp.Breakdown))
 		for _, b := range sp.Breakdown {
-			if !isCategory(b.Category) {
+			if !domain.LedgerSnapshotCategoryValid(b.Category) {
 				return nil, bizerr.New(bizerr.CodeInvalidArgument, "快照明细分类不合法")
 			}
 			if b.AmountCents < 0 || b.Count < 0 {
@@ -352,7 +353,7 @@ func (s *Service) validateImportPayload(payload *ExportPayload) (*preparedImport
 			}
 			label := strings.TrimSpace(b.Label)
 			if label == "" {
-				label = domain.LedgerCategoryLabel(b.Category)
+				label = domain.LedgerSnapshotCategoryLabel(b.Category)
 			}
 			breakdown = append(breakdown, SnapshotBreakdown{
 				Category: b.Category, Label: label, AmountCents: b.AmountCents, Count: b.Count,

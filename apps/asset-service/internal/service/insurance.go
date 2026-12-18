@@ -29,18 +29,20 @@ type InsurancePolicyView struct {
 	FrequencyLabel     string    `json:"frequency_label"`
 	AmountCents        int64     `json:"amount_cents"`
 	AnnualPremiumCents int64     `json:"annual_premium_cents"`
+	CoverageCents      int64     `json:"coverage_cents"`
 	Version            uint32    `json:"version"`
 	UpdatedAt          time.Time `json:"updated_at"`
 }
 
 // InsurancePolicyInput 新增/更新保单输入。
 type InsurancePolicyInput struct {
-	Name        string  `json:"name"`
-	Company     string  `json:"company"`
-	MemberID    *uint64 `json:"member_id"`
-	Category    string  `json:"category"`
-	Frequency   string  `json:"frequency"`
-	AmountCents int64   `json:"amount_cents"`
+	Name          string  `json:"name"`
+	Company       string  `json:"company"`
+	MemberID      *uint64 `json:"member_id"`
+	Category      string  `json:"category"`
+	Frequency     string  `json:"frequency"`
+	AmountCents   int64   `json:"amount_cents"`
+	CoverageCents int64   `json:"coverage_cents"`
 }
 
 // InsurancePolicyUpdateInput 更新保单输入（携带客户端版本号做乐观锁）。
@@ -70,6 +72,9 @@ func validateInsurancePolicy(in *InsurancePolicyInput) error {
 	}
 	if in.AmountCents <= 0 || in.AmountCents > MaxAmountCents {
 		return bizerr.New(bizerr.CodeInvalidArgument, "缴费金额需大于 0 且不超过 1 亿元")
+	}
+	if in.CoverageCents <= 0 || in.CoverageCents > MaxAmountCents {
+		return bizerr.New(bizerr.CodeInvalidArgument, "保额需大于 0 且不超过 1 亿元")
 	}
 	if hit := containsDirectIdentifier(in.Name + " " + in.Company); hit != "" {
 		return bizerr.New(bizerr.CodeInvalidArgument, "请勿填写身份证号、银行卡号或手机号等直接标识信息（"+hit+"）")
@@ -122,7 +127,7 @@ func (s *Service) CreateInsurancePolicy(ctx context.Context, owner, traceID stri
 		if err := tx.AppendAudit(ctx, owner, "insurance.create", "insurance_policy", strconv.FormatUint(row.ID, 10), traceID); err != nil {
 			return err
 		}
-		view = insuranceView(row, in.Name, in.Company, insuredName, in.AmountCents)
+		view = insuranceView(row, in.Name, in.Company, insuredName, in.AmountCents, in.CoverageCents)
 		return nil
 	})
 	if err != nil {
@@ -180,7 +185,7 @@ func (s *Service) UpdateInsurancePolicy(ctx context.Context, owner, traceID stri
 		if err := tx.AppendAudit(ctx, owner, "insurance.update", "insurance_policy", strconv.FormatUint(row.ID, 10), traceID); err != nil {
 			return err
 		}
-		view = insuranceView(row, in.Name, in.Company, insuredName, in.AmountCents)
+		view = insuranceView(row, in.Name, in.Company, insuredName, in.AmountCents, in.CoverageCents)
 		return nil
 	})
 	if err != nil {
@@ -279,11 +284,23 @@ func (s *Service) openInsurancePolicy(dek []byte, row *domain.LedgerInsurancePol
 	if err != nil {
 		return nil, bizerr.New(bizerr.CodeInternal, "数据格式损坏")
 	}
-	return insuranceView(row, name, company, insured, premium), nil
+	// 旧保单没有保额字段，缺失密文按 0 处理。
+	var coverage int64
+	if len(row.CoverageCipher) > 0 {
+		coverageRaw, err := read(row.CoverageCipher, "coverage")
+		if err != nil {
+			return nil, err
+		}
+		coverage, err = strconv.ParseInt(coverageRaw, 10, 64)
+		if err != nil {
+			return nil, bizerr.New(bizerr.CodeInternal, "数据格式损坏")
+		}
+	}
+	return insuranceView(row, name, company, insured, premium, coverage), nil
 }
 
 // insuranceView 组装保单视图并折算每年保费。
-func insuranceView(row *domain.LedgerInsurancePolicy, name, company, insured string, amountCents int64) *InsurancePolicyView {
+func insuranceView(row *domain.LedgerInsurancePolicy, name, company, insured string, amountCents, coverageCents int64) *InsurancePolicyView {
 	months := domain.LedgerInsuranceFrequencyMonths(row.Frequency)
 	if months <= 0 {
 		months = 1
@@ -294,7 +311,8 @@ func insuranceView(row *domain.LedgerInsurancePolicy, name, company, insured str
 		Category: row.Category, CategoryLabel: domain.LedgerInsuranceCategoryLabel(row.Category),
 		Frequency: row.Frequency, FrequencyLabel: domain.LedgerInsuranceFrequencyLabel(row.Frequency),
 		AmountCents: amountCents, AnnualPremiumCents: amountCents * int64(months),
-		Version: row.Version, UpdatedAt: row.UpdatedAt,
+		CoverageCents: coverageCents,
+		Version:       row.Version, UpdatedAt: row.UpdatedAt,
 	}
 }
 
@@ -316,6 +334,9 @@ func (s *Service) fillInsurancePolicyCiphers(row *domain.LedgerInsurancePolicy, 
 	if row.PremiumCipher, err = seal(strconv.FormatInt(in.AmountCents, 10), "premium"); err != nil {
 		return err
 	}
+	if row.CoverageCipher, err = seal(strconv.FormatInt(in.CoverageCents, 10), "coverage"); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -329,5 +350,6 @@ func (s *Service) insurancePolicyRow(row *domain.LedgerInsurancePolicy) security
 		MemberID: memberID, KeyVersion: row.KeyVersion, Version: row.Version, UpdatedAt: row.UpdatedAt,
 		NameCipher: row.NameCipher, CompanyCipher: row.CompanyCipher,
 		InsuredCipher: row.InsuredCipher, PremiumCipher: row.PremiumCipher,
+		CoverageCipher: row.CoverageCipher,
 	}
 }

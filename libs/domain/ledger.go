@@ -20,6 +20,7 @@ const (
 	LedgerRiskCash   = "cash"   // 活钱
 	LedgerRiskStable = "stable" // 稳健
 	LedgerRiskLong   = "long"   // 长期
+	LedgerRiskFixed  = "fixed"  // 固定
 	LedgerRiskNone   = "none"   // 不标记
 )
 
@@ -41,7 +42,7 @@ const (
 
 // LedgerInsurancePolicy 家庭保险保单。
 //
-// 隐私设计同账本条目：名称、保险公司、被保险人昵称与缴费金额均为
+// 隐私设计同账本条目：名称、保险公司、被保险人昵称、保额与缴费金额均为
 // AES-256-GCM 密文，AAD 绑定 OwnerRef + RowUID + 字段名；Category 与
 // Frequency 为有限枚举明文，仅用于展示与折算每年保费。
 type LedgerInsurancePolicy struct {
@@ -49,19 +50,20 @@ type LedgerInsurancePolicy struct {
 	OwnerRef string `gorm:"size:64;index:idx_ledger_insurance_owner,priority:1" json:"-"`
 	RowUID   string `gorm:"size:32;index" json:"-"`
 	// MemberID 指向本用户成员标签（可为空，表示「我」）；被保险人昵称以密文快照保存。
-	MemberID      *uint64        `gorm:"index" json:"member_id"`
-	Category      string         `gorm:"size:16" json:"category"`
-	Frequency     string         `gorm:"size:16;default:yearly" json:"frequency"`
-	NameCipher    []byte         `json:"-"`
-	CompanyCipher []byte         `json:"-"`
-	InsuredCipher []byte         `json:"-"`
-	PremiumCipher []byte         `json:"-"`
-	KeyVersion    int            `gorm:"not null;default:1" json:"-"`
-	Version       uint32         `gorm:"not null;default:1" json:"version"`
-	RowMAC        []byte         `json:"-"`
-	CreatedAt     time.Time      `json:"created_at"`
-	UpdatedAt     time.Time      `gorm:"index:idx_ledger_insurance_owner,priority:2" json:"updated_at"`
-	DeletedAt     gorm.DeletedAt `gorm:"index" json:"-"`
+	MemberID       *uint64        `gorm:"index" json:"member_id"`
+	Category       string         `gorm:"size:16" json:"category"`
+	Frequency      string         `gorm:"size:16;default:yearly" json:"frequency"`
+	NameCipher     []byte         `json:"-"`
+	CompanyCipher  []byte         `json:"-"`
+	InsuredCipher  []byte         `json:"-"`
+	PremiumCipher  []byte         `json:"-"`
+	CoverageCipher []byte         `json:"-"`
+	KeyVersion     int            `gorm:"not null;default:1" json:"-"`
+	Version        uint32         `gorm:"not null;default:1" json:"version"`
+	RowMAC         []byte         `json:"-"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `gorm:"index:idx_ledger_insurance_owner,priority:2" json:"updated_at"`
+	DeletedAt      gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
 // 币种（仅标注，不做汇率换算）。
@@ -399,7 +401,8 @@ func LedgerRiskTypes() []LedgerRiskMeta {
 		{Key: LedgerRiskCash, Label: "活钱", Description: "随时可用的钱，包括日常花销和紧急备用金"},
 		{Key: LedgerRiskStable, Label: "稳健", Description: "未来 1-3 年内要用到的钱，或追求稳健增值的资金"},
 		{Key: LedgerRiskLong, Label: "长期", Description: "5 年以上不用的闲钱，用于长期投资获取更高收益"},
-		{Key: LedgerRiskNone, Label: "不标记", Description: "自住房产、负债等不属于四笔钱的资产无需标记"},
+		{Key: LedgerRiskFixed, Label: "固定", Description: "长期持有、不以短期变现为目的的资产，如自住房产、车辆等"},
+		{Key: LedgerRiskNone, Label: "不标记", Description: "不属于上述资产类型的资产或负债无需标记"},
 	}
 }
 
@@ -522,6 +525,40 @@ func LedgerSubTypeBelongsTo(category, subType string) bool {
 // LedgerIsLiability 判断分类是否属于负债。
 func LedgerIsLiability(category string) bool {
 	return category == LedgerCategoryLiability
+}
+
+// 快照明细按资产类型分桶：活钱 / 稳健 / 长期 / 固定 / 其他（未标记资产）/ 负债。
+const LedgerSnapshotOther = "other"
+
+// LedgerSnapshotCategoryValid 判断快照明细键是否合法（新分桶键或旧分类键，兼容历史导出）。
+func LedgerSnapshotCategoryValid(key string) bool {
+	switch key {
+	case LedgerRiskCash, LedgerRiskStable, LedgerRiskLong, LedgerRiskFixed, LedgerSnapshotOther, LedgerCategoryLiability:
+		return true
+	}
+	for _, c := range LedgerCategories() {
+		if c.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
+// LedgerSnapshotCategoryLabel 返回快照明细键的中文名（未知返回原值）。
+func LedgerSnapshotCategoryLabel(key string) string {
+	switch key {
+	case LedgerRiskCash:
+		return "活钱"
+	case LedgerRiskStable:
+		return "稳健"
+	case LedgerRiskLong:
+		return "长期"
+	case LedgerRiskFixed:
+		return "固定"
+	case LedgerSnapshotOther:
+		return "其他"
+	}
+	return LedgerCategoryLabel(key)
 }
 
 // LedgerPeriod 把时间格式化为快照周期（YYYY-MM）。

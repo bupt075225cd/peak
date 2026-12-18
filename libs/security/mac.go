@@ -337,23 +337,33 @@ func (k *Keys) VerifyCashflowEntryMAC(row CashflowEntryRow, mac []byte) bool {
 
 // InsurancePolicyRow 保险保单参与行 MAC 的字段集合。
 type InsurancePolicyRow struct {
-	OwnerRef      string
-	RowUID        string
-	Category      string
-	Frequency     string
-	MemberID      uint64
-	KeyVersion    int
-	Version       uint32
-	UpdatedAt     time.Time
-	NameCipher    []byte
-	CompanyCipher []byte
-	InsuredCipher []byte
-	PremiumCipher []byte
+	OwnerRef       string
+	RowUID         string
+	Category       string
+	Frequency      string
+	MemberID       uint64
+	KeyVersion     int
+	Version        uint32
+	UpdatedAt      time.Time
+	NameCipher     []byte
+	CompanyCipher  []byte
+	InsuredCipher  []byte
+	PremiumCipher  []byte
+	CoverageCipher []byte
 }
 
 // Canonical 生成保险保单行的规范化字节串。
 func (r InsurancePolicyRow) Canonical() []byte {
-	return Canonical(
+	return r.canonicalWithCoverage(Digest(r.CoverageCipher))
+}
+
+// legacyCanonical 兼容新增保额字段前的旧行：MAC 未覆盖保额密文。
+func (r InsurancePolicyRow) legacyCanonical() []byte {
+	return r.canonicalWithCoverage("")
+}
+
+func (r InsurancePolicyRow) canonicalWithCoverage(coverageDigest string) []byte {
+	parts := []string{
 		"insurance_policy",
 		r.OwnerRef,
 		r.RowUID,
@@ -367,12 +377,19 @@ func (r InsurancePolicyRow) Canonical() []byte {
 		Digest(r.CompanyCipher),
 		Digest(r.InsuredCipher),
 		Digest(r.PremiumCipher),
-	)
+	}
+	if coverageDigest != "" {
+		parts = append(parts, coverageDigest)
+	}
+	return Canonical(parts...)
 }
 
-// VerifyInsurancePolicyMAC 校验保险保单行 MAC。
+// VerifyInsurancePolicyMAC 校验保险保单行 MAC（旧行回退到不含保额的算法）。
 func (k *Keys) VerifyInsurancePolicyMAC(row InsurancePolicyRow, mac []byte) bool {
-	return k.VerifyRowMAC(row.Canonical(), mac)
+	if k.VerifyRowMAC(row.Canonical(), mac) {
+		return true
+	}
+	return k.VerifyRowMAC(row.legacyCanonical(), mac)
 }
 
 // hasSubMicrosecond 判断时间是否带亚微秒部分：只有 SQLite 旧数据会保留纳秒。

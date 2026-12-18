@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { Download, Eye, EyeOff, Plus } from 'lucide-vue-next'
 import AssetFlowDialog from '../components/ledger/AssetFlowDialog.vue'
 import CompositionChart from '../components/ledger/CompositionChart.vue'
@@ -35,6 +35,7 @@ import { useLedgerPrivacyActions } from '../composables/useLedgerPrivacyActions'
 import { dataURLToBlob, downloadBlob, watermarkDataURL } from '../utils/watermark'
 
 const route = useRoute()
+const router = useRouter()
 const { meta, members, visibleMembers, accepting, error: metaError, consentRequired, load, loadMembers, accept } =
   useLedgerMeta()
 const { hidden, toggle: toggleHidden, money } = useLedgerPrivacy()
@@ -53,6 +54,8 @@ const chartRef = ref<InstanceType<typeof CompositionChart> | null>(null)
 const compositionView = computed(() => (summary.value ? buildSummaryView(summary.value, false) : null))
 // 无任何资产时桑基图为空，改为展示空态与添加入口。
 const compositionEmpty = computed(() => !!summary.value && summary.value.item_count === 0)
+// 已添加过资产后右上角入口改为「更新资产」，与总览页保持一致。
+const hasAssets = computed(() => !!summary.value && summary.value.item_count > 0)
 // 弹窗顶部步进条沿用总览汇总的分类合计与条目数。
 const categoryTotals = computed(() => {
   const totals: Partial<Record<LedgerCategory, number>> = {}
@@ -234,6 +237,11 @@ function openCreate() {
   void loadFlowItems()
 }
 
+function handleHeaderAction() {
+  if (hasAssets.value) router.push('/ledger/update')
+  else openCreate()
+}
+
 function openEdit(item: LedgerItem) {
   editing.value = item
   formCategory.value = item.category
@@ -353,11 +361,11 @@ async function confirmRemove() {
           <button
             type="button"
             class="inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-slate-500/20 transition-colors hover:bg-[#2B3A5C] cursor-pointer"
-            data-test="add-item"
-            @click="openCreate"
+            :data-test="hasAssets ? 'open-update-assets' : 'add-item'"
+            @click="handleHeaderAction"
           >
             <Plus class="h-4 w-4" />
-            添加资产
+            {{ hasAssets ? '更新资产' : '添加资产' }}
           </button>
         </div>
       </header>

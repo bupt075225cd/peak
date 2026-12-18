@@ -725,3 +725,65 @@ func TestMissingIdentityRejected(t *testing.T) {
 		t.Fatalf("missing identity = %d, want 401", w.Code)
 	}
 }
+
+func TestItemUpdatedAtAPI(t *testing.T) {
+	e := setup(t)
+	e.consent(t, 16)
+	cst := time.FixedZone("CST", 8*3600)
+	dateOf := func(item struct {
+		ID        uint64    `json:"id"`
+		Version   uint32    `json:"version"`
+		UpdatedAt time.Time `json:"updated_at"`
+	}) string {
+		return item.UpdatedAt.In(cst).Format("2006-01-02")
+	}
+	type itemResp struct {
+		ID        uint64    `json:"id"`
+		Version   uint32    `json:"version"`
+		UpdatedAt time.Time `json:"updated_at"`
+	}
+	decode := func(resp apiResp) itemResp {
+		var item itemResp
+		if err := json.Unmarshal(resp.Data, &item); err != nil {
+			t.Fatalf("decode item: %v", err)
+		}
+		return item
+	}
+
+	body := map[string]any{
+		"name": "历史存款", "category": "liquid", "sub_type": "bank_current",
+		"amount_cents": 500_000, "currency": "CNY", "risk_type": "cash",
+		"updated_at": "2025-04-20",
+	}
+	w, resp := e.call(t, http.MethodPost, "/api/ledger/items", 16, "", body)
+	if w.Code != http.StatusOK {
+		t.Fatalf("create historical: %d %s", w.Code, w.Body.String())
+	}
+	created := decode(resp)
+	if got := dateOf(created); got != "2025-04-20" {
+		t.Fatalf("create updated_at = %s, want 2025-04-20", got)
+	}
+
+	update := map[string]any{
+		"name": "历史存款", "category": "liquid", "sub_type": "bank_current",
+		"amount_cents": 600_000, "currency": "CNY", "risk_type": "cash",
+		"updated_at": "2024-02-03", "version": created.Version,
+	}
+	w, resp = e.call(t, http.MethodPut, "/api/ledger/items/"+strconv.FormatUint(created.ID, 10), 16, "", update)
+	if w.Code != http.StatusOK {
+		t.Fatalf("update historical: %d %s", w.Code, w.Body.String())
+	}
+	updated := decode(resp)
+	if got := dateOf(updated); got != "2024-02-03" {
+		t.Fatalf("update updated_at = %s, want 2024-02-03", got)
+	}
+
+	future := map[string]any{
+		"name": "未来资产", "category": "liquid", "sub_type": "bank_current",
+		"amount_cents": 100, "updated_at": "2999-01-01",
+	}
+	w, resp = e.call(t, http.MethodPost, "/api/ledger/items", 16, "", future)
+	if w.Code != http.StatusBadRequest || resp.Code != 1001 {
+		t.Fatalf("future updated_at = %d/%d, want 400/1001", w.Code, resp.Code)
+	}
+}

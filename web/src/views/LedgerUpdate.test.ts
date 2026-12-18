@@ -3,6 +3,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import LedgerUpdate from './LedgerUpdate.vue'
 import { resetLedgerMetaCache } from '../composables/useLedgerMeta'
+import { todayISODate } from '../utils/returns'
 
 const { getMeta, getConsent, acceptConsent, getSummary, listItems, listMembers, createItem, updateItem, createMember } =
   vi.hoisted(() => ({
@@ -81,6 +82,9 @@ const meta = {
   ],
   risk_types: [
     { key: 'cash', label: '活钱' },
+    { key: 'stable', label: '稳健' },
+    { key: 'long', label: '长期' },
+    { key: 'fixed', label: '固定' },
     { key: 'none', label: '不标记' },
   ],
   currencies: [{ key: 'CNY', label: '人民币', symbol: '¥' }],
@@ -227,7 +231,11 @@ describe('LedgerUpdate.vue 更新资产', () => {
     expect(wrapper.find('[data-test="asset-title"]').text()).toBe('添加银行活期')
     // 非自定义子类预填名称。
     expect((wrapper.find('[data-test="asset-name"]').element as HTMLInputElement).value).toBe('银行活期')
+    const dateInput = wrapper.find('[data-test="asset-updated-at"]')
+    expect((dateInput.element as HTMLInputElement).value).toBe(todayISODate())
+    expect(dateInput.attributes('max')).toBe(todayISODate())
 
+    await dateInput.setValue('2024-06-15')
     await wrapper.find('[data-test="asset-amount"]').setValue('1200.50')
     await wrapper.find('[data-test="asset-risk-cash"]').trigger('click')
     await wrapper.find('[data-test="asset-submit"]').trigger('click')
@@ -242,9 +250,44 @@ describe('LedgerUpdate.vue 更新资产', () => {
         currency: 'CNY',
         risk_type: 'cash',
         member_id: null,
+        updated_at: '2024-06-15',
       }),
     )
     expect(wrapper.find('[data-test="asset-sheet"]').exists()).toBe(false)
+  })
+
+  it('更新时间校验未来与空值，重新打开弹层后恢复默认当前日期', async () => {
+    const { wrapper } = await mountView()
+    const openCreateSheet = async () => {
+      await wrapper.find('[data-test="update-more"]').trigger('click')
+      await wrapper.find('[data-test="subtype-bank_current"]').trigger('click')
+      await flushPromises()
+    }
+    const dateInput = () => wrapper.find('[data-test="asset-updated-at"]')
+
+    await openCreateSheet()
+    expect((dateInput().element as HTMLInputElement).value).toBe(todayISODate())
+    await wrapper.find('[data-test="asset-amount"]').setValue('1200')
+
+    await dateInput().setValue('2999-01-01')
+    await wrapper.find('[data-test="asset-submit"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="asset-error"]').text()).toBe('更新时间不能晚于今天')
+    expect(createItem).not.toHaveBeenCalled()
+
+    await dateInput().setValue('')
+    await wrapper.find('[data-test="asset-submit"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="asset-error"]').text()).toBe('请选择更新时间')
+    expect(createItem).not.toHaveBeenCalled()
+
+    await dateInput().setValue('2024-06-15')
+    await wrapper.find('[data-test="asset-close"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="asset-sheet"]').exists()).toBe(false)
+
+    await openCreateSheet()
+    expect((dateInput().element as HTMLInputElement).value).toBe(todayISODate())
   })
 
   it('点击条目进入编辑并按 version 提交更新', async () => {
@@ -253,12 +296,19 @@ describe('LedgerUpdate.vue 更新资产', () => {
 
     await wrapper.find('[data-test="update-item-7"]').trigger('click')
     expect(wrapper.find('[data-test="asset-title"]').text()).toBe('编辑银行活期')
+    const dateInput = wrapper.find('[data-test="asset-updated-at"]')
+    expect((dateInput.element as HTMLInputElement).value).toBe(todayISODate())
 
+    await dateInput.setValue('2025-01-20')
     await wrapper.find('[data-test="asset-amount"]').setValue('300000')
     await wrapper.find('[data-test="asset-submit"]').trigger('click')
     await flushPromises()
 
-    expect(updateItem).toHaveBeenCalledWith(7, expect.objectContaining({ amount_cents: 300_000_00 }), 1)
+    expect(updateItem).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({ amount_cents: 300_000_00, updated_at: '2025-01-20' }),
+      1,
+    )
   })
 
   it('下一步切到下一分类，最后一类回到总览', async () => {
@@ -275,5 +325,116 @@ describe('LedgerUpdate.vue 更新资产', () => {
     await wrapper.find('[data-test="update-next"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/ledger')
+  })
+
+  it('资产条目可修改资产类型，提交完整条目并刷新展示', async () => {
+    const updated = { ...bankItem, risk_type: 'stable', version: 2 }
+    updateItem.mockResolvedValue(updated)
+    listItems
+      .mockResolvedValueOnce(selfItems)
+      .mockResolvedValueOnce({
+        ...selfItems,
+        items: [updated],
+      })
+    const { wrapper } = await mountView()
+
+    expect(wrapper.find('[data-test="update-item-risk-7"]').text()).toBe('活钱')
+    await wrapper.find('[data-test="update-item-risk-7"]').trigger('click')
+    expect(wrapper.find('[data-test="risk-sheet"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="risk-sheet-title"]').text()).toBe('银行活期')
+    expect(wrapper.find('[data-test="risk-option-stable"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="risk-option-long"]').exists()).toBe(true)
+
+    await wrapper.find('[data-test="risk-option-stable"]').trigger('click')
+    await flushPromises()
+
+    expect(updateItem).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({
+        name: '银行活期',
+        category: 'liquid',
+        sub_type: 'bank_current',
+        amount_cents: 220_000_00,
+        currency: 'CNY',
+        risk_type: 'stable',
+        member_id: null,
+        note: '',
+      }),
+      1,
+    )
+    expect(wrapper.find('[data-test="risk-sheet"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="update-item-risk-7"]').text()).toBe('稳健')
+  })
+
+  it('资产类型可选择「固定」并提交更新', async () => {
+    const updated = { ...bankItem, risk_type: 'fixed', version: 2 }
+    updateItem.mockResolvedValue(updated)
+    listItems
+      .mockResolvedValueOnce(selfItems)
+      .mockResolvedValueOnce({
+        ...selfItems,
+        items: [updated],
+      })
+    const { wrapper } = await mountView()
+
+    await wrapper.find('[data-test="update-item-risk-7"]').trigger('click')
+    expect(wrapper.find('[data-test="risk-option-fixed"]').text()).toContain('固定')
+    await wrapper.find('[data-test="risk-option-fixed"]').trigger('click')
+    await flushPromises()
+
+    expect(updateItem).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({
+        name: '银行活期',
+        category: 'liquid',
+        sub_type: 'bank_current',
+        amount_cents: 220_000_00,
+        risk_type: 'fixed',
+      }),
+      1,
+    )
+    expect(wrapper.find('[data-test="risk-sheet"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="update-item-risk-7"]').text()).toBe('固定')
+  })
+
+  it('重复选择当前类型不提交；保存冲突时在弹层内提示', async () => {
+    const { wrapper } = await mountView()
+
+    await wrapper.find('[data-test="update-item-risk-7"]').trigger('click')
+    await wrapper.find('[data-test="risk-option-cash"]').trigger('click')
+    await flushPromises()
+    expect(updateItem).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="risk-sheet"]').exists()).toBe(false)
+
+    updateItem.mockRejectedValue({ response: { status: 409, data: { message: 'conflict' } } })
+    await wrapper.find('[data-test="update-item-risk-7"]').trigger('click')
+    await wrapper.find('[data-test="risk-option-long"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="risk-sheet-error"]').text()).toContain('该条目已在其他窗口被修改')
+    expect(wrapper.find('[data-test="risk-sheet"]').exists()).toBe(true)
+    await wrapper.find('[data-test="risk-sheet-close"]').trigger('click')
+    expect(wrapper.find('[data-test="risk-sheet"]').exists()).toBe(false)
+  })
+
+  it('负债条目不显示资产类型入口', async () => {
+    listItems.mockResolvedValue({
+      items: [
+        {
+          ...bankItem,
+          id: 9,
+          name: '信用卡',
+          category: 'liability',
+          sub_type: 'credit_card',
+          amount_cents: 12_000_00,
+        },
+      ],
+      total: 1,
+      sum_cents: 0,
+      category_counts: {},
+    })
+    const { wrapper } = await mountView()
+    await wrapper.find('[data-test="update-step-liability"]').trigger('click')
+    expect(wrapper.find('[data-test="update-item-9"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="update-item-risk-9"]').exists()).toBe(false)
   })
 })

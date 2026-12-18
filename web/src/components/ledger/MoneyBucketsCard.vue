@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ChevronRight, Shield } from 'lucide-vue-next'
+import { ChevronRight } from 'lucide-vue-next'
 import type { LedgerMoneyBucket } from '../../api/ledger'
 import { formatCents, formatPercent, MONEY_MASK, share } from '../../utils/money'
 import MetricHelp from './MetricHelp.vue'
@@ -12,6 +12,7 @@ const props = withDefaults(
     buckets: LedgerMoneyBucket[]
     hidden: boolean
     totalAssetCents?: number
+    insurancePolicyCount?: number
   }>(),
   { totalAssetCents: 0 },
 )
@@ -62,8 +63,7 @@ function amountOf(key: string): number {
 
 const columns = computed(() => BUCKET_CONFIGS.map((config) => ({ ...config, amount: amountOf(config.key) })))
 const maxAmount = computed(() => Math.max(...columns.value.map((column) => column.amount), 0))
-const insuranceAmount = computed(() => amountOf('insurance'))
-const insuranceCount = computed(() => bucketMap.value.get('insurance')?.count ?? 0)
+const insuranceCount = computed(() => props.insurancePolicyCount ?? bucketMap.value.get('insurance')?.count ?? 0)
 const hasShare = computed(() => props.totalAssetCents > 0)
 
 function barHeight(amount: number): string {
@@ -139,20 +139,11 @@ function shareText(amount: number): string {
       class="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E8DFD2] bg-[#FBF8F3] px-4 py-3.5 transition-colors hover:border-[#D9CBB5] hover:bg-[#F8F3EA]"
       data-test="money-bucket-insurance"
     >
-      <div class="flex items-center gap-2.5">
-        <span class="flex h-8 w-8 items-center justify-center rounded-xl bg-white text-[#A5814C] ring-1 ring-inset ring-[#E8DFD2]">
-          <Shield class="h-4 w-4" />
-        </span>
-        <div>
-          <span class="text-sm font-medium text-[#8F6F3E]">保险</span>
-          <p class="text-sm font-semibold tabular-nums text-ink" data-test="money-bucket-amount-insurance">
-            {{ amountText(insuranceAmount) }}
-            <span class="text-[11px] font-normal text-ink-faint">元</span>
-          </p>
-          <p class="text-[11px] text-ink-faint" data-test="money-bucket-insurance-count">
-            共 {{ insuranceCount }} 项，每年保费
-          </p>
-        </div>
+      <div>
+        <span class="text-sm font-medium text-[#8F6F3E]">保险</span>
+        <p class="text-[11px] text-ink-faint" data-test="money-bucket-insurance-count">
+          共 {{ insuranceCount }} 项
+        </p>
       </div>
       <div class="flex flex-wrap items-center gap-1.5">
         <span

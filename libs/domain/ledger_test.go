@@ -49,17 +49,20 @@ func TestLedgerCategoriesTaxonomy(t *testing.T) {
 
 func TestLedgerRiskAndCurrencyMeta(t *testing.T) {
 	risks := LedgerRiskTypes()
-	if len(risks) != 4 {
-		t.Fatalf("risk types = %d, want 4", len(risks))
+	if len(risks) != 5 {
+		t.Fatalf("risk types = %d, want 5", len(risks))
 	}
 	riskKeys := map[string]bool{}
 	for _, r := range risks {
 		riskKeys[r.Key] = true
 	}
-	for _, want := range []string{LedgerRiskCash, LedgerRiskStable, LedgerRiskLong, LedgerRiskNone} {
+	for _, want := range []string{LedgerRiskCash, LedgerRiskStable, LedgerRiskLong, LedgerRiskFixed, LedgerRiskNone} {
 		if !riskKeys[want] {
 			t.Fatalf("risk type %q missing", want)
 		}
+	}
+	if !LedgerSnapshotCategoryValid(LedgerRiskFixed) || LedgerSnapshotCategoryLabel(LedgerRiskFixed) != "固定" {
+		t.Fatal("fixed risk type must be a valid labeled snapshot category")
 	}
 
 	currencies := LedgerCurrencies()

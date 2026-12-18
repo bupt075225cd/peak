@@ -3,7 +3,7 @@ import type { LedgerSnapshot } from '../../api/ledger'
 import { formatCents, MONEY_MASK } from '../../utils/money'
 import { formatWanAxis } from '../../utils/returns'
 
-export type AssetTrendCategory = 'liquid' | 'investment' | 'fixed' | 'receivable' | 'liability'
+export type AssetTrendCategory = 'cash' | 'stable' | 'long' | 'fixed' | 'other' | 'liability'
 export type AssetTrendMode = 'all' | 'net'
 export type AssetTrendRange = 'all' | '1y' | '6m'
 
@@ -13,17 +13,20 @@ export interface AssetTrendCategoryMeta {
   color: string
 }
 
-/** 与账本分类配色保持一致，顺序对应参考图的图例排列。 */
+/** 按标记的资产类型分桶：活钱 / 稳健 / 长期 / 固定 / 其他（未标记）与负债。 */
 export const ASSET_TREND_CATEGORIES: AssetTrendCategoryMeta[] = [
-  { key: 'liquid', label: '流动资金', color: '#E9A66B' },
-  { key: 'investment', label: '投资理财', color: '#A9A3D4' },
-  { key: 'fixed', label: '固定资产', color: '#9DBCC4' },
-  { key: 'receivable', label: '应收款', color: '#63C6A5' },
+  { key: 'cash', label: '活钱', color: '#E58B8B' },
+  { key: 'stable', label: '稳健', color: '#55B4D0' },
+  { key: 'long', label: '长期', color: '#5B61AC' },
+  { key: 'fixed', label: '固定', color: '#D6A35C' },
+  { key: 'other', label: '其他', color: '#9DBCC4' },
   { key: 'liability', label: '负债', color: '#B9B4C7' },
 ]
 
 const NET_COLOR = '#3E9E7E'
-const ZERO_CATEGORIES: AssetTrendCategory[] = ['liquid', 'investment', 'fixed', 'receivable', 'liability']
+const ZERO_CATEGORIES: AssetTrendCategory[] = ['cash', 'stable', 'long', 'fixed', 'other', 'liability']
+/** 旧版快照明细按资产分类记录，无法还原资产类型的分类归入「其他」保持总额口径一致。 */
+const LEGACY_CATEGORIES = new Set(['liquid', 'investment', 'receivable'])
 
 export interface AssetTrendPoint {
   /** 快照周期 YYYY-MM。 */
@@ -42,7 +45,9 @@ export function buildAssetTrendPoints(snapshots: LedgerSnapshot[]): AssetTrendPo
       const values = Object.fromEntries(ZERO_CATEGORIES.map((key) => [key, 0])) as Record<AssetTrendCategory, number>
       for (const row of snapshot.payload.breakdown ?? []) {
         if ((ZERO_CATEGORIES as string[]).includes(row.category)) {
-          values[row.category as AssetTrendCategory] = row.amount_cents
+          values[row.category as AssetTrendCategory] += row.amount_cents
+        } else if (LEGACY_CATEGORIES.has(row.category)) {
+          values.other += row.amount_cents
         }
       }
       return {

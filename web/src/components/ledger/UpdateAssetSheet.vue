@@ -12,6 +12,7 @@ import type {
   RiskType,
 } from '../../api/ledger'
 import { formatCents, parseAmountToCents } from '../../utils/money'
+import { todayISODate } from '../../utils/returns'
 
 // 更新流程的录入弹层：分类与子类已由上一屏确定，这里只补成员、名称、金额、币种与资产类型。
 const props = defineProps<{
@@ -38,6 +39,8 @@ const name = ref('')
 const amountInput = ref('')
 const currency = ref('CNY')
 const riskType = ref<RiskType>('none')
+const updatedAt = ref(todayISODate())
+const today = todayISODate()
 const memberAdding = ref(false)
 const memberDraft = ref('')
 const localError = ref('')
@@ -65,6 +68,7 @@ watch(
     amountInput.value = init ? formatCents(init.amount_cents) : ''
     currency.value = init?.currency ?? 'CNY'
     riskType.value = (init?.risk_type as RiskType) ?? 'none'
+    updatedAt.value = todayISODate()
     localError.value = ''
     memberAdding.value = false
     memberDraft.value = ''
@@ -94,6 +98,14 @@ function submit() {
     localError.value = '请先选择资产分类'
     return
   }
+  if (!updatedAt.value) {
+    localError.value = '请选择更新时间'
+    return
+  }
+  if (updatedAt.value > today) {
+    localError.value = '更新时间不能晚于今天'
+    return
+  }
   localError.value = ''
   emit('submit', {
     name: name.value.trim(),
@@ -104,6 +116,7 @@ function submit() {
     risk_type: isLiability.value ? 'none' : riskType.value,
     member_id: memberId.value,
     note: props.initial?.note ?? '',
+    updated_at: updatedAt.value,
   })
 }
 </script>
@@ -226,6 +239,17 @@ function submit() {
           />
           <span class="ml-2 text-sm text-ink-faint">元</span>
         </div>
+      </label>
+
+      <label class="mt-6 block">
+        <span class="text-sm text-ink-soft">更新时间</span>
+        <input
+          v-model="updatedAt"
+          type="date"
+          :max="today"
+          class="mt-2.5 w-full rounded-2xl bg-[#F5F6F8] px-5 py-4 text-base text-ink outline-none transition-shadow focus:bg-white focus:ring-1 focus:ring-ledger-ink/30"
+          data-test="asset-updated-at"
+        />
       </label>
 
       <label class="mt-6 block">

@@ -59,6 +59,8 @@ const memberError = ref('')
 
 // 视图全部由聚合结果在本地推导：「排除固定资产」无需再请求一次接口。
 const view = computed(() => (summary.value ? buildSummaryView(summary.value, excludeFixed.value) : null))
+// 已添加过资产后右上角入口为「更新资产」，与资产组成页保持一致。
+const hasAssets = computed(() => !!summary.value && summary.value.item_count > 0)
 // 全量总资产：主卡里的净资产与负债率始终按全部资产口径展示，不随开关变化。
 const fullTotalAsset = computed(() => (summary.value ? buildSummaryView(summary.value, false).totalAssetCents : 0))
 const latestUpdatedAt = computed(() => summary.value?.updated_at ?? '')
@@ -191,11 +193,11 @@ async function confirmRemoveMember() {
           <button
             type="button"
             class="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl bg-ledger-ink px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-ledger-ink/20 transition-all hover:-translate-y-0.5 hover:bg-[#2B3A5C] cursor-pointer sm:w-auto"
-            data-test="open-update-assets"
+            :data-test="hasAssets ? 'open-update-assets' : 'open-add-asset'"
             @click="router.push('/ledger/update')"
           >
             <Plus class="h-4 w-4" />
-            更新资产
+            {{ hasAssets ? '更新资产' : '添加资产' }}
           </button>
         </div>
       </header>
@@ -263,7 +265,12 @@ async function confirmRemoveMember() {
 
           <!-- 四笔钱配置 -->
           <div class="lg:col-span-7 animate-fade-up">
-            <MoneyBucketsCard :buckets="moneyBuckets" :hidden="hidden" :total-asset-cents="fullTotalAsset" />
+            <MoneyBucketsCard
+              :buckets="moneyBuckets"
+              :hidden="hidden"
+              :total-asset-cents="fullTotalAsset"
+              :insurance-policy-count="summary?.insurance_policy_count ?? 0"
+            />
           </div>
         </div>
 

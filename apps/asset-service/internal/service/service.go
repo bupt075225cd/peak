@@ -206,6 +206,8 @@ type ItemInput struct {
 	RiskType    string  `json:"risk_type"`
 	MemberID    *uint64 `json:"member_id"`
 	Note        string  `json:"note"`
+	// UpdatedAt 可选的更新时间（YYYY-MM-DD，默认当前时间，可回填历史日期）。
+	UpdatedAt string `json:"updated_at,omitempty"`
 }
 
 // UpdateInput 更新输入，携带客户端版本号做乐观锁。

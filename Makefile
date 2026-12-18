@@ -46,8 +46,8 @@ AUTH_MASTER_CODE ?= false
 # 前端调测服务（Vite）：默认随 run-sqlite 一起启动，FRONTEND=false 关闭
 FRONTEND ?= true
 WEB_PORT ?= 5173
-# 前端 HTTPS 调测：HTTPS=true 使用 web/certs 下自签证书（缺失自动生成）
-HTTPS ?= false
+# 前端 HTTPS 调测：默认使用 web/certs 下自签证书（缺失自动生成）；HTTPS=false 关闭
+HTTPS ?= true
 
 ## 静态检查：Go vet + 前端 vue-tsc 类型检查
 check:
@@ -148,7 +148,7 @@ endef
 ##   make run-sqlite SERVICES="question asset"    多个 app 服务用空格分隔
 ##   make run-sqlite SERVICES=                    只启动基础服务
 ##   make run-sqlite FRONTEND=false               不启动前端调测服务
-##   make run-sqlite HTTPS=true                   前端使用自签证书启用 HTTPS（https://localhost:5173）
+##   make run-sqlite HTTPS=false                  前端关闭 HTTPS（改用 http://localhost:5173）
 ##   make run-sqlite AUTH_MASTER_CODE=true        开发模式超级验证码 000000
 ##   make stop-sqlite                             停止全部服务并清空数据
 ##

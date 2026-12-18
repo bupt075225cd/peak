@@ -31,10 +31,11 @@ const range = ref<AssetTrendRange>('all')
 const rangeOpen = ref(false)
 const mode = ref<AssetTrendMode>('all')
 const visible = reactive<Record<AssetTrendCategory, boolean>>({
-  liquid: true,
-  investment: true,
+  cash: true,
+  stable: true,
+  long: true,
   fixed: true,
-  receivable: true,
+  other: true,
   liability: true,
 })
 
@@ -64,7 +65,7 @@ function toggleCategory(key: AssetTrendCategory) {
     <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
       <div>
         <h2 class="text-base font-semibold text-ink">资产趋势</h2>
-        <p class="mt-1 text-xs text-ink-faint">按月记录各类资产与负债变化，可切换时间范围与查看口径</p>
+        <p class="mt-1 text-xs text-ink-faint">按月记录资产类型与负债变化，可切换时间范围与查看口径</p>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">

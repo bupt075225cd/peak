@@ -9,7 +9,7 @@ Peak 是多应用平台，采用多应用架构：各应用独立域名部署、
   以资产库与交易流水自动核算持仓和现金，结合行情计算每日市值、累计收益、TWR 与年化收益率
   （计算口径见 [`docs/ledger-returns.md`](docs/ledger-returns.md)），支持按资产切换累计收益曲线并下载收益图；
   交易、资金进出与分红记录可归属家庭成员，与资产条目共用同一套成员标签；
-  四笔钱配置支持把资产标记为活钱/稳健/长期/不标记，并录入家庭保单统一管理、按缴费频率折算每年保费；
+  四笔钱配置支持把资产标记为活钱/稳健/长期/固定/不标记，并录入家庭保单统一管理、按缴费频率折算每年保费；
   敏感字段信封加密存储、业务库只存不可逆伪名（见[隐私与安全](#隐私与安全家庭资产账本)）
 
 新应用可低成本接入：在应用注册表登记 → 网关加路由前缀与受众映射 → 前端配置自己的 client_id（详见[多应用模型](#多应用模型)）。
@@ -206,7 +206,7 @@ cd apps/poetry-service && go run .
 cd web && npm install && npm run dev
 ```
 
-访问 http://localhost:5173
+访问 `https://localhost:5173`（默认自签 HTTPS，首次需手动信任证书；`WEB_HTTPS=false npm run dev` 可改用 HTTP）
 
 ## 数据库
 
@@ -235,12 +235,12 @@ make run-sqlite SERVICES=asset               # 基础服务 + 账本服务 + 前
 make run-sqlite SERVICES="question asset"    # 基础服务 + 指定多个 app 服务 + 前端
 make run-sqlite SERVICES=                    # 只启动基础服务 + 前端
 make run-sqlite FRONTEND=false               # 只启动后端，不起前端
-make run-sqlite HTTPS=true                   # 前端启用 HTTPS（自动生成自签证书）
-make run-sqlite SERVICES=asset HTTPS=true    # 仅账本服务 + 前端 HTTPS
+make run-sqlite HTTPS=false                  # 前端关闭 HTTPS（默认启用自签 HTTPS）
+make run-sqlite SERVICES=asset               # 仅账本服务 + 前端（HTTPS 默认开启）
 make stop-sqlite                             # 停止服务并清空 /tmp/peak-run/data 与日志
 ```
 
-本地 HTTPS 调测：`HTTPS=true` 时 `scripts/run-web.sh` 会在 `web/certs/`（已 gitignore）
+本地 HTTPS 调测：默认启用；`HTTPS=false`（或直接调用脚本时 `WEB_HTTPS=false`）可关闭。`scripts/run-web.sh` 会在 `web/certs/`（已 gitignore）
 自动生成自签证书 `localhost.pem` / `localhost-key.pem`（含 `localhost` 与 `127.0.0.1` SAN），
 Vite 开发服务器以 HTTPS 启动；浏览器首次访问会提示证书不受信任，手动继续即可。
 前端仍通过 Vite `/api` 代理访问 `http://localhost:8080` 网关，容器内/本地微服务间保持 HTTP。
@@ -463,7 +463,7 @@ export:
 账本按「数据库被拖库、甚至应用主机沦陷都尽量识别不到个人信息主体」设计，
 完整评估见 [`docs/privacy/ledger-pia.md`](docs/privacy/ledger-pia.md)。
 
-- **信封加密**：金额、名称、备注、子类、成员名、快照载荷、交易/资金/分红记录的成员昵称快照、组合市值、资金流水金额与家庭保单（名称/保险公司/被保险人昵称/缴费金额）以 AES-256-GCM 密文落库；
+- **信封加密**：金额、名称、备注、子类、成员名、快照载荷、交易/资金/分红记录的成员昵称快照、组合市值、资金流水金额与家庭保单（名称/保险公司/被保险人昵称/保额/缴费金额）以 AES-256-GCM 密文落库；
   `DEK = HKDF-SHA256(KEK, 每用户随机盐)`，AAD 绑定主体、行标识与字段名，防跨行重放
 - **去标识化**：业务表不存 `user_id`/手机号/邮箱/姓名，只存 `owner_ref = HMAC(ID_KEY, user_id)`；
   主密钥、伪名密钥、MAC 密钥三把分离，仅存在于进程环境变量

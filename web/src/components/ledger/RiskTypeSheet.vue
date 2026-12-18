@@ -2,7 +2,7 @@
 import { Check, X } from 'lucide-vue-next'
 import type { LedgerRiskMeta, RiskType } from '../../api/ledger'
 
-// 标记资产类别弹层：活钱 / 稳健 / 长期 / 不标记，附口径说明。
+// 标记资产类别弹层：活钱 / 稳健 / 长期 / 固定 / 不标记，附口径说明。
 defineProps<{
   open: boolean
   title: string

@@ -42,7 +42,7 @@ func TestInsurancePolicyEndpoints(t *testing.T) {
 
 	body := map[string]any{
 		"name": "百万医疗险", "company": "平安保险", "member_id": member.ID,
-		"category": "medical", "frequency": "monthly", "amount_cents": 10_000,
+		"category": "medical", "frequency": "monthly", "amount_cents": 10_000, "coverage_cents": 500_000,
 	}
 	w, resp = e.call(t, http.MethodPost, "/api/ledger/insurance/policies", 21, "", body)
 	if w.Code != http.StatusOK {
@@ -57,6 +57,7 @@ func TestInsurancePolicyEndpoints(t *testing.T) {
 		CategoryLabel      string  `json:"category_label"`
 		FrequencyLabel     string  `json:"frequency_label"`
 		AnnualPremiumCents int64   `json:"annual_premium_cents"`
+		CoverageCents      int64   `json:"coverage_cents"`
 		Version            uint32  `json:"version"`
 	}
 	if err := json.Unmarshal(resp.Data, &policy); err != nil {
@@ -65,7 +66,7 @@ func TestInsurancePolicyEndpoints(t *testing.T) {
 	if policy.ID == 0 || policy.Name != "百万医疗险" || policy.Company != "平安保险" ||
 		policy.MemberID == nil || *policy.MemberID != member.ID || policy.InsuredName != "干锅" ||
 		policy.CategoryLabel != "医疗" || policy.FrequencyLabel != "月度缴费" ||
-		policy.AnnualPremiumCents != 120_000 || policy.Version != 1 {
+		policy.AnnualPremiumCents != 120_000 || policy.CoverageCents != 500_000 || policy.Version != 1 {
 		t.Fatalf("created policy = %+v", policy)
 	}
 
@@ -126,7 +127,8 @@ func TestInsurancePolicyEndpoints(t *testing.T) {
 	}
 	updateBody := map[string]any{
 		"name": "重疾险", "company": "中国人寿", "member_id": nil,
-		"category": "critical", "frequency": "yearly", "amount_cents": 50_000, "version": 1,
+		"category": "critical", "frequency": "yearly", "amount_cents": 50_000,
+		"coverage_cents": 300_000, "version": 1,
 	}
 	path := "/api/ledger/insurance/policies/" + strconv.FormatUint(policy.ID, 10)
 	w, _ = e.call(t, http.MethodPut, path, 21, "", updateBody)

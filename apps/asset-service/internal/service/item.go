@@ -49,8 +49,12 @@ func (s *Service) CreateItem(ctx context.Context, owner, traceID string, in Item
 	if err := validateItem(&in); err != nil {
 		return nil, err
 	}
+	updatedAt, err := s.resolveItemUpdatedAt(in.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
 	var view *ItemView
-	err := s.repo.Transaction(ctx, func(tx *repository.Repository) error {
+	err = s.repo.Transaction(ctx, func(tx *repository.Repository) error {
 		if err := s.ensureConsent(ctx, tx, owner); err != nil {
 			return err
 		}
@@ -77,7 +81,7 @@ func (s *Service) CreateItem(ctx context.Context, owner, traceID string, in Item
 		row := &domain.LedgerItem{
 			OwnerRef: owner, RowUID: rowUID, Category: in.Category,
 			Currency: in.Currency, RiskType: in.RiskType, MemberID: in.MemberID,
-			KeyVersion: keyVersion, Version: 1, CreatedAt: now, UpdatedAt: now,
+			KeyVersion: keyVersion, Version: 1, CreatedAt: now, UpdatedAt: updatedAt,
 		}
 		if err := s.fillCiphers(row, dek, in, memberName); err != nil {
 			return err
@@ -111,8 +115,12 @@ func (s *Service) UpdateItem(ctx context.Context, owner, traceID string, id uint
 	if err := validateItem(&in.ItemInput); err != nil {
 		return nil, err
 	}
+	updatedAt, err := s.resolveItemUpdatedAt(in.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
 	var view *ItemView
-	err := s.repo.Transaction(ctx, func(tx *repository.Repository) error {
+	err = s.repo.Transaction(ctx, func(tx *repository.Repository) error {
 		if err := s.ensureConsent(ctx, tx, owner); err != nil {
 			return err
 		}
@@ -141,7 +149,7 @@ func (s *Service) UpdateItem(ctx context.Context, owner, traceID string, id uint
 		row.MemberID = in.MemberID
 		row.KeyVersion = keyVersion
 		row.Version = expect + 1
-		row.UpdatedAt = s.nowUTC()
+		row.UpdatedAt = updatedAt
 		if err := s.fillCiphers(row, dek, in.ItemInput, memberName); err != nil {
 			return err
 		}
@@ -171,6 +179,24 @@ func (s *Service) UpdateItem(ctx context.Context, owner, traceID string, id uint
 		return nil, err
 	}
 	return view, nil
+}
+
+// resolveItemUpdatedAt 解析条目更新时间：空值或当天取当前时刻，
+// 历史日期按账本时区当日零点保存，不允许未来日期。
+func (s *Service) resolveItemUpdatedAt(raw string) (time.Time, error) {
+	today := s.businessToday()
+	date, err := normalizeBusinessDate(strings.TrimSpace(raw), today)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if date == today {
+		return s.nowUTC(), nil
+	}
+	at, err := time.ParseInLocation(ledgerDateLayout, date, ledgerZone)
+	if err != nil {
+		return time.Time{}, bizerr.New(bizerr.CodeInvalidArgument, "更新时间格式应为 YYYY-MM-DD")
+	}
+	return at, nil
 }
 
 // DeleteItem 删除条目。

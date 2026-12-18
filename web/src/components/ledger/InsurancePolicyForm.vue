@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { ArrowLeft, ChevronDown, ChevronRight } from 'lucide-vue-next'
+import { ArrowLeft, ChevronDown } from 'lucide-vue-next'
 import MemberAvatarPicker from './MemberAvatarPicker.vue'
 import type {
-  InsurancePolicy,
   InsurancePolicyInput,
   LedgerInsuranceCategoryMeta,
   LedgerInsuranceFrequencyMeta,
@@ -11,10 +10,9 @@ import type {
 } from '../../api/ledger'
 import { parseAmountToCents } from '../../utils/money'
 
-// 录入保单：名称、保险公司、被保险人、保险分类与缴费金额（按缴费频率折算每年保费）。
+// 录入保单：名称、保险公司、被保险人、保险分类、保额与缴费金额（按缴费频率折算每年保费）。
 const props = defineProps<{
   open: boolean
-  policies: InsurancePolicy[]
   members: LedgerMember[]
   categories: LedgerInsuranceCategoryMeta[]
   frequencies: LedgerInsuranceFrequencyMeta[]
@@ -34,9 +32,11 @@ const memberId = ref<number | null>(null)
 const category = ref('')
 const frequency = ref('yearly')
 const amountInput = ref('')
+const coverageInput = ref('')
 const localError = ref('')
 
 const amountCents = computed(() => parseAmountToCents(amountInput.value))
+const coverageCents = computed(() => parseAmountToCents(coverageInput.value))
 const defaultFrequency = computed(() => {
   const yearly = props.frequencies.find((item) => item.key === 'yearly')
   return yearly?.key ?? props.frequencies[0]?.key ?? 'yearly'
@@ -53,27 +53,12 @@ watch(
     category.value = ''
     frequency.value = defaultFrequency.value
     amountInput.value = ''
+    coverageInput.value = ''
     localError.value = ''
     await nextTick()
   },
   { immediate: true },
 )
-
-// 复制最近一次录入的保单，便于同一产品为多名家庭成员重复录入。
-function copyExisting() {
-  const source = props.policies[0]
-  if (!source) {
-    localError.value = '暂无可复制的保单'
-    return
-  }
-  name.value = source.name
-  company.value = source.company
-  memberId.value = source.member_id
-  category.value = source.category
-  frequency.value = source.frequency
-  amountInput.value = (source.amount_cents / 100).toFixed(2)
-  localError.value = ''
-}
 
 function submit() {
   if (!name.value.trim()) {
@@ -92,6 +77,10 @@ function submit() {
     localError.value = '请输入大于 0 且最多两位小数的金额'
     return
   }
+  if (!coverageCents.value) {
+    localError.value = '请输入大于 0 且最多两位小数的保额'
+    return
+  }
   localError.value = ''
   emit('submit', {
     name: name.value.trim(),
@@ -100,6 +89,7 @@ function submit() {
     category: category.value,
     frequency: frequency.value || defaultFrequency.value,
     amount_cents: amountCents.value,
+    coverage_cents: coverageCents.value,
   })
 }
 </script>
@@ -122,14 +112,7 @@ function submit() {
           <ArrowLeft class="h-4 w-4" />
         </button>
         <h1 class="text-lg font-semibold text-ink" data-test="policy-form-title">录入保单</h1>
-        <button
-          type="button"
-          class="rounded-full bg-white px-3.5 py-2 text-xs font-medium text-ledger-ink shadow-sm ring-1 ring-slate-200/70 transition-colors hover:bg-slate-50 cursor-pointer"
-          data-test="policy-copy"
-          @click="copyExisting"
-        >
-          复制已有保单
-        </button>
+        <span class="h-10 w-10" aria-hidden="true" />
       </div>
 
       <label class="mt-7 block">
@@ -183,6 +166,22 @@ function submit() {
       </label>
 
       <label class="mt-5 block">
+        <span class="text-sm text-ink-soft">保额<span class="text-ledger-up">*</span></span>
+        <div
+          class="mt-2.5 flex items-center rounded-2xl bg-white px-5 py-4 focus-within:ring-1 focus-within:ring-ledger-ink/30"
+        >
+          <input
+            v-model="coverageInput"
+            inputmode="decimal"
+            placeholder="点击输入保额"
+            class="min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-ink-faint"
+            data-test="policy-coverage"
+          />
+          <span class="ml-2 text-sm text-ink-faint">元</span>
+        </div>
+      </label>
+
+      <label class="mt-5 block">
         <span class="text-sm text-ink-soft">缴费金额<span class="text-ledger-up">*</span></span>
         <div class="mt-2.5 flex items-center gap-2">
           <div class="relative w-32 shrink-0">
@@ -218,15 +217,6 @@ function submit() {
         @click="submit"
       >
         {{ saving ? '添加中…' : '添加' }}
-      </button>
-
-      <button
-        type="button"
-        class="mt-4 flex w-full items-center justify-between rounded-2xl bg-white px-4 py-3.5 text-sm text-ink-soft transition-colors hover:text-ledger-ink cursor-pointer"
-        data-test="policy-import-link"
-      >
-        <span>导入家庭保险服务的保单</span>
-        <ChevronRight class="h-4 w-4 text-ink-faint" />
       </button>
     </div>
   </div>

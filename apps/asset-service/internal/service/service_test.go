@@ -278,6 +278,8 @@ func TestSummaryMoneyBuckets(t *testing.T) {
 	create(domain.LedgerCategoryInvestment, "fund", domain.LedgerRiskLong, 300)
 	// 保险桶由保单每年保费单独汇总；子类为保险的资产仍按风险标签归桶。
 	create(domain.LedgerCategoryInvestment, "insurance", domain.LedgerRiskLong, 400)
+	// 固定类资产不进入四笔钱分桶，但在资产趋势快照中单独成桶。
+	create(domain.LedgerCategoryFixed, "house_self", domain.LedgerRiskFixed, 600)
 	// 未标记风险的其他资产与负债不计入四笔钱。
 	create(domain.LedgerCategoryLiquid, "wallet_app", domain.LedgerRiskNone, 50)
 	create(domain.LedgerCategoryLiability, "mortgage", domain.LedgerRiskNone, 1000)
@@ -304,6 +306,37 @@ func TestSummaryMoneyBuckets(t *testing.T) {
 		got := summary.MoneyBuckets[i]
 		if got.Key != w.key || got.Label != w.label || got.AmountCents != w.amount || got.Count != w.count {
 			t.Fatalf("bucket[%d] = %+v, want %+v", i, got, w)
+		}
+	}
+
+	// 快照明细以标记的资产类型为基础，未标记资产归入其他，负债单列。
+	snaps, err := svc.Snapshots(ctx, owner, "all")
+	if err != nil || len(snaps) == 0 {
+		t.Fatalf("snapshots = %d, %v", len(snaps), err)
+	}
+	breakdown := map[string]SnapshotBreakdown{}
+	for _, row := range snaps[len(snaps)-1].Payload.Breakdown {
+		breakdown[row.Category] = row
+	}
+	wantBreakdown := map[string]struct {
+		label  string
+		amount int64
+		count  int
+	}{
+		domain.LedgerRiskCash:          {"活钱", 100, 1},
+		domain.LedgerRiskStable:        {"稳健", 200, 1},
+		domain.LedgerRiskLong:          {"长期", 700, 2},
+		domain.LedgerRiskFixed:         {"固定", 600, 1},
+		domain.LedgerSnapshotOther:     {"其他", 50, 1},
+		domain.LedgerCategoryLiability: {"负债", 1000, 1},
+	}
+	if len(breakdown) != len(wantBreakdown) {
+		t.Fatalf("breakdown = %+v", snaps[len(snaps)-1].Payload.Breakdown)
+	}
+	for key, wantRow := range wantBreakdown {
+		got, ok := breakdown[key]
+		if !ok || got.Label != wantRow.label || got.AmountCents != wantRow.amount || got.Count != wantRow.count {
+			t.Fatalf("breakdown[%s] = %+v, want %+v", key, got, wantRow)
 		}
 	}
 }
@@ -707,5 +740,72 @@ func TestUpdateWithoutVersionSkipsConflict(t *testing.T) {
 	}
 	if updated.AmountCents != in.AmountCents || updated.Version != created.Version+1 {
 		t.Fatalf("updated = %+v", updated)
+	}
+}
+
+func TestItemUpdatedAtSupportsDefaultCurrentAndHistoricalDates(t *testing.T) {
+	svc, _ := newService(t)
+	ctx, owner := consented(t, svc)
+	fixedNow := time.Date(2026, 12, 17, 10, 0, 0, 0, ledgerZone)
+	svc.now = func() time.Time { return fixedNow }
+	dateInLedgerZone := func(at time.Time) string { return at.In(ledgerZone).Format(ledgerDateLayout) }
+
+	// 缺省更新时间取当前时刻。
+	in := validInput()
+	created, err := svc.CreateItem(ctx, owner, "t", in)
+	if err != nil {
+		t.Fatalf("create default: %v", err)
+	}
+	if !created.UpdatedAt.Equal(security.RowTime(fixedNow)) {
+		t.Fatalf("default updated_at = %v, want %v", created.UpdatedAt, security.RowTime(fixedNow))
+	}
+
+	// 新增可回填历史日期，读取仍需通过行 MAC 校验。
+	in.UpdatedAt = "2025-03-01"
+	historical, err := svc.CreateItem(ctx, owner, "t", in)
+	if err != nil {
+		t.Fatalf("create historical: %v", err)
+	}
+	if got := dateInLedgerZone(historical.UpdatedAt); got != "2025-03-01" {
+		t.Fatalf("historical updated_at = %s, want 2025-03-01", got)
+	}
+	list, err := svc.ListItems(ctx, owner, ItemFilter{Limit: 20})
+	if err != nil || list.Total != 2 {
+		t.Fatalf("list after historical create = %+v, %v", list, err)
+	}
+
+	// 编辑可改为其他历史日期，也可显式选择当天。
+	in.UpdatedAt = "2024-06-15"
+	in.AmountCents = historical.AmountCents + 100
+	updated, err := svc.UpdateItem(ctx, owner, "t", historical.ID, UpdateInput{ItemInput: in, Version: 1})
+	if err != nil {
+		t.Fatalf("update historical: %v", err)
+	}
+	if got := dateInLedgerZone(updated.UpdatedAt); got != "2024-06-15" {
+		t.Fatalf("updated historical updated_at = %s, want 2024-06-15", got)
+	}
+	if _, err := svc.ListItems(ctx, owner, ItemFilter{Limit: 20}); err != nil {
+		t.Fatalf("list after historical update: %v", err)
+	}
+
+	in.UpdatedAt = "2026-12-17"
+	updated, err = svc.UpdateItem(ctx, owner, "t", historical.ID, UpdateInput{ItemInput: in, Version: 2})
+	if err != nil {
+		t.Fatalf("update today: %v", err)
+	}
+	if !updated.UpdatedAt.Equal(security.RowTime(fixedNow)) {
+		t.Fatalf("today updated_at = %v, want %v", updated.UpdatedAt, security.RowTime(fixedNow))
+	}
+
+	// 非法格式、未来日期与过早日期均拒绝。
+	for _, raw := range []string{"2025/03/01", "2026-12-18", "1999-12-31"} {
+		bad := validInput()
+		bad.UpdatedAt = raw
+		if _, err := svc.CreateItem(ctx, owner, "t", bad); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+			t.Fatalf("updated_at %q err = %v, want invalid argument", raw, err)
+		}
+		if _, err := svc.UpdateItem(ctx, owner, "t", historical.ID, UpdateInput{ItemInput: bad, Version: 3}); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+			t.Fatalf("update updated_at %q err = %v, want invalid argument", raw, err)
+		}
 	}
 }

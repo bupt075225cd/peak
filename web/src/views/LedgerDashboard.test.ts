@@ -83,6 +83,7 @@ const meta = {
     { key: 'cash', label: '活钱' },
     { key: 'stable', label: '稳健' },
     { key: 'long', label: '长期' },
+    { key: 'fixed', label: '固定' },
     { key: 'none', label: '不标记' },
   ],
   currencies: [{ key: 'CNY', label: '人民币', symbol: '¥' }],
@@ -106,6 +107,8 @@ const summary = {
   total_liability_cents: 500_000,
   net_asset_cents: 2_500_000,
   item_count: 4,
+  insurance_policy_count: 2,
+  insurance_annual_premium_cents: 1_234_500,
   updated_at: '2026-10-01T10:00:00Z',
   has_foreign: false,
   consent_required: false,
@@ -141,8 +144,9 @@ const snapshotsFixture = [
       total_liability_cents: 500_000,
       net_asset_cents: 1_500_000,
       breakdown: [
-        { category: 'liquid', label: '流动资金', amount_cents: 1_000_000, count: 1 },
-        { category: 'fixed', label: '固定资产', amount_cents: 1_000_000, count: 1 },
+        { category: 'cash', label: '活钱', amount_cents: 1_000_000, count: 1 },
+        { category: 'fixed', label: '固定', amount_cents: 400_000, count: 1 },
+        { category: 'other', label: '其他', amount_cents: 600_000, count: 1 },
         { category: 'liability', label: '负债', amount_cents: 500_000, count: 1 },
       ],
     },
@@ -155,8 +159,9 @@ const snapshotsFixture = [
       total_liability_cents: 400_000,
       net_asset_cents: 1_800_000,
       breakdown: [
-        { category: 'liquid', label: '流动资金', amount_cents: 1_200_000, count: 1 },
-        { category: 'fixed', label: '固定资产', amount_cents: 1_000_000, count: 1 },
+        { category: 'cash', label: '活钱', amount_cents: 1_200_000, count: 1 },
+        { category: 'fixed', label: '固定', amount_cents: 500_000, count: 1 },
+        { category: 'other', label: '其他', amount_cents: 500_000, count: 1 },
         { category: 'liability', label: '负债', amount_cents: 400_000, count: 1 },
       ],
     },
@@ -221,9 +226,14 @@ describe('LedgerDashboard.vue 总览', () => {
     expect(wrapper.find('[data-test="money-bucket-amount-cash"]').text()).toContain('10,000.00')
     expect(wrapper.find('[data-test="money-bucket-amount-stable"]').text()).toContain('5,000.00')
     expect(wrapper.find('[data-test="money-bucket-amount-long"]').text()).toContain('3,000.00')
-    expect(wrapper.find('[data-test="money-bucket-amount-insurance"]').text()).toContain('2,000.00')
+    expect(wrapper.find('[data-test="money-bucket-amount-insurance"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="money-bucket-insurance"]').text()).toContain('意外')
-    expect(wrapper.find('[data-test="money-bucket-insurance-count"]').text()).toContain('共 2 项，每年保费')
+    expect(wrapper.find('[data-test="money-bucket-insurance"]').findAll('svg')).toHaveLength(1)
+    expect(wrapper.find('[data-test="money-bucket-insurance-count"]').text()).toContain('共 2 项')
+    expect(wrapper.find('[data-test="money-bucket-insurance-premium"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="money-bucket-insurance"]').text()).not.toContain('每年保费')
+    expect(wrapper.find('[data-test="money-bucket-insurance"]').text()).not.toContain('12,345.00')
+    expect(wrapper.find('[data-test="money-bucket-insurance"]').text()).not.toContain('2,000.00')
     expect(wrapper.find('[data-test="money-bucket-insurance"]').attributes('href')).toBe('/ledger/money-config')
     expect(wrapper.text()).toContain('1 年以内')
     expect(wrapper.text()).toContain('5 年以上')
@@ -267,7 +277,9 @@ describe('LedgerDashboard.vue 总览', () => {
     expect(wrapper.find('[data-test="ledger-total"]').text()).toBe(MONEY_MASK)
     expect(wrapper.find('[data-test="ledger-net"]').text()).toBe(MONEY_MASK)
     expect(wrapper.find('[data-test="money-bucket-amount-cash"]').text()).toContain(MONEY_MASK)
-    expect(wrapper.find('[data-test="money-bucket-amount-insurance"]').text()).toContain(MONEY_MASK)
+    expect(wrapper.find('[data-test="money-bucket-insurance-premium"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="money-bucket-insurance"]').text()).not.toContain(MONEY_MASK)
+    expect(wrapper.find('[data-test="money-bucket-insurance-count"]').text()).toContain('共 2 项')
   })
 
   it('排除固定资产后标题改为资产汇总、金额扣除固定资产，净资产与负债率不变', async () => {
@@ -296,13 +308,40 @@ describe('LedgerDashboard.vue 总览', () => {
     // 旧的「更多固定资产」「添加资产」两个入口已合并。
     expect(wrapper.find('[data-test="open-fixed-picker"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="open-add-asset"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="open-update-assets"]').text()).toContain('更新资产')
 
     await wrapper.find('[data-test="open-update-assets"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/ledger/update')
   })
 
-  it('点击保险组件进入四笔钱配置入口而不是资产组成', async () => {
+  it('还没有资产时右上角显示「添加资产」', async () => {
+    getSummary.mockResolvedValue({
+      ...summary,
+      groups: [],
+      money_buckets: [],
+      total_asset_cents: 0,
+      total_liability_cents: 0,
+      net_asset_cents: 0,
+      item_count: 0,
+    })
+    const router = buildRouter()
+    router.push('/ledger')
+    await router.isReady()
+    const wrapper = mount(LedgerDashboard, { global: { plugins: [router] } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="open-update-assets"]').exists()).toBe(false)
+    const button = wrapper.find('[data-test="open-add-asset"]')
+    expect(button.exists()).toBe(true)
+    expect(button.text()).toContain('添加资产')
+
+    await button.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/ledger/update')
+  })
+
+  it('点击保险组件进入保单配置入口而不是资产组成', async () => {
     const router = buildRouter()
     router.push('/ledger')
     await router.isReady()
@@ -312,6 +351,22 @@ describe('LedgerDashboard.vue 总览', () => {
     await wrapper.find('[data-test="money-bucket-insurance"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/ledger/money-config')
+  })
+
+  it('未标记资产不计入四笔钱，快照趋势展示资产类型', async () => {
+    getSummary.mockResolvedValue({
+      ...summary,
+      money_buckets: [
+        { key: 'cash', label: '活钱', amount_cents: 1_000_000, count: 1 },
+        { key: 'stable', label: '稳健', amount_cents: 0, count: 0 },
+        { key: 'long', label: '长期', amount_cents: 0, count: 0 },
+        { key: 'insurance', label: '保险', amount_cents: 0, count: 0 },
+      ],
+    })
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-test="money-bucket-amount-cash"]').text()).toContain('10,000.00')
+    expect(wrapper.find('[data-test="money-bucket-amount-stable"]').text()).toContain('0.00')
+    expect(wrapper.find('[data-test="asset-trend-toggle-other"]').exists()).toBe(true)
   })
 
   it('不再展示资产月历与最近更新', async () => {
@@ -328,7 +383,7 @@ describe('LedgerDashboard.vue 总览', () => {
     expect(wrapper.find('[data-test="asset-trend"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="asset-trend-chart"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="asset-trend-empty"]').exists()).toBe(false)
-    for (const key of ['liquid', 'investment', 'fixed', 'receivable', 'liability']) {
+    for (const key of ['cash', 'stable', 'long', 'fixed', 'other', 'liability']) {
       expect(wrapper.find(`[data-test="asset-trend-toggle-${key}"]`).exists()).toBe(true)
     }
 
@@ -339,11 +394,11 @@ describe('LedgerDashboard.vue 总览', () => {
     await flushPromises()
     expect(wrapper.find('[data-test="asset-trend-range"]').text()).toContain('近半年')
 
-    // 取消勾选流动资金。
-    const liquidToggle = wrapper.find('[data-test="asset-trend-toggle-liquid"]')
-    expect(liquidToggle.attributes('aria-checked')).toBe('true')
-    await liquidToggle.trigger('click')
-    expect(liquidToggle.attributes('aria-checked')).toBe('false')
+    // 取消勾选活钱。
+    const cashToggle = wrapper.find('[data-test="asset-trend-toggle-cash"]')
+    expect(cashToggle.attributes('aria-checked')).toBe('true')
+    await cashToggle.trigger('click')
+    expect(cashToggle.attributes('aria-checked')).toBe('false')
 
     // 切换净资产口径后隐藏分类勾选。
     await wrapper.find('[data-test="asset-trend-mode-net"]').trigger('click')

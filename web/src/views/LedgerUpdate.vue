@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Plus } from 'lucide-vue-next'
 import PrivacyConsentDialog from '../components/ledger/PrivacyConsentDialog.vue'
+import RiskTypeSheet from '../components/ledger/RiskTypeSheet.vue'
 import UpdateAssetSheet from '../components/ledger/UpdateAssetSheet.vue'
 import UpdateCategorySteps from '../components/ledger/UpdateCategorySteps.vue'
 import UpdateSubtypeSheet from '../components/ledger/UpdateSubtypeSheet.vue'
@@ -16,6 +17,7 @@ import {
   type LedgerItem,
   type LedgerItemInput,
   type LedgerSubTypeMeta,
+  type RiskType,
 } from '../api/ledger'
 import { useLedgerMeta } from '../composables/useLedgerMeta'
 import { useLedgerUpdate } from '../composables/useLedgerUpdate'
@@ -45,6 +47,12 @@ const draftSubType = ref<LedgerSubTypeMeta | null>(null)
 const editing = ref<LedgerItem | null>(null)
 const saving = ref(false)
 const formError = ref('')
+
+const riskOpen = ref(false)
+const riskTarget = ref<LedgerItem | null>(null)
+const riskSaving = ref(false)
+const riskError = ref('')
+const riskOptions = computed(() => meta.value?.risk_types ?? [])
 
 onMounted(bootstrap)
 
@@ -129,6 +137,52 @@ function amountText(item: LedgerItem): string {
   const sign = item.category === 'liability' ? '-' : ''
   return `¥ ${sign}${formatCents(Math.abs(item.amount_cents))}`
 }
+
+function riskLabel(item: LedgerItem): string {
+  return riskOptions.value.find((option) => option.key === item.risk_type)?.label ?? '不标记'
+}
+
+function openRisk(item: LedgerItem) {
+  if (item.category === 'liability') return
+  riskTarget.value = item
+  riskError.value = ''
+  riskOpen.value = true
+}
+
+async function applyRisk(risk: RiskType) {
+  const item = riskTarget.value
+  if (!item || riskSaving.value) return
+  if (item.risk_type === risk) {
+    riskOpen.value = false
+    return
+  }
+  riskSaving.value = true
+  riskError.value = ''
+  try {
+    await updateItem(
+      item.id,
+      {
+        name: item.name,
+        category: item.category,
+        sub_type: item.sub_type,
+        amount_cents: item.amount_cents,
+        currency: item.currency,
+        risk_type: risk,
+        member_id: item.member_id,
+        note: item.note,
+      },
+      item.version,
+    )
+    riskOpen.value = false
+    await loadData()
+  } catch (err) {
+    const status = (err as { response?: { status?: number } })?.response?.status
+    riskError.value =
+      status === 409 ? '该条目已在其他窗口被修改，请刷新后重试' : errorMessage(err, '保存类别失败，请稍后重试')
+  } finally {
+    riskSaving.value = false
+  }
+}
 </script>
 
 <template>
@@ -207,10 +261,10 @@ function amountText(item: LedgerItem): string {
             {{ group.name }}
           </p>
           <ul class="mt-1 divide-y divide-slate-100">
-            <li v-for="item in group.items" :key="item.id">
+            <li v-for="item in group.items" :key="item.id" class="flex items-center gap-2 py-3.5">
               <button
                 type="button"
-                class="flex w-full items-center justify-between gap-3 py-3.5 text-left transition-colors hover:text-ledger-ink cursor-pointer"
+                class="flex min-w-0 flex-1 items-center justify-between gap-3 text-left transition-colors hover:text-ledger-ink cursor-pointer"
                 :data-test="`update-item-${item.id}`"
                 @click="openEdit(item)"
               >
@@ -219,6 +273,20 @@ function amountText(item: LedgerItem): string {
                   <span class="block text-sm font-medium tabular-nums text-ink">{{ amountText(item) }}</span>
                   <span class="block text-xs text-ink-faint">{{ formatMonthDay(item.updated_at) }}</span>
                 </span>
+              </button>
+              <button
+                v-if="item.category !== 'liability'"
+                type="button"
+                class="shrink-0 rounded-full px-3 py-1.5 text-xs transition-colors cursor-pointer"
+                :class="
+                  item.risk_type && item.risk_type !== 'none'
+                    ? 'bg-ledger-ink/10 text-ledger-ink hover:bg-ledger-ink/15'
+                    : 'bg-[#F5F6F8] text-ink-soft hover:bg-slate-200'
+                "
+                :data-test="`update-item-risk-${item.id}`"
+                @click="openRisk(item)"
+              >
+                {{ riskLabel(item) }}
               </button>
             </li>
           </ul>
@@ -286,13 +354,24 @@ function amountText(item: LedgerItem): string {
       :sub-type="draftSubType"
       :members="members"
       :currencies="meta?.currencies ?? []"
-      :risk-types="meta?.risk_types ?? []"
+      :risk-types="riskOptions"
       :initial="editing"
       :saving="saving"
       :error="formError"
       @close="assetOpen = false"
       @submit="submitAsset"
       @create-member="handleCreateMember"
+    />
+
+    <RiskTypeSheet
+      :open="riskOpen"
+      :title="riskTarget?.name ?? ''"
+      :options="riskOptions"
+      :active="(riskTarget?.risk_type as RiskType) ?? 'none'"
+      :saving="riskSaving"
+      :error="riskError"
+      @close="riskOpen = false"
+      @pick="applyRisk"
     />
 
     <PrivacyConsentDialog

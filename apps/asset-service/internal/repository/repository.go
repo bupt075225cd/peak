@@ -389,16 +389,17 @@ func (r *Repository) UpdateInsurancePolicy(ctx context.Context, row *domain.Ledg
 	res := r.db.WithContext(ctx).Model(&domain.LedgerInsurancePolicy{}).
 		Where("id = ? AND owner_ref = ? AND version = ?", row.ID, row.OwnerRef, expectVersion).
 		Updates(map[string]any{
-			"member_id":      row.MemberID,
-			"category":       row.Category,
-			"frequency":      row.Frequency,
-			"name_cipher":    row.NameCipher,
-			"company_cipher": row.CompanyCipher,
-			"insured_cipher": row.InsuredCipher,
-			"premium_cipher": row.PremiumCipher,
-			"key_version":    row.KeyVersion,
-			"version":        row.Version,
-			"row_mac":        row.RowMAC,
+			"member_id":       row.MemberID,
+			"category":        row.Category,
+			"frequency":       row.Frequency,
+			"name_cipher":     row.NameCipher,
+			"company_cipher":  row.CompanyCipher,
+			"insured_cipher":  row.InsuredCipher,
+			"premium_cipher":  row.PremiumCipher,
+			"coverage_cipher": row.CoverageCipher,
+			"key_version":     row.KeyVersion,
+			"version":         row.Version,
+			"row_mac":         row.RowMAC,
 		})
 	if res.Error != nil {
 		return false, res.Error

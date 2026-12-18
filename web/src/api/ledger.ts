@@ -9,7 +9,7 @@ interface ApiResponse<T = unknown> {
 
 // 账本分类：敏感字段一律由服务端加密，前端只见枚举 key。
 export type LedgerCategory = 'liquid' | 'fixed' | 'investment' | 'receivable' | 'liability'
-export type RiskType = 'cash' | 'stable' | 'long' | 'none'
+export type RiskType = 'cash' | 'stable' | 'long' | 'fixed' | 'none'
 
 export interface LedgerSubTypeMeta {
   key: string
@@ -147,7 +147,7 @@ export interface LedgerSummaryGroup {
 
 export interface LedgerSummary {
   groups: LedgerSummaryGroup[]
-  /** 四笔钱分桶：活钱 / 稳健 / 长期 / 保险（仅资产，保险优先于风险标签）。 */
+  /** 四笔钱分桶：活钱 / 稳健 / 长期按资产类型标记汇总，保险按保单每年保费汇总。 */
   money_buckets?: LedgerMoneyBucket[]
   total_asset_cents: number
   total_liability_cents: number
@@ -161,7 +161,7 @@ export interface LedgerSummary {
   consent_required: boolean
 }
 
-/** 四笔钱分桶键：前三项沿用资产风险标签，保险按子类归集。 */
+/** 四笔钱分桶键：前三项沿用资产类型标记，保险按保单汇总。 */
 export type MoneyBucketKey = 'cash' | 'stable' | 'long' | 'insurance'
 
 export interface LedgerMoneyBucket {
@@ -192,8 +192,11 @@ export interface LedgerMember {
  */
 export type MemberScope = '' | 'self' | `${number}`
 
+/** 快照明细键：新版按资产类型分桶（活钱/稳健/长期/固定/其他/负债），兼容旧版资产分类键。 */
+export type SnapshotBreakdownCategory = LedgerCategory | 'cash' | 'stable' | 'long' | 'other'
+
 export interface SnapshotBreakdown {
-  category: LedgerCategory
+  category: SnapshotBreakdownCategory
   label: string
   amount_cents: number
   count: number
@@ -234,9 +237,11 @@ export interface LedgerItemInput {
   risk_type: RiskType
   member_id: number | null
   note: string
+  /** 更新时间 YYYY-MM-DD；缺省为当前时间，可回填历史日期。 */
+  updated_at?: string
 }
 
-/** 家庭保险保单：名称、保险公司、被保险人与缴费金额均为服务端密文。 */
+/** 家庭保险保单：名称、保险公司、被保险人、保额与缴费金额均为服务端密文。 */
 export interface InsurancePolicy {
   id: number
   name: string
@@ -251,6 +256,8 @@ export interface InsurancePolicy {
   amount_cents: number
   /** 按缴费频率折算的每年保费（分）。 */
   annual_premium_cents: number
+  /** 保额（分）。 */
+  coverage_cents: number
   version: number
   updated_at: string
 }
@@ -262,6 +269,7 @@ export interface InsurancePolicyInput {
   category: string
   frequency: string
   amount_cents: number
+  coverage_cents: number
 }
 
 /** 年度现金流预算项：名称与金额密文存储，年度金额由服务端派生。 */
