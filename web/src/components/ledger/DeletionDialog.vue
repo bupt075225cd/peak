@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { useModalBehavior } from '../../composables/useModalBehavior'
 import { AlertTriangle, CalendarClock, X } from 'lucide-vue-next'
 import type { LedgerDeletion } from '../../api/ledger'
 import { formatDate } from '../../utils/money'
@@ -20,11 +21,18 @@ const emit = defineEmits<{
 
 const pending = computed(() => props.deletion?.status === 'pending')
 const daysLeft = computed(() => props.deletion?.days_left ?? 0)
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalBehavior({
+  open: () => props.open,
+  panel: panelRef,
+  onClose: () => emit('close'),
+})
 </script>
 
 <template>
   <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4 backdrop-blur-sm" @click.self="emit('close')">
-    <div class="w-full max-w-lg rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xl animate-fade-up">
+    <div class="w-full max-w-lg rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xl animate-fade-up outline-none" ref="panelRef" role="dialog" aria-modal="true" tabindex="-1">
       <div class="flex items-start justify-between">
         <div class="flex items-center gap-2">
           <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-red-50 text-ledger-up">
@@ -82,7 +90,7 @@ const daysLeft = computed(() => props.deletion?.days_left ?? 0)
           <button
             v-if="pending"
             type="button"
-            class="rounded-xl bg-ledger-ink px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#2B3A5C] disabled:cursor-not-allowed disabled:bg-slate-300 cursor-pointer"
+            class="rounded-xl bg-ledger-ink px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-slate-300 cursor-pointer"
             :disabled="busy"
             data-test="cancel-deletion"
             @click="emit('cancel')"

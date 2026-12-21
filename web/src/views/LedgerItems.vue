@@ -8,6 +8,7 @@ import LedgerConfirmDialog from '../components/ledger/LedgerConfirmDialog.vue'
 import LedgerFilterBar from '../components/ledger/LedgerFilterBar.vue'
 import LedgerItemTable from '../components/ledger/LedgerItemTable.vue'
 import LedgerPager from '../components/ledger/LedgerPager.vue'
+import MemberScopePills from '../components/ledger/MemberScopePills.vue'
 import PrivacyConsentDialog from '../components/ledger/PrivacyConsentDialog.vue'
 import type { CompositionMode } from '../components/ledger/ledgerChartOptions'
 import {
@@ -17,6 +18,7 @@ import {
   deleteItem,
   errorMessage,
   getSummary,
+  mutationErrorMessage,
   listItems,
   updateItem,
   type LedgerCategory,
@@ -28,7 +30,7 @@ import {
 import { useLedgerItems } from '../composables/useLedgerItems'
 import { useLedgerMeta } from '../composables/useLedgerMeta'
 import { isLedgerHidden, useLedgerPrivacy } from '../composables/useLedgerPrivacy'
-import { dataURLToBlob, downloadBlob, watermarkDataURL } from '../utils/watermark'
+import { saveChartImage } from '../utils/chartDownload'
 
 const route = useRoute()
 const router = useRouter()
@@ -41,6 +43,15 @@ const { category, keyword, memberFilter, sort, page, items, total, sumCents, cou
 const consentGate = computed(() => !!meta.value && consentRequired.value)
 
 // 归属成员：页头的单一筛选源，同时驱动资产组成图与下方明细列表。
+const itemMemberOptions = computed(() => [
+  { key: '', label: '全部', testId: 'items-member-all' },
+  { key: 'self', label: '我', testId: 'items-member-self' },
+  ...visibleMembers.value.map((member) => ({
+    key: String(member.id),
+    label: member.name,
+    testId: `items-member-${member.id}`,
+  })),
+])
 const summary = ref<LedgerSummary | null>(null)
 const summaryLoading = ref(false)
 const summaryError = ref('')
@@ -150,16 +161,12 @@ async function handleCompositionDownload() {
   if (!chartRef.value || compositionExporting.value) return
   compositionExporting.value = true
   try {
-    const dataUrl = chartRef.value.toDataURL()
-    if (!dataUrl) {
-      summaryError.value = '图表尚未绘制完成，请稍后再试'
-      return
-    }
-    const marked = await watermarkDataURL(dataUrl)
-    downloadBlob(dataURLToBlob(marked), `资产组成-${new Date().toISOString().slice(0, 7)}.png`)
-  } catch (err) {
-    console.error('导出资产组成图失败', err)
-    summaryError.value = '导出图片失败，请稍后重试'
+    const failure = await saveChartImage({
+      chart: chartRef.value,
+      filename: `资产组成-${new Date().toISOString().slice(0, 7)}.png`,
+      logLabel: '导出资产组成图失败',
+    })
+    if (failure) summaryError.value = failure
   } finally {
     compositionExporting.value = false
   }
@@ -202,9 +209,7 @@ async function submitItem(input: LedgerItemInput) {
     }
     await Promise.all([reload(), loadSummary(), loadFlowItems()])
   } catch (err) {
-    const status = (err as { response?: { status?: number } })?.response?.status
-    formError.value =
-      status === 409 ? '该条目已在其他窗口被修改，请关闭后重新打开再编辑' : errorMessage(err, '保存失败，请稍后重试')
+    formError.value = mutationErrorMessage(err, '保存失败，请稍后重试', '该条目已在其他窗口被修改，请关闭后重新打开再编辑')
   } finally {
     saving.value = false
   }
@@ -238,50 +243,19 @@ async function confirmRemove() {
 </script>
 
 <template>
-  <div class="min-h-screen bg-[#F7F8FA]">
-    <div class="mx-auto max-w-6xl px-6 py-8">
+  <div class="min-h-screen bg-ledger-canvas">
+    <div class="ledger-page">
       <header class="flex flex-wrap items-end justify-between gap-4">
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
           <h1 class="text-2xl font-semibold tracking-tight text-ink">资产组成</h1>
-          <div
-            class="flex flex-wrap items-center gap-2"
-            role="group"
+          <MemberScopePills
+            :options="itemMemberOptions"
+            :active="memberFilter"
             aria-label="按归属成员筛选资产组成与明细"
-            data-test="items-member-filter"
-          >
-            <button
-              type="button"
-              class="rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer"
-              :class="memberFilter === '' ? 'bg-ledger-invest text-white shadow-sm' : 'bg-slate-100 text-ink-soft hover:bg-slate-200'"
-              :aria-pressed="memberFilter === ''"
-              data-test="items-member-all"
-              @click="memberFilter = ''"
-            >
-              全部
-            </button>
-            <button
-              type="button"
-              class="rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer"
-              :class="memberFilter === 'self' ? 'bg-ledger-invest text-white shadow-sm' : 'bg-slate-100 text-ink-soft hover:bg-slate-200'"
-              :aria-pressed="memberFilter === 'self'"
-              data-test="items-member-self"
-              @click="memberFilter = 'self'"
-            >
-              我
-            </button>
-            <button
-              v-for="member in visibleMembers"
-              :key="member.id"
-              type="button"
-              class="rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer"
-              :class="memberFilter === String(member.id) ? 'bg-ledger-invest text-white shadow-sm' : 'bg-slate-100 text-ink-soft hover:bg-slate-200'"
-              :aria-pressed="memberFilter === String(member.id)"
-              :data-test="`items-member-${member.id}`"
-              @click="memberFilter = String(member.id)"
-            >
-              {{ member.name }}
-            </button>
-          </div>
+            test-id="items-member-filter"
+            class="flex-wrap"
+            @select="memberFilter = $event as MemberScope"
+          />
         </div>
         <div class="flex items-center gap-2">
           <button
@@ -296,7 +270,7 @@ async function confirmRemove() {
           </button>
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-slate-500/20 transition-colors hover:bg-[#2B3A5C] cursor-pointer"
+            class="inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-slate-500/20 transition-colors hover:bg-ledger-ink-dark cursor-pointer"
             :data-test="hasAssets ? 'open-update-assets' : 'add-item'"
             @click="handleHeaderAction"
           >
@@ -329,7 +303,7 @@ async function confirmRemove() {
             </div>
             <button
               type="button"
-              class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-ledger-ink text-white transition-colors hover:bg-[#2B3A5C] disabled:cursor-not-allowed disabled:bg-slate-300 cursor-pointer"
+              class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-ledger-ink text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-slate-300 cursor-pointer"
               :disabled="compositionExporting || !summary"
               :aria-label="compositionExporting ? '正在生成图片' : '下载资产组成图'"
               :title="compositionExporting ? '正在生成图片' : '下载资产组成图'"
@@ -357,7 +331,7 @@ async function confirmRemove() {
               <p class="mt-1 text-xs text-ink-faint">添加第一笔资产后，这里会画出资产组成。</p>
               <button
                 type="button"
-                class="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#2B3A5C] cursor-pointer"
+                class="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-ledger-ink-dark cursor-pointer"
                 data-test="composition-empty-add"
                 @click="openCreate"
               >
@@ -399,7 +373,7 @@ async function confirmRemove() {
         <p class="text-sm text-ink-soft">还没有记录，先添加第一笔资产</p>
         <button
           type="button"
-          class="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#2B3A5C] cursor-pointer"
+          class="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-ledger-ink-dark cursor-pointer"
           @click="openCreate"
         >
           <Plus class="h-4 w-4" />

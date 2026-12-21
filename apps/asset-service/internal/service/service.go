@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"go.uber.org/zap"
+
 	"peak/apps/asset-service/internal/marketdata"
 	"peak/apps/asset-service/internal/repository"
 	"peak/libs/domain"
@@ -64,6 +66,7 @@ type Service struct {
 	now     func() time.Time
 	quotes  marketdata.Provider
 	symbols marketdata.SymbolSource
+	log     *zap.Logger
 }
 
 // New 创建服务。
@@ -100,6 +103,11 @@ func (s *Service) SetQuoteProvider(p marketdata.Provider) {
 		return
 	}
 	s.quotes = p
+}
+
+// SetLogger 注入日志器（可选；未注入时降级路径仅上报指标）。
+func (s *Service) SetLogger(log *zap.Logger) {
+	s.log = log
 }
 
 // SetSymbolSource 替换资产名称检索来源（由 main 按配置注入）。

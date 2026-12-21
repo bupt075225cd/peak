@@ -5,7 +5,7 @@
     data-test="expense-item-sheet"
     @click.self="emit('close')"
   >
-    <div class="flex max-h-[92vh] w-full max-w-md flex-col rounded-t-3xl bg-[#F4F5F7] shadow-2xl sm:rounded-3xl">
+    <div class="flex max-h-[92vh] w-full max-w-md flex-col rounded-t-3xl bg-[#F4F5F7] shadow-2xl sm:rounded-3xl outline-none" ref="panelRef" role="dialog" aria-modal="true" tabindex="-1">
       <header class="flex items-center justify-between px-5 pb-2 pt-5">
         <button
           type="button"
@@ -105,7 +105,7 @@
             <div
               v-for="record in group.list"
               :key="record.id"
-              class="mt-2 rounded-xl bg-[#F5F6F8] px-3 py-2.5"
+              class="mt-2 rounded-xl bg-ledger-input px-3 py-2.5"
               data-test="expense-record-row"
             >
               <div class="flex items-baseline justify-between">
@@ -123,7 +123,7 @@
       <div class="px-5 pb-6 pt-2">
         <button
           type="button"
-          class="w-full rounded-full bg-primary py-3.5 text-base font-medium text-white transition-colors hover:bg-primary-light disabled:cursor-not-allowed disabled:bg-[#BFD7FB]"
+          class="w-full rounded-full bg-ledger-ink py-3.5 text-base font-medium text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-ledger-disabled"
           :disabled="saving"
           data-test="expense-add-record"
           @click="emit('add-record')"
@@ -137,6 +137,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useModalBehavior } from '../../composables/useModalBehavior'
 import { RouterLink } from 'vue-router'
 import { Settings, X } from 'lucide-vue-next'
 import BudgetDonut from './BudgetDonut.vue'
@@ -258,4 +259,11 @@ function monthTitle(month: string): string {
 function recordDate(iso: string): string {
   return formatMonthDay(iso)
 }
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalBehavior({
+  open: () => props.open && !!props.item,
+  panel: panelRef,
+  onClose: () => emit('close'),
+})
 </script>

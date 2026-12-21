@@ -12,6 +12,7 @@ import {
   createItem,
   createMember,
   errorMessage,
+  mutationErrorMessage,
   updateItem,
   type LedgerCategory,
   type LedgerItem,
@@ -107,9 +108,7 @@ async function submitAsset(input: LedgerItemInput) {
     editing.value = null
     await loadData()
   } catch (err) {
-    const status = (err as { response?: { status?: number } })?.response?.status
-    formError.value =
-      status === 409 ? '该条目已在其他窗口被修改，请关闭后重新打开再编辑' : errorMessage(err, '保存失败，请稍后重试')
+    formError.value = mutationErrorMessage(err, '保存失败，请稍后重试')
   } finally {
     saving.value = false
   }
@@ -176,9 +175,7 @@ async function applyRisk(risk: RiskType) {
     riskOpen.value = false
     await loadData()
   } catch (err) {
-    const status = (err as { response?: { status?: number } })?.response?.status
-    riskError.value =
-      status === 409 ? '该条目已在其他窗口被修改，请刷新后重试' : errorMessage(err, '保存类别失败，请稍后重试')
+    riskError.value = mutationErrorMessage(err, '保存类别失败，请稍后重试')
   } finally {
     riskSaving.value = false
   }
@@ -186,8 +183,8 @@ async function applyRisk(risk: RiskType) {
 </script>
 
 <template>
-  <div class="min-h-screen bg-[#F7F8FA]">
-    <div class="mx-auto max-w-xl px-6 pb-28 pt-6">
+  <div class="min-h-screen bg-ledger-canvas">
+    <div class="ledger-page-narrow">
       <div class="flex items-center gap-3">
         <button
           type="button"
@@ -281,7 +278,7 @@ async function applyRisk(risk: RiskType) {
                 :class="
                   item.risk_type && item.risk_type !== 'none'
                     ? 'bg-ledger-ink/10 text-ledger-ink hover:bg-ledger-ink/15'
-                    : 'bg-[#F5F6F8] text-ink-soft hover:bg-slate-200'
+                    : 'bg-ledger-input text-ink-soft hover:bg-slate-200'
                 "
                 :data-test="`update-item-risk-${item.id}`"
                 @click="openRisk(item)"
@@ -317,7 +314,6 @@ async function applyRisk(risk: RiskType) {
                 <Plus class="h-3 w-3" />
               </span>
               <span class="flex-1 text-sm text-ink">更多{{ activeCategory?.label }}</span>
-              <Plus class="h-4 w-4 text-ink-faint" />
             </button>
           </div>
         </div>
@@ -328,7 +324,7 @@ async function applyRisk(risk: RiskType) {
     <div v-if="!consentGate" class="pointer-events-none fixed inset-x-0 bottom-8 flex justify-center">
       <button
         type="button"
-        class="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary text-white shadow-lg shadow-blue-500/30 transition-colors hover:bg-primary-light cursor-pointer"
+        class="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-full bg-ledger-ink text-white shadow-lg shadow-blue-500/30 transition-colors hover:bg-ledger-ink-dark cursor-pointer"
         :aria-label="isLast ? '完成更新，返回总览' : '下一类'"
         data-test="update-next"
         @click="next"

@@ -22,9 +22,14 @@ export default {
         // 家庭资产账本：低饱和金融配色（资产涨红、负债绿，沿用参考图语义）。
         ledger: {
           ink: '#1E2A44',
+          'ink-dark': '#2B3A5C',
+          canvas: '#F7F8FA',
+          input: '#F5F6F8',
+          disabled: '#BFD7FB',
           mist: '#EEF0F6',
           haze: '#E6EAF3',
           up: '#D95C4A',
+          'up-dark': '#C24E3D',
           down: '#3E9E7E',
           liquid: '#E9A66B',
           fixed: '#9DBCC4',

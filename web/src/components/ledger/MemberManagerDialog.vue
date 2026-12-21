@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+import { useModalBehavior } from '../../composables/useModalBehavior'
 import { Plus, X } from 'lucide-vue-next'
 import type { LedgerMember } from '../../api/ledger'
 
 // 家庭成员管理：只做展示与入口，新增/编辑交给 MemberFormDialog。
-defineProps<{
+const props = defineProps<{
   open: boolean
   members: LedgerMember[]
 }>()
@@ -19,6 +21,13 @@ const AVATAR_COLORS = ['#6C8FD6', '#E9A66B', '#63C6A5', '#A9A3D4', '#9DBCC4', '#
 function avatarColor(id: number): string {
   return AVATAR_COLORS[id % AVATAR_COLORS.length]
 }
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalBehavior({
+  open: () => props.open,
+  panel: panelRef,
+  onClose: () => emit('close'),
+})
 </script>
 
 <template>
@@ -28,7 +37,7 @@ function avatarColor(id: number): string {
     data-test="member-manager"
     @click.self="emit('close')"
   >
-    <div class="my-6 w-full max-w-2xl rounded-3xl bg-white p-6 shadow-2xl animate-fade-up sm:p-8">
+    <div class="my-6 w-full max-w-2xl rounded-3xl bg-white p-6 shadow-2xl animate-fade-up sm:p-8 outline-none" ref="panelRef" role="dialog" aria-modal="true" tabindex="-1">
       <div class="flex items-start justify-between gap-4">
         <h2 class="text-xl font-semibold tracking-tight text-ink">家庭成员</h2>
         <button

@@ -16,3 +16,27 @@
     @apply bg-surface-muted text-ink font-sans antialiased;
   }
 }
+
+@layer components {
+  .ledger-page {
+    @apply mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-9;
+  }
+  .ledger-page-narrow {
+    @apply mx-auto w-full max-w-xl px-4 pb-28 pt-6 sm:px-6;
+  }
+  .ledger-page-medium {
+    @apply mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 lg:px-8 lg:py-9;
+  }
+  .ledger-input {
+    @apply rounded-2xl bg-ledger-input px-4 py-3.5 text-ink outline-none transition-shadow placeholder:text-ink-faint focus:bg-white focus:ring-1 focus:ring-ledger-ink/30;
+  }
+  .ledger-input-xs {
+    @apply rounded-lg bg-ledger-input px-2.5 py-1.5 text-xs text-ink outline-none focus:bg-white focus:ring-1 focus:ring-ledger-ink/30;
+  }
+  .ledger-field {
+    @apply flex items-center rounded-2xl bg-ledger-input px-4 py-3.5 focus-within:bg-white focus-within:ring-1 focus-within:ring-ledger-ink/30;
+  }
+  .ledger-select-sm {
+    @apply cursor-pointer rounded-xl bg-ledger-input px-3 py-2 text-sm text-ink outline-none focus:bg-white focus:ring-1 focus:ring-ledger-ink/30;
+  }
+}

@@ -29,6 +29,7 @@ import {
   listMembers,
   listSnapshots,
   listValuations,
+  mutationErrorMessage,
   upsertValuation,
   parseFilename,
   purgeNow,
@@ -447,6 +448,14 @@ describe('错误处理辅助', () => {
   it('errorMessage 优先使用服务端消息', () => {
     expect(errorMessage({ response: { data: { message: '请先同意告知' } } })).toBe('请先同意告知')
     expect(errorMessage(new Error('boom'), '兜底')).toBe('兜底')
+  })
+
+  it('mutationErrorMessage 对 409 统一提示并发冲突', () => {
+    const conflict = { response: { status: 409, data: { message: '版本冲突' } } }
+    expect(mutationErrorMessage(conflict)).toContain('其他窗口')
+    expect(mutationErrorMessage(conflict, '失败', '自定义冲突')).toBe('自定义冲突')
+    expect(mutationErrorMessage({ response: { status: 400, data: { message: '金额不合法' } } })).toBe('金额不合法')
+    expect(mutationErrorMessage(new Error('network'), '兜底')).toBe('兜底')
   })
 
   it('parseFilename 兼容 RFC 5987 与普通写法', () => {

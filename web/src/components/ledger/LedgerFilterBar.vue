@@ -40,7 +40,7 @@ const SORTS: { key: LedgerSort; label: string }[] = [
       </div>
       <select
         :value="sort"
-        class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-ink-soft outline-none cursor-pointer"
+        class="ledger-select-sm"
         data-test="sort"
         @change="emit('update:sort', ($event.target as HTMLSelectElement).value as LedgerSort)"
       >

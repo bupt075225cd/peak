@@ -10,6 +10,7 @@ import {
   deleteCashflowItem,
   errorMessage,
   getCashflow,
+  mutationErrorMessage,
   reorderCashflowItems,
   updateCashflowItem,
   type CashflowDirection,
@@ -130,9 +131,7 @@ async function submit(input: CashflowItemInput) {
     editing.value = null
     await loadSummary()
   } catch (err) {
-    const status = (err as { response?: { status?: number } })?.response?.status
-    formError.value =
-      status === 409 ? '该项目已在其他窗口被修改，请关闭后重新打开再编辑' : errorMessage(err, '保存失败，请稍后重试')
+    formError.value = mutationErrorMessage(err, '保存失败，请稍后重试', '该项目已在其他窗口被修改，请关闭后重新打开再编辑')
   } finally {
     saving.value = false
   }
@@ -184,8 +183,8 @@ async function confirmRemove() {
 </script>
 
 <template>
-  <div class="min-h-screen bg-[#F7F8FA]">
-    <div class="mx-auto max-w-3xl px-6 py-8">
+  <div class="min-h-screen bg-ledger-canvas">
+    <div class="ledger-page-medium">
       <header class="flex flex-wrap items-center justify-between gap-3">
         <RouterLink
           :to="{ path: '/ledger/cashflow', query: { year } }"
@@ -198,7 +197,7 @@ async function confirmRemove() {
         <div class="flex items-center gap-2">
           <select
             v-model="year"
-            class="cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-ink outline-none focus:border-ledger-ink"
+            class="ledger-select-sm"
             aria-label="选择年度"
             data-test="cashflow-setup-year"
           >
@@ -233,7 +232,7 @@ async function confirmRemove() {
         </div>
         <button
           type="button"
-          class="rounded-xl bg-ledger-ink px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#2B3A5C] cursor-pointer"
+          class="rounded-xl bg-ledger-ink px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-ledger-ink-dark cursor-pointer"
           @click="handleAccept"
         >
           阅读并同意
@@ -356,7 +355,7 @@ async function confirmRemove() {
         <div class="mt-8 flex justify-center">
           <RouterLink
             :to="{ path: '/ledger/cashflow', query: { year } }"
-            class="rounded-full bg-ledger-ink px-8 py-3 text-sm font-semibold text-white shadow-md shadow-slate-500/20 transition-colors hover:bg-[#2B3A5C]"
+            class="rounded-full bg-ledger-ink px-8 py-3 text-sm font-semibold text-white shadow-md shadow-slate-500/20 transition-colors hover:bg-ledger-ink-dark"
             data-test="cashflow-setup-next"
           >
             下一步：查看年度现金流

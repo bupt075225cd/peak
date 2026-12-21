@@ -8,6 +8,8 @@ package marketdata
 import (
 	"context"
 	"fmt"
+	"strings"
+	"sync"
 	"time"
 )
 
@@ -52,16 +54,46 @@ func New(cfg Config) (Provider, error) {
 	}
 }
 
-// IsTradingDay 判断是否为交易日（暂以周一至周五近似，不含法定节假日）。
+// 节假日日历（YYYY-MM-DD）：工作日中剔除这些法定休市日。
+// 由 main 在启动时通过 SetHolidays 注入（配置 marketdata.holidays），
+// 未配置时退化为周一至周五近似。
+var (
+	holidayMu sync.RWMutex
+	holidays  = map[string]struct{}{}
+)
+
+// SetHolidays 设置法定休市日列表（YYYY-MM-DD）；空列表或 nil 清空日历。
+func SetHolidays(dates []string) error {
+	next := make(map[string]struct{}, len(dates))
+	for _, raw := range dates {
+		date := strings.TrimSpace(raw)
+		if date == "" {
+			continue
+		}
+		if _, err := time.Parse(DateLayout, date); err != nil {
+			return fmt.Errorf("无效的休市日期 %q（应为 YYYY-MM-DD）", raw)
+		}
+		next[date] = struct{}{}
+	}
+	holidayMu.Lock()
+	holidays = next
+	holidayMu.Unlock()
+	return nil
+}
+
+// IsTradingDay 判断是否为交易日：周一至周五且不在配置的法定休市日中。
 //
-// 接入真实来源后应改为读取交易日历；即便如此，调用方仍需容忍节假日
-// 返回空结果（前向填充处理）。
+// 法定节假日通过 marketdata.holidays 配置注入；即便如此，调用方仍需容忍
+// 上游在临时休市日返回空结果（前向填充处理）。
 func IsTradingDay(t time.Time) bool {
 	switch t.Weekday() {
 	case time.Saturday, time.Sunday:
 		return false
 	}
-	return true
+	holidayMu.RLock()
+	_, closed := holidays[t.Format(DateLayout)]
+	holidayMu.RUnlock()
+	return !closed
 }
 
 // DateLayout 行情业务日格式。

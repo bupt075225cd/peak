@@ -7,9 +7,12 @@ import (
 	"strings"
 	"time"
 
+	"go.uber.org/zap"
+
 	"peak/apps/asset-service/internal/repository"
 	"peak/libs/domain"
 	bizerr "peak/libs/errors"
+	"peak/libs/observability"
 	"peak/libs/security"
 )
 
@@ -203,6 +206,12 @@ func (s *Service) SearchSymbols(ctx context.Context, keyword string) ([]SymbolVi
 
 	infos, err := s.symbols.Search(ctx, keyword, maxSymbolResults)
 	if err != nil {
+		provider := s.symbols.Name()
+		observability.LedgerSymbolSourceFallbackTotal.WithLabelValues(provider).Inc()
+		if s.log != nil {
+			s.log.Warn("symbol source fallback to local dictionary",
+				zap.String("provider", provider), zap.String("error", err.Error()))
+		}
 		return out, nil
 	}
 	now := s.nowUTC()
@@ -226,7 +235,11 @@ func (s *Service) SearchSymbols(ctx context.Context, keyword string) ([]SymbolVi
 	}
 	if len(fresh) > 0 {
 		// 写缓存失败不影响本次检索结果，下次输入会再次尝试。
-		_ = s.repo.UpsertSymbols(ctx, fresh)
+		if err := s.repo.UpsertSymbols(ctx, fresh); err != nil {
+			if s.log != nil {
+				s.log.Warn("symbol cache write failed", zap.String("provider", s.symbols.Name()), zap.String("error", err.Error()))
+			}
+		}
 	}
 	return out, nil
 }

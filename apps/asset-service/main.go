@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -72,6 +73,13 @@ func main() {
 		observability.RegisterDBStats(sqlDB, "asset-service")
 	}
 
+	// 法定休市日历：逗号/空白分隔的 YYYY-MM-DD；未配置时仅按工作日近似。
+	if err := marketdata.SetHolidays(strings.FieldsFunc(cfg.String("marketdata.holidays", ""), func(r rune) bool {
+		return r == ',' || r == '，' || r == ' ' || r == '\n' || r == '\t'
+	})); err != nil {
+		appLog.Error("invalid marketdata.holidays, trading calendar ignores holidays", zap.String("error", err.Error()))
+	}
+
 	// 行情每日同步时刻与「当日行情就绪」时刻保持一致：收盘前不抓取今天。
 	quoteReadyAt, aerr := syncer.ParseSyncAt(cfg.String("marketdata.sync_at", "21:00"))
 	if aerr != nil {
@@ -87,6 +95,7 @@ func main() {
 		DeletionGraceDays: cfg.Int("security.deletion_grace_days", domain.LedgerDeletionGraceDays),
 		QuoteReadyAt:      quoteReadyAt,
 	})
+	svc.SetLogger(appLog.Logger)
 
 	// 年维度上线迁移：历史预算项归入当前年度并重算行 MAC，必须在开始服务前完成。
 	currentYear := time.Now().Format("2006")
@@ -117,6 +126,7 @@ func main() {
 	})
 	if serr != nil {
 		appLog.Warn("symbol source unavailable, fallback to local dictionary", zap.String("error", serr.Error()))
+		observability.LedgerSymbolSourceFallbackTotal.WithLabelValues("config").Inc()
 		symbolSource = marketdata.NewMockSymbolSource()
 	}
 	svc.SetSymbolSource(symbolSource)

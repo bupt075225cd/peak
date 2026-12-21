@@ -5,7 +5,7 @@
     data-test="income-month-sheet"
     @click.self="emit('close')"
   >
-    <div class="w-full max-w-md rounded-t-3xl bg-white px-6 pb-8 pt-6 shadow-2xl sm:rounded-3xl">
+    <div class="w-full max-w-md rounded-t-3xl bg-white px-6 pb-8 pt-6 shadow-2xl sm:rounded-3xl outline-none" ref="panelRef" role="dialog" aria-modal="true" tabindex="-1">
       <div class="relative flex items-center justify-center">
         <button
           type="button"
@@ -28,7 +28,7 @@
         <label
           v-for="item in incomeItems"
           :key="item.id"
-          class="flex items-center justify-between rounded-2xl bg-[#F5F6F8] px-4 py-3.5 focus-within:bg-white focus-within:ring-1 focus-within:ring-ledger-ink/20"
+          class="ledger-field flex items-center justify-between"
         >
           <span class="min-w-0 flex-1 truncate text-sm text-ink">{{ item.name }}</span>
           <span class="flex items-center">
@@ -52,7 +52,7 @@
 
       <button
         type="button"
-        class="mt-6 w-full rounded-full bg-primary py-3.5 text-base font-medium text-white transition-colors hover:bg-primary-light disabled:cursor-not-allowed disabled:bg-[#BFD7FB]"
+        class="mt-6 w-full rounded-full bg-ledger-ink py-3.5 text-base font-medium text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-ledger-disabled"
         :disabled="saving || !hasItems"
         data-test="income-month-submit"
         @click="submit"
@@ -65,6 +65,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useModalBehavior } from '../../composables/useModalBehavior'
 import { X } from 'lucide-vue-next'
 import { parseAmountToCents } from '../../utils/money'
 import { useLedgerPrivacy } from '../../composables/useLedgerPrivacy'
@@ -159,4 +160,11 @@ function submit() {
   localError.value = ''
   emit('submit', { items })
 }
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalBehavior({
+  open: () => props.open,
+  panel: panelRef,
+  onClose: () => emit('close'),
+})
 </script>

@@ -56,6 +56,12 @@ var (
 		Help: "Total number of mistake business operations.",
 	}, []string{"operation", "status"})
 
+	// LedgerSymbolSourceFallbackTotal 家庭账本资产名称检索远端失败降级本地字典次数（provider）。
+	LedgerSymbolSourceFallbackTotal = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "ledger_symbol_source_fallback_total",
+		Help: "Total times ledger symbol search fell back to the local dictionary.",
+	}, []string{"provider"})
+
 	// FrontendReportTotal 前端监控上报事件总数（type: error/webvital/pv/behavior，name: 具体事件名）。
 	FrontendReportTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "frontend_report_total",

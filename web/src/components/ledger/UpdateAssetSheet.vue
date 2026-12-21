@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { useModalBehavior } from '../../composables/useModalBehavior'
 import { Check, ChevronDown, Plus, X } from 'lucide-vue-next'
 import type {
   LedgerCategoryMeta,
@@ -119,6 +120,13 @@ function submit() {
     updated_at: updatedAt.value,
   })
 }
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalBehavior({
+  open: () => props.open,
+  panel: panelRef,
+  onClose: () => emit('close'),
+})
 </script>
 
 <template>
@@ -129,8 +137,8 @@ function submit() {
     @click.self="emit('close')"
   >
     <div
-      class="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-white px-6 pb-8 pt-7 shadow-2xl animate-fade-up sm:rounded-3xl"
-    >
+      class="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-white px-6 pb-8 pt-7 shadow-2xl animate-fade-up sm:rounded-3xl outline-none"
+    ref="panelRef" role="dialog" aria-modal="true" tabindex="-1">
       <div class="relative flex items-center justify-center">
         <button
           type="button"
@@ -204,7 +212,7 @@ function submit() {
             v-model="memberDraft"
             maxlength="32"
             placeholder="昵称，如「配偶」"
-            class="w-32 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-ledger-ink"
+            class="ledger-input-xs w-32"
             data-test="asset-member-draft"
             @keyup.enter="addMember"
           />
@@ -220,7 +228,7 @@ function submit() {
           v-model="name"
           maxlength="64"
           placeholder="点击输入名称"
-          class="mt-2.5 w-full rounded-2xl bg-[#F5F6F8] px-5 py-4 text-base text-ink outline-none transition-shadow placeholder:text-ink-faint focus:bg-white focus:ring-1 focus:ring-ledger-ink/30"
+          class="ledger-input mt-2.5 w-full text-base"
           data-test="asset-name"
         />
       </label>
@@ -228,7 +236,7 @@ function submit() {
       <label class="mt-6 block">
         <span class="text-sm text-ink-soft">最新金额</span>
         <div
-          class="mt-2.5 flex items-center rounded-2xl bg-[#F5F6F8] px-5 py-4 focus-within:bg-white focus-within:ring-1 focus-within:ring-ledger-ink/30"
+          class="ledger-field mt-2.5 flex items-center"
         >
           <input
             v-model="amountInput"
@@ -247,7 +255,7 @@ function submit() {
           v-model="updatedAt"
           type="date"
           :max="today"
-          class="mt-2.5 w-full rounded-2xl bg-[#F5F6F8] px-5 py-4 text-base text-ink outline-none transition-shadow focus:bg-white focus:ring-1 focus:ring-ledger-ink/30"
+          class="ledger-input mt-2.5 w-full text-base"
           data-test="asset-updated-at"
         />
       </label>
@@ -257,7 +265,7 @@ function submit() {
         <div class="relative mt-2.5">
           <select
             v-model="currency"
-            class="w-full appearance-none rounded-2xl bg-[#F5F6F8] px-5 py-4 text-base text-ink outline-none focus:bg-white focus:ring-1 focus:ring-ledger-ink/30 cursor-pointer"
+            class="ledger-input w-full appearance-none text-base cursor-pointer"
             data-test="asset-currency"
           >
             <option v-for="item in currencies" :key="item.key" :value="item.key">{{ item.label }}</option>
@@ -275,7 +283,7 @@ function submit() {
             :key="risk.key"
             type="button"
             class="rounded-full px-4 py-2 text-sm transition-colors cursor-pointer"
-            :class="riskType === risk.key ? 'bg-white text-ledger-ink ring-1 ring-ledger-ink' : 'bg-[#F5F6F8] text-ink-soft hover:bg-slate-200'"
+            :class="riskType === risk.key ? 'bg-white text-ledger-ink ring-1 ring-ledger-ink' : 'bg-ledger-input text-ink-soft hover:bg-slate-200'"
             :data-test="`asset-risk-${risk.key}`"
             @click="riskType = risk.key"
           >
@@ -288,12 +296,12 @@ function submit() {
 
       <button
         type="button"
-        class="mt-8 w-full rounded-full bg-primary py-4 text-base font-medium text-white transition-colors hover:bg-primary-light disabled:cursor-not-allowed disabled:bg-[#BFD7FB]"
+        class="mt-8 w-full rounded-full bg-ledger-ink py-4 text-base font-medium text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-ledger-disabled"
         :disabled="!canSubmit"
         data-test="asset-submit"
         @click="submit"
       >
-        {{ saving ? '保存中…' : mode === 'create' ? '完成添加' : '保存修改' }}
+        {{ saving ? '保存中…' : mode === 'create' ? '添加并返回' : '保存修改' }}
       </button>
     </div>
   </div>

@@ -92,7 +92,7 @@ function cancel() {
           v-model="draft"
           maxlength="32"
           placeholder="昵称，如「配偶」"
-          class="w-28 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-ledger-ink"
+          class="ledger-input-xs w-28"
           data-test="entry-member-draft"
           @keyup.enter="add"
         />

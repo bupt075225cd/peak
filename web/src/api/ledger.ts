@@ -1085,3 +1085,13 @@ export function errorMessage(error: unknown, fallback = '操作失败，请稍�
   const data = (error as { response?: { data?: { message?: string } } })?.response?.data
   return data?.message || fallback
 }
+
+/** 取保存类错误消息：409 统一提示并发修改冲突，其余回退业务文案。 */
+export function mutationErrorMessage(
+  error: unknown,
+  fallback = '保存失败，请稍后重试',
+  conflict = '该条目已在其他窗口被修改，请关闭后重新打开再编辑',
+): string {
+  const status = (error as { response?: { status?: number } })?.response?.status
+  return status === 409 ? conflict : errorMessage(error, fallback)
+}

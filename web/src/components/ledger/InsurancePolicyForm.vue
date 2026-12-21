@@ -8,6 +8,7 @@ import type {
   LedgerInsuranceFrequencyMeta,
   LedgerMember,
 } from '../../api/ledger'
+import { useModalBehavior } from '../../composables/useModalBehavior'
 import { parseAmountToCents } from '../../utils/money'
 
 // 录入保单：名称、保险公司、被保险人、保险分类、保额与缴费金额（按缴费频率折算每年保费）。
@@ -92,15 +93,22 @@ function submit() {
     coverage_cents: coverageCents.value,
   })
 }
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalBehavior({
+  open: () => props.open,
+  panel: panelRef,
+  onClose: () => emit('close'),
+})
 </script>
 
 <template>
   <div
     v-if="open"
-    class="fixed inset-0 z-50 overflow-y-auto bg-[#F7F8FA]"
+    class="fixed inset-0 z-50 overflow-y-auto bg-white"
     data-test="policy-form"
   >
-    <div class="mx-auto max-w-xl px-6 pb-28 pt-6">
+    <div ref="panelRef" class="ledger-page-narrow outline-none" role="dialog" aria-modal="true" tabindex="-1">
       <div class="flex items-center justify-between gap-3">
         <button
           type="button"
@@ -121,7 +129,7 @@ function submit() {
           v-model="name"
           maxlength="64"
           placeholder="点击输入保险名称"
-          class="mt-2.5 w-full rounded-2xl bg-white px-5 py-4 text-base text-ink outline-none transition-shadow placeholder:text-ink-faint focus:ring-1 focus:ring-ledger-ink/30"
+          class="mt-2.5 ledger-input w-full text-base"
           data-test="policy-name"
         />
       </label>
@@ -132,14 +140,14 @@ function submit() {
           v-model="company"
           maxlength="64"
           placeholder="点击输入保险公司"
-          class="mt-2.5 w-full rounded-2xl bg-white px-5 py-4 text-base text-ink outline-none transition-shadow placeholder:text-ink-faint focus:ring-1 focus:ring-ledger-ink/30"
+          class="mt-2.5 ledger-input w-full text-base"
           data-test="policy-company"
         />
       </label>
 
       <div class="mt-5">
         <span class="text-sm text-ink-soft">被保险人<span class="text-ledger-up">*</span></span>
-        <div class="mt-2.5 rounded-2xl bg-white px-5 py-4">
+        <div class="mt-2.5 ledger-field">
           <MemberAvatarPicker
             v-model="memberId"
             :members="members"
@@ -154,7 +162,7 @@ function submit() {
         <div class="relative mt-2.5">
           <select
             v-model="category"
-            class="w-full appearance-none rounded-2xl bg-white px-5 py-4 text-base outline-none focus:ring-1 focus:ring-ledger-ink/30 cursor-pointer"
+            class="ledger-input w-full cursor-pointer"
             :class="category ? 'text-ink' : 'text-ink-faint'"
             data-test="policy-category"
           >
@@ -168,7 +176,7 @@ function submit() {
       <label class="mt-5 block">
         <span class="text-sm text-ink-soft">保额<span class="text-ledger-up">*</span></span>
         <div
-          class="mt-2.5 flex items-center rounded-2xl bg-white px-5 py-4 focus-within:ring-1 focus-within:ring-ledger-ink/30"
+          class="mt-2.5 ledger-field"
         >
           <input
             v-model="coverageInput"
@@ -187,14 +195,14 @@ function submit() {
           <div class="relative w-32 shrink-0">
             <select
               v-model="frequency"
-              class="w-full appearance-none rounded-2xl bg-white px-4 py-4 text-sm text-ink outline-none focus:ring-1 focus:ring-ledger-ink/30 cursor-pointer"
+              class="ledger-input w-full text-sm cursor-pointer"
               data-test="policy-frequency"
             >
               <option v-for="item in frequencies" :key="item.key" :value="item.key">{{ item.label }}</option>
             </select>
             <ChevronDown class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint" />
           </div>
-          <div class="flex min-w-0 flex-1 items-center rounded-2xl bg-white px-5 py-4 focus-within:ring-1 focus-within:ring-ledger-ink/30">
+          <div class="ledger-field min-w-0 flex-1">
             <input
               v-model="amountInput"
               inputmode="decimal"
@@ -211,7 +219,7 @@ function submit() {
 
       <button
         type="button"
-        class="mt-8 w-full rounded-full bg-primary py-4 text-base font-medium text-white transition-colors hover:bg-primary-light disabled:cursor-not-allowed disabled:bg-[#BFD7FB]"
+        class="mt-8 w-full rounded-full bg-ledger-ink py-4 text-base font-medium text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-ledger-disabled"
         :disabled="saving"
         data-test="policy-submit"
         @click="submit"

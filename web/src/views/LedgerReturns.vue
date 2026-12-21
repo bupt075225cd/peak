@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ChevronDown, Download, List, Plus, RefreshCw, TrendingUp } from 'lucide-vue-next'
 import AssetDialog from '../components/ledger/AssetDialog.vue'
 import CashAdjustmentDialog from '../components/ledger/CashAdjustmentDialog.vue'
 import CashFlowDialog from '../components/ledger/CashFlowDialog.vue'
 import CashOpeningDialog from '../components/ledger/CashOpeningDialog.vue'
 import LedgerConfirmDialog from '../components/ledger/LedgerConfirmDialog.vue'
+import MemberScopePills from '../components/ledger/MemberScopePills.vue'
 import PositionsTable from '../components/ledger/PositionsTable.vue'
 import PrivacyConsentDialog from '../components/ledger/PrivacyConsentDialog.vue'
 import ReturnsChart from '../components/ledger/ReturnsChart.vue'
@@ -55,7 +56,7 @@ import { useLedgerMeta } from '../composables/useLedgerMeta'
 import { useLedgerPrivacy } from '../composables/useLedgerPrivacy'
 import { todayISODate } from '../utils/returns'
 import { composeReturnsImage } from '../utils/returnsImage'
-import { dataURLToBlob, downloadBlob, watermarkDataURL } from '../utils/watermark'
+import { saveChartImage } from '../utils/chartDownload'
 
 const { meta, accepting, error: metaError, consentRequired, load, accept, visibleMembers, loadMembers } = useLedgerMeta()
 const { hidden, toggle: toggleHidden } = useLedgerPrivacy()
@@ -115,6 +116,10 @@ const memberOptions = computed(() => {
   add(null, '我')
   return [...options.entries()].map(([key, label]) => ({ key, label }))
 })
+const returnsMemberOptions = computed(() => [
+  { key: '', label: '全部', testId: 'returns-member-all' },
+  ...memberOptions.value.map((item) => ({ key: item.key, label: item.label, testId: `returns-member-${item.key}` })),
+])
 const selectedMemberLabel = computed(
   () => memberOptions.value.find((item) => item.key === selectedMember.value)?.label ?? '',
 )
@@ -247,6 +252,19 @@ async function handleAccept() {
   const ok = await accept()
   if (ok) await loadAll()
 }
+
+function onMenuKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') menuOpen.value = false
+}
+
+watch(menuOpen, (open) => {
+  if (open) document.addEventListener('keydown', onMenuKeydown)
+  else document.removeEventListener('keydown', onMenuKeydown)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onMenuKeydown)
+})
 
 function openMenu(next: 'trade' | 'flow' | 'asset' | 'opening' | 'cashAdjust' | 'calibration') {
   menuOpen.value = false
@@ -389,29 +407,26 @@ async function refreshQuotes() {
 
 async function handleDownload() {
   if (!chartRef.value || exporting.value || !hasData.value) return
+  const summary = summaryMetrics.value
+  if (!summary) return
   exporting.value = true
   try {
-    const dataUrl = chartRef.value.toDataURL()
-    if (!dataUrl) {
-      error.value = '图表尚未绘制完成，请稍后再试'
-      return
-    }
-    const summary = summaryMetrics.value
-    if (!summary) return
-    const composed = await composeReturnsImage(dataUrl, {
-      assetCents: summary.assetCents,
-      cumulativeReturnCents: summary.cumulativeReturnCents,
-      mwr: summary.mwr,
-      twr: summary.twr,
-      annualized: summary.annualized,
-      hidden: hidden.value,
-      scopeLabel: chartScopeLabel.value,
+    const failure = await saveChartImage({
+      chart: chartRef.value,
+      filename: `收益记录-${todayISODate()}.png`,
+      logLabel: '导出收益图失败',
+      beforeWatermark: (dataUrl) =>
+        composeReturnsImage(dataUrl, {
+          assetCents: summary.assetCents,
+          cumulativeReturnCents: summary.cumulativeReturnCents,
+          mwr: summary.mwr,
+          twr: summary.twr,
+          annualized: summary.annualized,
+          hidden: hidden.value,
+          scopeLabel: chartScopeLabel.value,
+        }),
     })
-    const marked = await watermarkDataURL(composed)
-    downloadBlob(dataURLToBlob(marked), `收益记录-${todayISODate()}.png`)
-  } catch (err) {
-    console.error('导出收益图失败', err)
-    error.value = '导出图片失败，请稍后重试'
+    if (failure) error.value = failure
   } finally {
     exporting.value = false
   }
@@ -419,43 +434,29 @@ async function handleDownload() {
 </script>
 
 <template>
-  <div class="min-h-screen bg-[#F7F8FA]">
-    <div class="mx-auto max-w-6xl px-6 py-8">
+  <div class="min-h-screen bg-ledger-canvas">
+    <div class="ledger-page">
       <header class="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
             <h1 class="text-2xl font-semibold tracking-tight text-ink">投资收益</h1>
-            <div class="flex flex-wrap items-center gap-2" role="group" aria-label="按归属成员筛选收益" data-test="returns-member-filter">
-              <button
-                type="button"
-                class="rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer"
-                :class="selectedMember === '' ? 'bg-ledger-invest text-white shadow-sm' : 'bg-slate-100 text-ink-soft hover:bg-slate-200'"
-                :aria-pressed="selectedMember === ''"
-                data-test="returns-member-all"
-                @click="selectedMember = ''"
-              >
-                全部
-              </button>
-              <button
-                v-for="item in memberOptions"
-                :key="item.key"
-                type="button"
-                class="rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer"
-                :class="selectedMember === item.key ? 'bg-ledger-invest text-white shadow-sm' : 'bg-slate-100 text-ink-soft hover:bg-slate-200'"
-                :aria-pressed="selectedMember === item.key"
-                :data-test="`returns-member-${item.key}`"
-                @click="selectedMember = item.key"
-              >
-                {{ item.label }}
-              </button>
-            </div>
+            <MemberScopePills
+              :options="returnsMemberOptions"
+              :active="selectedMember"
+              aria-label="按归属成员筛选收益"
+              test-id="returns-member-filter"
+              class="flex-wrap"
+              @select="selectedMember = $event"
+            />
           </div>
           <p class="mt-1.5 text-sm text-ink-soft">记交易与资金，行情、市值与收益自动核算。</p>
         </div>
         <div class="relative flex flex-wrap items-center gap-2">
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-slate-500/20 transition-colors hover:bg-[#2B3A5C] cursor-pointer"
+            class="inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-slate-500/20 transition-colors hover:bg-ledger-ink-dark cursor-pointer"
+            aria-haspopup="menu"
+            :aria-expanded="menuOpen"
             data-test="open-entry-menu"
             @click="menuOpen = !menuOpen"
           >
@@ -467,30 +468,31 @@ async function handleDownload() {
           <div
             v-if="menuOpen"
             class="absolute right-0 top-full z-50 mt-2 w-48 overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-xl"
+            role="menu"
             data-test="entry-menu"
           >
-            <button type="button" class="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-ink hover:bg-slate-50 cursor-pointer" data-test="open-trade" @click="openMenu('trade')">
+            <button type="button" role="menuitem" class="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-ink hover:bg-slate-50 cursor-pointer" data-test="open-trade" @click="openMenu('trade')">
               <TrendingUp class="h-4 w-4 text-ink-faint" /> 交易（买入/卖出）
             </button>
-            <button type="button" class="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-ink hover:bg-slate-50 cursor-pointer" data-test="open-cashflow" @click="openMenu('flow')">
+            <button type="button" role="menuitem" class="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-ink hover:bg-slate-50 cursor-pointer" data-test="open-cashflow" @click="openMenu('flow')">
               <List class="h-4 w-4 text-ink-faint" /> 资金进出
             </button>
-            <button type="button" class="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-ink hover:bg-slate-50 cursor-pointer" data-test="open-asset" @click="openMenu('asset')">
+            <button type="button" role="menuitem" class="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-ink hover:bg-slate-50 cursor-pointer" data-test="open-asset" @click="openMenu('asset')">
               <Plus class="h-4 w-4 text-ink-faint" /> 资产库
             </button>
-            <button type="button" class="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-ink hover:bg-slate-50 cursor-pointer" data-test="open-opening" @click="openMenu('opening')">
+            <button type="button" role="menuitem" class="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-ink hover:bg-slate-50 cursor-pointer" data-test="open-opening" @click="openMenu('opening')">
               <List class="h-4 w-4 text-ink-faint" /> {{ hasOpening ? '修正期初现金' : '设置期初现金' }}
             </button>
-            <button type="button" class="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-ink hover:bg-slate-50 cursor-pointer" data-test="open-cash-adjust" @click="openMenu('cashAdjust')">
+            <button type="button" role="menuitem" class="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-ink hover:bg-slate-50 cursor-pointer" data-test="open-cash-adjust" @click="openMenu('cashAdjust')">
               <List class="h-4 w-4 text-ink-faint" /> 分红 / 票息 / 费用
             </button>
-            <button type="button" class="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-ink hover:bg-slate-50 cursor-pointer" data-test="open-calibration" @click="openMenu('calibration')">
+            <button type="button" role="menuitem" class="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-ink hover:bg-slate-50 cursor-pointer" data-test="open-calibration" @click="openMenu('calibration')">
               <List class="h-4 w-4 text-ink-faint" /> 手工校准市值
             </button>
           </div>
           <button
             type="button"
-            class="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-ledger-ink text-white transition-colors hover:bg-[#2B3A5C] disabled:cursor-not-allowed disabled:bg-slate-300 cursor-pointer"
+            class="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-ledger-ink text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-slate-300 cursor-pointer"
             :disabled="exporting || !hasData"
             :aria-label="exporting ? '正在生成图片' : '下载收益图'"
             data-test="download-returns"
@@ -538,7 +540,7 @@ async function handleDownload() {
         </div>
         <button
           type="button"
-          class="rounded-xl bg-ledger-ink px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#2B3A5C] cursor-pointer"
+          class="rounded-xl bg-ledger-ink px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-ledger-ink-dark cursor-pointer"
           @click="handleAccept"
         >
           阅读并同意
@@ -586,7 +588,7 @@ async function handleDownload() {
                 <span class="text-ink-faint">展示</span>
                 <select
                   v-model="selectedSymbol"
-                  class="cursor-pointer rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-ink outline-none focus:border-ledger-ink"
+                  class="ledger-select-sm"
                   aria-label="选择收益曲线范围"
                   data-test="returns-asset-filter"
                 >
@@ -623,7 +625,7 @@ async function handleDownload() {
             <div class="mt-5 flex flex-wrap justify-center gap-2">
               <button
                 type="button"
-                class="rounded-xl bg-ledger-ink px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#2B3A5C] cursor-pointer"
+                class="rounded-xl bg-ledger-ink px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-ledger-ink-dark cursor-pointer"
                 data-test="empty-add-flow"
                 @click="openMenu('flow')"
               >
@@ -711,7 +713,6 @@ async function handleDownload() {
       :open="calibrationOpen"
       :saving="saving"
       :error="dialogError"
-      :suggest-cents="0"
       :existing-dates="valuations.map((item) => item.value_date)"
       @close="calibrationOpen = false"
       @submit="submitCalibration"

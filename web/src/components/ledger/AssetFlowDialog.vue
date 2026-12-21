@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useModalBehavior } from '../../composables/useModalBehavior'
 import { ArrowRight, Check, ChevronDown, Plus, X } from 'lucide-vue-next'
 import UpdateAssetSheet from './UpdateAssetSheet.vue'
 import UpdateCategorySteps from './UpdateCategorySteps.vue'
@@ -145,6 +146,13 @@ function amountText(item: LedgerItem): string {
   const sign = item.category === 'liability' ? '-' : ''
   return `¥ ${sign}${formatCents(Math.abs(item.amount_cents))}`
 }
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalBehavior({
+  open: () => props.open,
+  panel: panelRef,
+  onClose: () => emit('close'),
+})
 </script>
 
 <template>
@@ -154,7 +162,7 @@ function amountText(item: LedgerItem): string {
     data-test="asset-flow"
     @click.self="closeAll"
   >
-    <div class="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-white px-6 pb-8 pt-7 shadow-2xl animate-fade-up sm:rounded-3xl">
+    <div class="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-white px-6 pb-8 pt-7 shadow-2xl animate-fade-up sm:rounded-3xl outline-none" ref="panelRef" role="dialog" aria-modal="true" tabindex="-1">
       <div class="relative flex items-center justify-center">
         <button
           type="button"
@@ -205,7 +213,7 @@ function amountText(item: LedgerItem): string {
         <div
           v-for="group in memberGroups"
           :key="group.key"
-          class="rounded-2xl bg-[#F5F6F8] px-3 py-3"
+          class="rounded-2xl bg-ledger-input px-3 py-3"
           :data-test="`asset-flow-group-${group.key}`"
         >
           <p class="px-1 text-sm font-semibold text-ledger-invest">{{ group.label }}</p>
@@ -250,7 +258,6 @@ function amountText(item: LedgerItem): string {
               <Plus class="h-3 w-3" />
             </span>
             <span class="flex-1 text-sm text-ink">更多{{ activeCategory?.label ?? '' }}</span>
-            <Plus class="h-4 w-4 text-ink-faint" />
           </button>
         </div>
       </div>
@@ -259,7 +266,7 @@ function amountText(item: LedgerItem): string {
       <div v-if="mode === 'create'" class="mt-8 flex flex-col items-center gap-1.5">
         <button
           type="button"
-          class="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-white shadow-lg shadow-blue-500/25 transition-colors hover:bg-primary-light cursor-pointer"
+          class="flex h-12 w-12 items-center justify-center rounded-full bg-ledger-ink text-white shadow-lg shadow-blue-500/25 transition-colors hover:bg-ledger-ink-dark cursor-pointer"
           :aria-label="isLast ? '完成添加并关闭' : `下一步：${nextCategory?.label ?? ''}`"
           data-test="asset-flow-next"
           @click="nextStep"

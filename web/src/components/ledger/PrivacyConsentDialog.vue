@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { useModalBehavior } from '../../composables/useModalBehavior'
 import { Lock, ShieldCheck } from 'lucide-vue-next'
 
 const props = defineProps<{
@@ -28,11 +29,19 @@ const points = [
   '只收集记账必需的信息；请勿在名称或备注中填写身份证号、银行卡号。',
   '你可以随时导出全部数据，或注销账本；注销冷静期结束后密文将永久不可解密。',
 ]
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalBehavior({
+  open: () => props.open,
+  panel: panelRef,
+  closeOnEsc: false,
+  onClose: () => {},
+})
 </script>
 
 <template>
   <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4 backdrop-blur-sm">
-    <div class="w-full max-w-lg rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xl animate-fade-up">
+    <div class="w-full max-w-lg rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xl animate-fade-up outline-none" ref="panelRef" role="dialog" aria-modal="true" tabindex="-1">
       <div class="flex items-center gap-2">
         <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-ledger-mist text-ledger-ink">
           <ShieldCheck class="h-4 w-4" />
@@ -66,7 +75,7 @@ const points = [
 
       <button
         type="button"
-        class="mt-4 w-full rounded-xl bg-ledger-ink py-3 text-sm font-semibold text-white transition-colors hover:bg-[#2B3A5C] disabled:cursor-not-allowed disabled:bg-slate-300"
+        class="mt-4 w-full rounded-xl bg-ledger-ink py-3 text-sm font-semibold text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-slate-300"
         :disabled="!agreed || saving"
         data-test="consent-accept"
         @click="emit('accept')"

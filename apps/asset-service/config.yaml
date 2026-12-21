@@ -58,3 +58,6 @@ marketdata:
   symbol_source: "${MARKETDATA_SYMBOL_SOURCE:-eastmoney}"   # eastmoney / mock
   # 可选：覆盖检索接口地址（内网代理或测试）。
   symbol_endpoint: "${MARKETDATA_SYMBOL_ENDPOINT:-}"
+  # 可选：法定休市日历（YYYY-MM-DD，逗号分隔）；未配置时仅剔除周末，
+  # 节假日由上游返回空行情并按前值填充。
+  holidays: "${MARKETDATA_HOLIDAYS:-}"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { useModalBehavior } from '../../composables/useModalBehavior'
 import { X } from 'lucide-vue-next'
 import type { LedgerMember } from '../../api/ledger'
 
@@ -51,6 +52,13 @@ function submit() {
   localError.value = ''
   emit('submit', { name: value, visible: visible.value })
 }
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalBehavior({
+  open: () => props.open,
+  panel: panelRef,
+  onClose: () => emit('close'),
+})
 </script>
 
 <template>
@@ -60,7 +68,7 @@ function submit() {
     data-test="member-form"
     @click.self="emit('close')"
   >
-    <div class="my-6 w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl animate-fade-up sm:p-8">
+    <div class="my-6 w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl animate-fade-up sm:p-8 outline-none" ref="panelRef" role="dialog" aria-modal="true" tabindex="-1">
       <div class="relative flex items-center justify-center">
         <button
           type="button"
@@ -81,7 +89,7 @@ function submit() {
           v-model="name"
           maxlength="32"
           placeholder="为家人取个名字吧"
-          class="mt-3 w-full rounded-2xl bg-[#F5F6F8] px-5 py-4 text-base text-ink outline-none transition-shadow placeholder:text-ink-faint focus:bg-white focus:ring-1 focus:ring-ledger-ink/30"
+          class="ledger-input mt-3 w-full text-base"
           data-test="member-name"
           @keyup.enter="submit"
         />
@@ -94,7 +102,7 @@ function submit() {
           role="switch"
           :aria-checked="visible"
           class="relative h-8 w-14 shrink-0 rounded-full transition-colors cursor-pointer"
-          :class="visible ? 'bg-primary' : 'bg-slate-300'"
+          :class="visible ? 'bg-ledger-ink' : 'bg-slate-300'"
           data-test="member-visible"
           @click="visible = !visible"
         >
@@ -109,7 +117,7 @@ function submit() {
 
       <button
         type="button"
-        class="mt-8 w-full rounded-full bg-primary py-4 text-base font-medium text-white transition-colors hover:bg-primary-light disabled:cursor-not-allowed disabled:bg-[#BFD7FB]"
+        class="mt-8 w-full rounded-full bg-ledger-ink py-4 text-base font-medium text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-ledger-disabled"
         :disabled="!canSubmit"
         data-test="member-submit"
         @click="submit"

@@ -136,10 +136,10 @@ async function handleSaveName() {
     <header
       class="fixed top-0 inset-x-0 z-40 h-16 bg-white/80 backdrop-blur-md border-b border-slate-200/60"
     >
-      <div class="mx-auto max-w-5xl h-full px-4 flex items-center justify-between">
-        <div class="flex items-center gap-2">
+      <div class="mx-auto flex h-full max-w-7xl items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">
+        <div class="flex min-w-0 items-center gap-2">
           <div
-            class="w-9 h-9 rounded-xl flex items-center justify-center shadow-lg transition-colors"
+            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl shadow-lg transition-colors sm:h-9 sm:w-9"
             :class="isPoetry
               ? 'bg-poetry-cinnabar shadow-poetry-cinnabar/25'
               : isLedger
@@ -152,10 +152,10 @@ async function handleSaveName() {
           </div>
           <RouterLink
             :to="isPoetry ? '/poetry' : isLedger ? '/ledger' : '/home'"
-            class="text-lg font-semibold tracking-tight text-ink cursor-pointer"
+            class="truncate text-base font-semibold tracking-tight text-ink cursor-pointer sm:text-lg"
             data-test="app-brand"
           >
-            {{ isPoetry ? 'Peak 古诗文' : isLedger ? 'Peak 家庭账本' : 'Peak 错题本' }}
+            <span class="sr-only sm:not-sr-only">{{ isPoetry ? 'Peak 古诗文' : isLedger ? 'Peak 家庭账本' : 'Peak 错题本' }}</span>
           </RouterLink>
         </div>
         <nav class="flex items-center gap-1">
@@ -184,11 +184,14 @@ async function handleSaveName() {
               v-for="item in ledgerNav"
               :key="item.name"
               :to="item.to"
-              class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors"
+              class="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-2 text-sm font-medium transition-colors md:px-3"
               :class="(route.meta.nav ?? active) === item.name ? 'bg-ledger-ink/10 text-ledger-ink' : 'text-ink-soft hover:bg-slate-100'"
+              :aria-label="item.label"
+              :title="item.label"
+              :data-test="`nav-${item.name}`"
             >
-              <component :is="item.icon" class="w-4 h-4" />
-              {{ item.label }}
+              <component :is="item.icon" class="h-4 w-4 shrink-0" />
+              <span class="hidden md:inline">{{ item.label }}</span>
             </RouterLink>
           </template>
           <!-- 错题本应用导航 -->
@@ -211,20 +214,21 @@ async function handleSaveName() {
             </RouterLink>
           </template>
           <!-- 古诗文为独立应用：错题本导航不放置其入口，通过独立域名/地址访问 -->
-          <div class="ml-3 flex items-center pl-3 border-l border-slate-200">
+          <div class="ml-1 flex shrink-0 items-center border-l border-slate-200 pl-1 sm:ml-3 sm:pl-3">
             <template v-if="isLoggedIn">
               <!-- 用户菜单：展示真实昵称，点击展开个人中心入口 -->
               <div class="relative">
                 <button
-                  class="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
+                  class="flex items-center gap-1.5 rounded-lg px-1.5 py-1.5 transition-colors hover:bg-slate-100 cursor-pointer sm:gap-2 sm:px-2"
+                  :aria-label="`用户菜单：${displayName}`"
                   data-test="user-menu-trigger"
                   @click="menuOpen = !menuOpen"
                 >
-                  <div class="w-8 h-8 rounded-full bg-gradient-to-br from-primary/20 to-primary-light/30 flex items-center justify-center">
-                    <User class="w-4 h-4 text-primary" />
+                  <div class="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-primary/20 to-primary-light/30 sm:h-8 sm:w-8">
+                    <User class="h-4 w-4 text-primary" />
                   </div>
-                  <span class="text-sm font-medium text-ink max-w-24 truncate">{{ displayName }}</span>
-                  <ChevronDown class="w-3.5 h-3.5 text-ink-faint" :class="menuOpen ? 'rotate-180' : ''" />
+                  <span class="hidden max-w-24 truncate text-sm font-medium text-ink sm:inline">{{ displayName }}</span>
+                  <ChevronDown class="h-3.5 w-3.5 text-ink-faint" :class="menuOpen ? 'rotate-180' : ''" />
                 </button>
                 <div
                   v-if="menuOpen"
@@ -268,7 +272,7 @@ async function handleSaveName() {
             <RouterLink
               v-else
               :to="loginTarget"
-              class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary text-white text-sm font-semibold shadow-md shadow-blue-500/20 hover:bg-primary-light transition-colors cursor-pointer"
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white shadow-md shadow-blue-500/20 transition-colors hover:bg-primary-light cursor-pointer sm:px-4"
             >
               <LogIn class="w-4 h-4" />
               登录

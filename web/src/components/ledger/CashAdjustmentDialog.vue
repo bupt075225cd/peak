@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useModalBehavior } from '../../composables/useModalBehavior'
 import { X } from 'lucide-vue-next'
 import MemberAvatarPicker from './MemberAvatarPicker.vue'
 import { parseAmountToCents } from '../../utils/money'
@@ -71,6 +72,13 @@ function submit() {
     member_id: memberId.value,
   })
 }
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalBehavior({
+  open: () => props.open,
+  panel: panelRef,
+  onClose: () => emit('close'),
+})
 </script>
 
 <template>
@@ -80,7 +88,7 @@ function submit() {
     data-test="cash-adjust-dialog"
     @click.self="emit('close')"
   >
-    <div class="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white px-6 pb-8 pt-6 shadow-2xl animate-fade-up sm:rounded-3xl">
+    <div class="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white px-6 pb-8 pt-6 shadow-2xl animate-fade-up sm:rounded-3xl outline-none" ref="panelRef" role="dialog" aria-modal="true" tabindex="-1">
       <div class="relative flex items-center justify-center">
         <button
           type="button"
@@ -101,7 +109,7 @@ function submit() {
         <span class="text-sm text-ink-soft">类型</span>
         <select
           v-model="kind"
-          class="mt-2 w-full rounded-2xl bg-[#F5F6F8] px-4 py-3.5 text-base text-ink outline-none focus:bg-white focus:ring-1 focus:ring-ledger-ink/30"
+          class="ledger-input mt-2 w-full text-base"
           data-test="cash-adjust-kind"
         >
           <option value="dividend">现金分红</option>
@@ -116,7 +124,7 @@ function submit() {
         <span class="text-sm text-ink-soft">关联资产（可选）</span>
         <select
           v-model="symbol"
-          class="mt-2 w-full rounded-2xl bg-[#F5F6F8] px-4 py-3.5 text-base text-ink outline-none focus:bg-white focus:ring-1 focus:ring-ledger-ink/30"
+          class="ledger-input mt-2 w-full text-base"
           data-test="cash-adjust-symbol"
         >
           <option value="">不关联</option>
@@ -132,14 +140,14 @@ function submit() {
           v-model="adjustDate"
           type="date"
           :max="today"
-          class="mt-2 w-full rounded-2xl bg-[#F5F6F8] px-4 py-3.5 text-base text-ink outline-none focus:bg-white focus:ring-1 focus:ring-ledger-ink/30"
+          class="ledger-input mt-2 w-full text-base"
           data-test="cash-adjust-date"
         />
       </label>
 
       <label class="mt-4 block">
         <span class="text-sm text-ink-soft">金额（元）</span>
-        <div class="mt-2 flex items-center rounded-2xl bg-[#F5F6F8] px-4 py-3.5 focus-within:bg-white focus-within:ring-1 focus-within:ring-ledger-ink/30">
+        <div class="ledger-field mt-2 flex items-center">
           <input
             v-model="amountInput"
             inputmode="decimal"
@@ -157,7 +165,7 @@ function submit() {
           v-model="note"
           maxlength="200"
           placeholder="如：2025 年度分红"
-          class="mt-2 w-full rounded-2xl bg-[#F5F6F8] px-4 py-3.5 text-sm text-ink outline-none focus:bg-white focus:ring-1 focus:ring-ledger-ink/30"
+          class="ledger-input mt-2 w-full text-sm"
           data-test="cash-adjust-note"
         />
       </label>
@@ -175,7 +183,7 @@ function submit() {
 
       <button
         type="button"
-        class="mt-6 w-full rounded-full bg-primary py-3.5 text-base font-medium text-white transition-colors hover:bg-primary-light disabled:cursor-not-allowed disabled:bg-[#BFD7FB]"
+        class="mt-6 w-full rounded-full bg-ledger-ink py-3.5 text-base font-medium text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-ledger-disabled"
         :disabled="saving"
         data-test="cash-adjust-submit"
         @click="submit"

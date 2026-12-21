@@ -5,7 +5,7 @@
     data-test="expense-record-dialog"
     @click.self="emit('close')"
   >
-    <div class="w-full max-w-md rounded-t-3xl bg-white px-6 pb-8 pt-6 shadow-2xl sm:rounded-3xl">
+    <div class="w-full max-w-md rounded-t-3xl bg-white px-6 pb-8 pt-6 shadow-2xl sm:rounded-3xl outline-none" ref="panelRef" role="dialog" aria-modal="true" tabindex="-1">
       <div class="relative flex items-center justify-center">
         <button
           type="button"
@@ -26,7 +26,7 @@
           <span class="text-xs text-ink-soft">支出月份</span>
           <select
             v-model.number="month"
-            class="mt-2 w-full rounded-2xl bg-[#F5F6F8] px-4 py-3.5 text-base text-ink outline-none cursor-pointer"
+            class="ledger-input mt-2 w-full text-base cursor-pointer"
             data-test="expense-record-month"
           >
             <option v-for="m in 12" :key="m" :value="m" :disabled="isFuture(m)">{{ m }} 月</option>
@@ -34,7 +34,7 @@
         </label>
         <label class="block">
           <span class="text-xs text-ink-soft">支出金额</span>
-          <span class="mt-2 flex items-center rounded-2xl bg-[#F5F6F8] px-4 py-3.5 focus-within:bg-white focus-within:ring-1 focus-within:ring-ledger-ink/20">
+          <span class="ledger-field mt-2 flex items-center">
             <input
               v-model="amountInput"
               inputmode="decimal"
@@ -53,7 +53,7 @@
           v-model="note"
           rows="3"
           placeholder="点击输入"
-          class="mt-2 w-full resize-none rounded-2xl bg-[#F5F6F8] px-4 py-3.5 text-base text-ink outline-none placeholder:text-ink-faint focus:bg-white focus:ring-1 focus:ring-ledger-ink/20"
+          class="ledger-input mt-2 w-full resize-none text-base"
           data-test="expense-record-note"
         />
       </label>
@@ -62,7 +62,7 @@
 
       <button
         type="button"
-        class="mt-6 w-full rounded-full bg-primary py-3.5 text-base font-medium text-white transition-colors hover:bg-primary-light disabled:cursor-not-allowed disabled:bg-[#BFD7FB]"
+        class="mt-6 w-full rounded-full bg-ledger-ink py-3.5 text-base font-medium text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-ledger-disabled"
         :disabled="saving"
         data-test="expense-record-submit"
         @click="submit"
@@ -75,6 +75,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useModalBehavior } from '../../composables/useModalBehavior'
 import { X } from 'lucide-vue-next'
 import { parseAmountToCents } from '../../utils/money'
 
@@ -137,4 +138,11 @@ function submit() {
     note: note.value.trim(),
   })
 }
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalBehavior({
+  open: () => props.open,
+  panel: panelRef,
+  onClose: () => emit('close'),
+})
 </script>

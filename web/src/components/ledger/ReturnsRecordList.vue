@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useModalBehavior } from '../../composables/useModalBehavior'
 import { Trash2, X } from 'lucide-vue-next'
 import { formatCents, MONEY_MASK } from '../../utils/money'
 import { formatScaled } from '../../utils/returns'
@@ -72,11 +73,18 @@ const otherRows = computed(() => {
 })
 
 const money = (cents: number) => (props.hidden ? MONEY_MASK : formatCents(cents))
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalBehavior({
+  open: () => props.open,
+  panel: panelRef,
+  onClose: () => emit('close'),
+})
 </script>
 
 <template>
   <div v-if="open" class="fixed inset-0 z-50 flex justify-end bg-ink/40 backdrop-blur-sm" data-test="returns-record-list" @click.self="emit('close')">
-    <aside class="flex h-full w-full max-w-md flex-col bg-white shadow-2xl animate-fade-up">
+    <aside class="flex h-full w-full max-w-md flex-col bg-white shadow-2xl animate-fade-up outline-none" ref="panelRef" role="dialog" aria-modal="true" tabindex="-1">
       <header class="flex items-center justify-between border-b border-slate-100 px-5 py-4">
         <div>
           <h2 class="text-base font-semibold text-ink">管理记录</h2>

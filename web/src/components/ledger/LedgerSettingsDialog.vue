@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { useModalBehavior } from '../../composables/useModalBehavior'
 import { Settings, X } from 'lucide-vue-next'
 import DeletionDialog from './DeletionDialog.vue'
 import LedgerConfirmDialog from './LedgerConfirmDialog.vue'
@@ -91,6 +92,13 @@ async function confirmImport(): Promise<void> {
     importError.value = errorMessage(err, '读取导入文件失败')
   }
 }
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalBehavior({
+  open: () => props.open,
+  panel: panelRef,
+  onClose: () => emit('close'),
+})
 </script>
 
 <template>
@@ -101,8 +109,8 @@ async function confirmImport(): Promise<void> {
       @click.self="emit('close')"
     >
       <div
-        class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xl animate-fade-up"
-      >
+        class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xl animate-fade-up outline-none"
+      ref="panelRef" role="dialog" aria-modal="true" tabindex="-1">
         <div class="flex items-start justify-between gap-3">
           <div class="flex items-center gap-2">
             <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-ledger-mist text-ledger-ink">

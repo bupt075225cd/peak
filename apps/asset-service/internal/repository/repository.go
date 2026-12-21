@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strconv"
 	"sync"
 	"time"
@@ -24,8 +25,10 @@ type Repository struct {
 	db *gorm.DB
 
 	// 审计链追加按 owner 串行化：链头读取与写入之间存在竞争，
-	// 进程内互斥 + 乐观条件更新可保证单实例下链不分叉
-	// （多实例部署需改为数据库行锁或分布式锁）。
+	// 进程内互斥 + 链头 last_id 条件更新可减少竞争并保证单实例链不分叉。
+	// 多实例部署下仍可靠数据库条件更新互斥；若需要严格串行（避免重试抖动），
+	// 演进方案：PostgreSQL 事务内 SELECT ... FOR UPDATE 锁审计链头行，或按
+	// owner 取 pg_advisory_xact_lock，或写入单写者 outbox 队列。
 	auditMu    sync.Mutex
 	auditLocks map[string]*sync.Mutex
 }
@@ -431,6 +434,7 @@ func (r *Repository) AppendAudit(ctx context.Context, owner, action, targetType,
 	lock.Lock()
 	defer lock.Unlock()
 
+	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
 		head, err := r.getAuditHead(ctx, owner)
 		if err != nil {
@@ -458,6 +462,7 @@ func (r *Repository) AppendAudit(ctx context.Context, owner, action, targetType,
 			if err == nil {
 				return nil
 			}
+			lastErr = err
 		} else {
 			res := r.db.WithContext(ctx).Model(&domain.LedgerAuditHead{}).
 				Where("owner_ref = ? AND last_id = ?", owner, lastID).
@@ -468,11 +473,12 @@ func (r *Repository) AppendAudit(ctx context.Context, owner, action, targetType,
 			if res.RowsAffected == 1 {
 				return nil
 			}
+			lastErr = fmt.Errorf("audit head conflict at last_id=%d", lastID)
 		}
-		// 链头竞争失败：回滚本条后重试。
+		// 链头竞争失败：回滚本条后重试；耗尽重试必须显式失败，不能静默丢弃审计记录。
 		_ = r.db.WithContext(ctx).Delete(&domain.LedgerAuditLog{}, entry.ID).Error
 	}
-	return nil
+	return fmt.Errorf("append audit: too many concurrent conflicts: %w", lastErr)
 }
 
 // ListAuditLogs 读取审计日志（按时间正序，供导出与自检）。

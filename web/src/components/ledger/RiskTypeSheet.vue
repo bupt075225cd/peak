@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+import { useModalBehavior } from '../../composables/useModalBehavior'
 import { Check, X } from 'lucide-vue-next'
 import type { LedgerRiskMeta, RiskType } from '../../api/ledger'
 
 // 标记资产类别弹层：活钱 / 稳健 / 长期 / 固定 / 不标记，附口径说明。
-defineProps<{
+const props = defineProps<{
   open: boolean
   title: string
   options: LedgerRiskMeta[]
@@ -16,6 +18,13 @@ const emit = defineEmits<{
   (e: 'close'): void
   (e: 'pick', risk: RiskType): void
 }>()
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalBehavior({
+  open: () => props.open,
+  panel: panelRef,
+  onClose: () => emit('close'),
+})
 </script>
 
 <template>
@@ -26,8 +35,8 @@ const emit = defineEmits<{
     @click.self="emit('close')"
   >
     <div
-      class="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-white px-6 pb-8 pt-7 shadow-2xl animate-fade-up sm:rounded-3xl"
-    >
+      class="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-white px-6 pb-8 pt-7 shadow-2xl animate-fade-up sm:rounded-3xl outline-none"
+    ref="panelRef" role="dialog" aria-modal="true" tabindex="-1">
       <div class="relative flex items-center justify-center">
         <button
           type="button"
@@ -50,7 +59,7 @@ const emit = defineEmits<{
           :class="
             active === option.key
               ? 'border-ledger-ink bg-ledger-mist/60'
-              : 'border-slate-100 bg-[#F5F6F8] hover:border-slate-200'
+              : 'border-slate-100 bg-ledger-input hover:border-slate-200'
           "
           :disabled="saving"
           :data-test="`risk-option-${option.key}`"

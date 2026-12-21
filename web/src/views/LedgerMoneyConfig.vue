@@ -125,8 +125,8 @@ async function removePolicy(policy: InsurancePolicy) {
 </script>
 
 <template>
-  <div class="min-h-screen bg-[#F7F8FA]">
-    <div class="mx-auto max-w-xl px-6 pb-28 pt-6">
+  <div class="min-h-screen bg-ledger-canvas">
+    <div class="ledger-page-narrow">
       <div class="flex items-center gap-3">
         <button
           type="button"
@@ -224,7 +224,7 @@ async function removePolicy(policy: InsurancePolicy) {
 
         <button
           type="button"
-          class="mt-8 w-full rounded-full bg-ledger-ink py-4 text-base font-medium text-white transition-colors hover:bg-[#2B3A5C] cursor-pointer"
+          class="mt-8 w-full rounded-full bg-ledger-ink py-4 text-base font-medium text-white transition-colors hover:bg-ledger-ink-dark cursor-pointer"
           data-test="insurance-done"
           @click="router.push('/ledger')"
         >

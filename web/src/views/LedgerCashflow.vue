@@ -23,7 +23,7 @@ import {
 } from '../api/ledger'
 import { useLedgerMeta } from '../composables/useLedgerMeta'
 import { isLedgerHidden, useLedgerPrivacy } from '../composables/useLedgerPrivacy'
-import { dataURLToBlob, downloadBlob, watermarkDataURL } from '../utils/watermark'
+import { saveChartImage } from '../utils/chartDownload'
 import { formatPercent } from '../utils/money'
 
 const { meta, accepting, error: metaError, consentRequired, load, accept } = useLedgerMeta()
@@ -42,7 +42,7 @@ const years = computed(() => {
 })
 
 const summary = ref<CashflowSummary | null>(null)
-const loading = ref(false)
+const loading = ref(true)
 const error = ref('')
 
 // 历年指标趋势：结余率与财务自由度需要多个年度的计划数据。
@@ -206,16 +206,12 @@ async function downloadChart() {
   if (!chartRef.value || exporting.value) return
   exporting.value = true
   try {
-    const dataUrl = chartRef.value.toDataURL()
-    if (!dataUrl) {
-      error.value = '图表尚未绘制完成，请稍后再试'
-      return
-    }
-    const marked = await watermarkDataURL(dataUrl)
-    downloadBlob(dataURLToBlob(marked), `年度现金流-${year.value}.png`)
-  } catch (err) {
-    console.error('导出现金流图失败', err)
-    error.value = '导出图片失败，请稍后重试'
+    const failure = await saveChartImage({
+      chart: chartRef.value,
+      filename: `年度现金流-${year.value}.png`,
+      logLabel: '导出现金流图失败',
+    })
+    if (failure) error.value = failure
   } finally {
     exporting.value = false
   }
@@ -225,16 +221,12 @@ async function downloadTrend() {
   if (!trendRef.value || trendExporting.value) return
   trendExporting.value = true
   try {
-    const dataUrl = trendRef.value.toDataURL()
-    if (!dataUrl) {
-      error.value = '图表尚未绘制完成，请稍后再试'
-      return
-    }
-    const marked = await watermarkDataURL(dataUrl)
-    downloadBlob(dataURLToBlob(marked), `现金流年度趋势-${year.value}.png`)
-  } catch (err) {
-    console.error('导出年度趋势图失败', err)
-    error.value = '导出图片失败，请稍后重试'
+    const failure = await saveChartImage({
+      chart: trendRef.value,
+      filename: `现金流年度趋势-${year.value}.png`,
+      logLabel: '导出年度趋势图失败',
+    })
+    if (failure) error.value = failure
   } finally {
     trendExporting.value = false
   }
@@ -399,14 +391,14 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
 </script>
 
 <template>
-  <div class="min-h-screen bg-[#F7F8FA]">
-    <div class="mx-auto max-w-6xl px-6 py-8">
+  <div class="min-h-screen bg-ledger-canvas">
+    <div class="ledger-page">
       <header class="flex flex-wrap items-center justify-between gap-4">
         <div class="flex flex-wrap items-center gap-3">
           <h1 class="text-2xl font-semibold tracking-tight text-ink">年度现金流</h1>
           <select
             v-model="year"
-            class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-ink outline-none focus:border-ledger-ink cursor-pointer"
+            class="ledger-select-sm"
             aria-label="选择年度"
             data-test="cashflow-year"
           >
@@ -426,7 +418,7 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
           </button>
           <RouterLink
             :to="{ path: '/ledger/cashflow/setup', query: { year } }"
-            class="inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-slate-500/20 transition-colors hover:bg-[#2B3A5C]"
+            class="inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-slate-500/20 transition-colors hover:bg-ledger-ink-dark"
             data-test="cashflow-setup-link"
           >
             <Settings class="h-4 w-4" />
@@ -446,7 +438,7 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
         </div>
         <button
           type="button"
-          class="rounded-xl bg-ledger-ink px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#2B3A5C] cursor-pointer"
+          class="rounded-xl bg-ledger-ink px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-ledger-ink-dark cursor-pointer"
           @click="handleAccept"
         >
           阅读并同意
@@ -514,7 +506,7 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
               </div>
               <button
                 type="button"
-                class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-ledger-ink text-white transition-colors hover:bg-[#2B3A5C] disabled:cursor-not-allowed disabled:bg-slate-300 cursor-pointer"
+                class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-ledger-ink text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-slate-300 cursor-pointer"
                 :disabled="exporting || !summary || !hasItems"
                 :aria-label="exporting ? '正在生成图片' : '下载现金流图'"
                 :aria-busy="exporting"
@@ -532,7 +524,7 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
                 <p class="mt-1 text-xs text-ink-faint">先在设置页添加项目，这里会画出年度现金流。</p>
                 <RouterLink
                   :to="{ path: '/ledger/cashflow/setup', query: { year } }"
-                  class="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#2B3A5C]"
+                  class="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-ledger-ink-dark"
                   data-test="cashflow-sankey-empty-setup"
                 >
                   <Settings class="h-4 w-4" />
@@ -645,7 +637,7 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
               <h2 class="text-lg font-semibold tracking-tight text-ink">现金流年度趋势</h2>
               <button
                 type="button"
-                class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-ledger-ink text-white transition-colors hover:bg-[#2B3A5C] disabled:cursor-not-allowed disabled:bg-slate-300 cursor-pointer"
+                class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-ledger-ink text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-slate-300 cursor-pointer"
                 :disabled="trendExporting || trendLoading || !hasTrendData"
                 :aria-label="trendExporting ? '正在生成图片' : '下载年度趋势图'"
                 :aria-busy="trendExporting"

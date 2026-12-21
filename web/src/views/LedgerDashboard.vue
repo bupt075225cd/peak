@@ -184,7 +184,7 @@ async function confirmRemoveMember() {
 
 <template>
   <div class="min-h-screen bg-gradient-to-b from-[#F2F5FA] via-[#F7F8FA] to-[#F7F8FA]">
-    <div class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-9">
+    <div class="ledger-page">
       <header class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 class="text-2xl font-semibold tracking-tight text-ink sm:text-[28px]">家庭资产总览</h1>
@@ -194,7 +194,7 @@ async function confirmRemoveMember() {
           <!-- 更新资产的唯一入口：进入按分类逐项更新的流程 -->
           <button
             type="button"
-            class="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl bg-ledger-ink px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-ledger-ink/20 transition-all hover:-translate-y-0.5 hover:bg-[#2B3A5C] cursor-pointer sm:w-auto"
+            class="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl bg-ledger-ink px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-ledger-ink/20 transition-all hover:-translate-y-0.5 hover:bg-ledger-ink-dark cursor-pointer sm:w-auto"
             :data-test="hasAssets ? 'open-update-assets' : 'open-add-asset'"
             @click="router.push('/ledger/update')"
           >
@@ -235,7 +235,7 @@ async function confirmRemoveMember() {
         </div>
         <button
           type="button"
-          class="rounded-xl bg-ledger-ink px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#2B3A5C] cursor-pointer"
+          class="rounded-xl bg-ledger-ink px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-ledger-ink-dark cursor-pointer"
           @click="handleAccept"
         >
           阅读并同意

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { useModalBehavior } from '../../composables/useModalBehavior'
 import { Archive, Plus, Search, X } from 'lucide-vue-next'
 import { searchMarketSymbols } from '../../api/ledger'
 import type { AssetKind, MarketSymbolHit, PortfolioAsset, PortfolioAssetInput } from '../../api/ledger'
@@ -112,6 +113,13 @@ function submit() {
     kind: picked.value ? undefined : customKind.value,
   })
 }
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalBehavior({
+  open: () => props.open,
+  panel: panelRef,
+  onClose: () => emit('close'),
+})
 </script>
 
 <template>
@@ -121,7 +129,7 @@ function submit() {
     data-test="asset-dialog"
     @click.self="emit('close')"
   >
-    <div class="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white px-6 pb-8 pt-6 shadow-2xl animate-fade-up sm:rounded-3xl">
+    <div class="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white px-6 pb-8 pt-6 shadow-2xl animate-fade-up sm:rounded-3xl outline-none" ref="panelRef" role="dialog" aria-modal="true" tabindex="-1">
       <div class="relative flex items-center justify-center">
         <button
           type="button"
@@ -183,7 +191,7 @@ function submit() {
       <div v-else class="mt-4">
         <label class="block">
           <span class="text-sm text-ink-soft">资产代码</span>
-          <div class="mt-2 flex items-center rounded-2xl bg-[#F5F6F8] px-4 py-3.5 focus-within:bg-white focus-within:ring-1 focus-within:ring-ledger-ink/30">
+          <div class="ledger-field mt-2 flex items-center">
             <Search class="mr-2 h-4 w-4 text-ink-faint" />
             <input
               v-model="keyword"
@@ -218,7 +226,7 @@ function submit() {
             v-model="alias"
             maxlength="64"
             placeholder="默认为资产名称"
-            class="mt-2 w-full rounded-2xl bg-[#F5F6F8] px-4 py-3.5 text-base text-ink outline-none focus:bg-white focus:ring-1 focus:ring-ledger-ink/30"
+            class="ledger-input mt-2 w-full text-base"
             data-test="asset-alias"
           />
         </label>
@@ -227,7 +235,7 @@ function submit() {
           <span class="text-sm text-ink-soft">资产类别</span>
           <select
             v-model="customKind"
-            class="mt-2 w-full rounded-2xl bg-[#F5F6F8] px-4 py-3.5 text-base text-ink outline-none focus:bg-white focus:ring-1 focus:ring-ledger-ink/30"
+            class="ledger-input mt-2 w-full text-base"
             data-test="asset-kind"
           >
             <option value="stock">股票</option>
@@ -246,7 +254,7 @@ function submit() {
 
         <button
           type="button"
-          class="mt-6 w-full rounded-full bg-primary py-3.5 text-base font-medium text-white transition-colors hover:bg-primary-light disabled:cursor-not-allowed disabled:bg-[#BFD7FB]"
+          class="mt-6 w-full rounded-full bg-ledger-ink py-3.5 text-base font-medium text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-ledger-disabled"
           :disabled="saving"
           data-test="asset-submit"
           @click="submit"

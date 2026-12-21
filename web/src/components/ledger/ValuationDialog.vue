@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useModalBehavior } from '../../composables/useModalBehavior'
 import { X } from 'lucide-vue-next'
-import { formatCents, parseAmountToCents } from '../../utils/money'
+import { parseAmountToCents } from '../../utils/money'
 import { todayISODate } from '../../utils/returns'
 import type { AdjustReason } from '../../api/ledger'
 
@@ -9,8 +10,6 @@ const props = defineProps<{
   open: boolean
   saving: boolean
   error: string
-  /** 当前投资理财合计：用于一键带入，减少手抄。 */
-  suggestCents: number
   /** 已存在的估值日期：用于提示同日覆盖。 */
   existingDates: string[]
 }>()
@@ -37,23 +36,11 @@ watch(
     if (!open) return
     valueDate.value = todayISODate()
     reason.value = 'missing_quote'
-    amountInput.value = props.suggestCents > 0 ? formatCents(props.suggestCents) : ''
+    amountInput.value = ''
     localError.value = ''
   },
   { immediate: true },
 )
-
-// 建议值是异步拉取的：弹层打开后再到达时，只在金额仍为空时补填。
-watch(
-  () => props.suggestCents,
-  (cents) => {
-    if (props.open && cents > 0 && !amountInput.value) amountInput.value = formatCents(cents)
-  },
-)
-
-function fillSuggested() {
-  if (props.suggestCents > 0) amountInput.value = formatCents(props.suggestCents)
-}
 
 function submit() {
   if (!valueDate.value) {
@@ -71,6 +58,13 @@ function submit() {
   localError.value = ''
   emit('submit', { value_date: valueDate.value, value_cents: amountCents.value, reason: reason.value })
 }
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalBehavior({
+  open: () => props.open,
+  panel: panelRef,
+  onClose: () => emit('close'),
+})
 </script>
 
 <template>
@@ -80,7 +74,7 @@ function submit() {
     data-test="valuation-dialog"
     @click.self="emit('close')"
   >
-    <div class="w-full max-w-md rounded-t-3xl bg-white px-6 pb-8 pt-6 shadow-2xl animate-fade-up sm:rounded-3xl">
+    <div class="w-full max-w-md rounded-t-3xl bg-white px-6 pb-8 pt-6 shadow-2xl animate-fade-up sm:rounded-3xl outline-none" ref="panelRef" role="dialog" aria-modal="true" tabindex="-1">
       <div class="relative flex items-center justify-center">
         <button
           type="button"
@@ -104,7 +98,7 @@ function submit() {
           v-model="valueDate"
           type="date"
           :max="today"
-          class="mt-2 w-full rounded-2xl bg-[#F5F6F8] px-4 py-3.5 text-base text-ink outline-none focus:bg-white focus:ring-1 focus:ring-ledger-ink/30"
+          class="ledger-input mt-2 w-full text-base"
           data-test="valuation-date"
         />
       </label>
@@ -113,7 +107,7 @@ function submit() {
         <span class="text-sm text-ink-soft">校准原因</span>
         <select
           v-model="reason"
-          class="mt-2 w-full rounded-2xl bg-[#F5F6F8] px-4 py-3.5 text-base text-ink outline-none focus:bg-white focus:ring-1 focus:ring-ledger-ink/30"
+          class="ledger-input mt-2 w-full text-base"
           data-test="valuation-reason"
         >
           <option value="missing_quote">行情缺失</option>
@@ -124,19 +118,8 @@ function submit() {
       </label>
 
       <label class="mt-4 block">
-        <span class="flex items-center justify-between text-sm text-ink-soft">
-          <span>组合市值</span>
-          <button
-            v-if="suggestCents > 0"
-            type="button"
-            class="text-xs text-ledger-ink hover:underline cursor-pointer"
-            data-test="valuation-fill-suggest"
-            @click="fillSuggested"
-          >
-            填入当前合计 {{ formatCents(suggestCents) }}
-          </button>
-        </span>
-        <div class="mt-2 flex items-center rounded-2xl bg-[#F5F6F8] px-4 py-3.5 focus-within:bg-white focus-within:ring-1 focus-within:ring-ledger-ink/30">
+        <span class="text-sm text-ink-soft">组合市值</span>
+        <div class="ledger-field mt-2 flex items-center">
           <input
             v-model="amountInput"
             inputmode="decimal"
@@ -155,7 +138,7 @@ function submit() {
 
       <button
         type="button"
-        class="mt-6 w-full rounded-full bg-primary py-3.5 text-base font-medium text-white transition-colors hover:bg-primary-light disabled:cursor-not-allowed disabled:bg-[#BFD7FB]"
+        class="mt-6 w-full rounded-full bg-ledger-ink py-3.5 text-base font-medium text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-ledger-disabled"
         :disabled="!canSubmit"
         data-test="valuation-submit"
         @click="submit"
