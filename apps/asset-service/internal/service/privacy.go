@@ -175,7 +175,7 @@ func (s *Service) DeletionStatus(ctx context.Context, owner string) (*DeletionVi
 	}, nil
 }
 
-// RequestDeletion 申请注销：30 天冷静期内可撤销，到期执行密码学删除。
+// RequestDeletion 申请注销：7 天冷静期内可撤销，到期执行密码学删除。
 func (s *Service) RequestDeletion(ctx context.Context, owner, traceID string) (*DeletionView, error) {
 	now := s.now().UTC()
 	req := &domain.LedgerDeletionRequest{

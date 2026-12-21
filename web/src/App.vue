@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
-import { Camera, BookOpen, BookMarked, Search, User, LogIn, ChevronDown, Pencil, Wallet, PieChart, List, TrendingUp, ReceiptText } from 'lucide-vue-next'
-import { ref, computed, watch } from 'vue'
+import { Camera, BookOpen, BookMarked, Search, User, LogIn, ChevronDown, Pencil, Wallet, PieChart, List, TrendingUp, ReceiptText, Settings, KeyRound } from 'lucide-vue-next'
+import { ref, computed, watch, provide } from 'vue'
 import { useAuth } from './composables/useAuth'
 import { useAppBrand } from './composables/useAppBrand'
 import { getMe, updateMyName } from './api'
+import ChangePasswordDialog from './components/ChangePasswordDialog.vue'
+import LedgerSettingsDialog from './components/ledger/LedgerSettingsDialog.vue'
+import { LEDGER_SETTINGS_KEY } from './composables/useLedgerSettings'
+import { invalidateLedgerMetaCache } from './composables/useLedgerMeta'
 
 const route = useRoute()
 const router = useRouter()
@@ -42,6 +46,37 @@ const editName = ref('')
 const saving = ref(false)
 const editError = ref('')
 
+// ── 修改登录密码 ────────────────────────────────────────
+const passwordOpen = ref(false)
+
+function openChangePassword() {
+  menuOpen.value = false
+  passwordOpen.value = true
+}
+
+// ── 账本设置（导入恢复、导出全部数据、注销账本）──────────
+const settingsOpen = ref(false)
+const ledgerViewKey = ref(0)
+
+function openSettings() {
+  menuOpen.value = false
+  settingsOpen.value = true
+}
+
+function handleLedgerImported() {
+  // 导入覆盖当前账本数据：重建当前账本页面以重新拉取条目、成员与汇总。
+  ledgerViewKey.value += 1
+}
+
+function handleLedgerPurged() {
+  // 注销会清除同意留痕与全部账本数据：清空共享缓存并重建当前页面。
+  invalidateLedgerMetaCache()
+  settingsOpen.value = false
+  ledgerViewKey.value += 1
+}
+
+provide(LEDGER_SETTINGS_KEY, openSettings)
+
 // 登录态变化时拉取/重置用户信息。
 watch(isLoggedIn, (loggedIn) => {
   if (loggedIn) {
@@ -49,8 +84,14 @@ watch(isLoggedIn, (loggedIn) => {
   } else {
     displayName.value = '同学'
     menuOpen.value = false
+    passwordOpen.value = false
+    settingsOpen.value = false
   }
 }, { immediate: true })
+
+watch(isLedger, (inLedger) => {
+  if (!inLedger) settingsOpen.value = false
+})
 
 async function loadMe() {
   try {
@@ -198,6 +239,23 @@ async function handleSaveName() {
                     修改昵称
                   </button>
                   <button
+                    class="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-ink-soft hover:bg-surface-tint hover:text-primary transition-colors cursor-pointer"
+                    data-test="change-password-trigger"
+                    @click="openChangePassword"
+                  >
+                    <KeyRound class="w-4 h-4" />
+                    修改密码
+                  </button>
+                  <button
+                    v-if="isLedger"
+                    class="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-ink-soft hover:bg-surface-tint hover:text-primary transition-colors cursor-pointer"
+                    data-test="settings-trigger"
+                    @click="openSettings"
+                  >
+                    <Settings class="w-4 h-4" />
+                    设置
+                  </button>
+                  <button
                     class="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-ink-soft hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
                     @click="handleLogout"
                   >
@@ -222,7 +280,7 @@ async function handleSaveName() {
 
     <!-- 主内容区 -->
     <main class="flex-1 pt-16" @click="menuOpen = false">
-      <RouterView />
+      <RouterView :key="ledgerViewKey" />
     </main>
 
     <!-- 修改昵称弹窗 -->
@@ -262,5 +320,19 @@ async function handleSaveName() {
         </div>
       </div>
     </div>
+
+    <ChangePasswordDialog
+      v-if="isLoggedIn"
+      :open="passwordOpen"
+      @close="passwordOpen = false"
+    />
+
+    <LedgerSettingsDialog
+      v-if="isLoggedIn && isLedger"
+      :open="settingsOpen"
+      @close="settingsOpen = false"
+      @imported="handleLedgerImported"
+      @purged="handleLedgerPurged"
+    />
   </div>
 </template>

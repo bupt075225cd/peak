@@ -2,8 +2,8 @@
 package service
 
 import (
-	stderrors "errors"
 	"context"
+	stderrors "errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -50,21 +50,21 @@ const MasterCode = "000000"
 type Config struct {
 	JWTSecret  string
 	TokenTTL   time.Duration
-	MasterCode bool // 超级验证码（仅开发模式且配置开启时由装配方传入 true）
-	Debug      bool // 开发模式：发码响应附带 debug_code 便于联调
+	MasterCode bool        // 超级验证码（仅开发模式且配置开启时由装配方传入 true）
+	Debug      bool        // 开发模式：发码响应附带 debug_code 便于联调
 	Log        *zap.Logger // 结构化日志（密码类认证失败记录，供异常检测）；nil 时静默
 }
 
 // Service 认证服务。
 type Service struct {
-	repos     repository.UserRepository
-	apps      repository.AppClientRepository
-	codes     *code.Store
-	sender    sms.Sender
-	mailer    mail.Sender
-	guard     *guard.Guard
-	cfg       Config
-	now       func() time.Time // 可注入时钟，便于测试
+	repos  repository.UserRepository
+	apps   repository.AppClientRepository
+	codes  *code.Store
+	sender sms.Sender
+	mailer mail.Sender
+	guard  *guard.Guard
+	cfg    Config
+	now    func() time.Time // 可注入时钟，便于测试
 }
 
 // New 创建认证服务。
@@ -242,6 +242,42 @@ func (s *Service) UpdateName(ctx context.Context, userID uint64, name string) (*
 		return nil, errors.Wrap(errors.CodeInternal, "更新昵称失败", err)
 	}
 	return u, nil
+}
+
+// ChangePassword 修改已登录用户的登录密码：校验新密码规则与当前密码后更新哈希。
+// 当前密码错误返回参数错误（而非 401），避免前端统一拦截器把登录态清掉；
+// 失败累计防爆破计数，成功后清零。
+func (s *Service) ChangePassword(ctx context.Context, userID uint64, oldPassword, newPassword, ip string) error {
+	if err := validatePassword(newPassword); err != nil {
+		return err
+	}
+	user, err := s.repos.Get(ctx, userID)
+	if err != nil {
+		if isNotFound(err) {
+			return errors.New(errors.CodeNotFound, "用户不存在")
+		}
+		return errors.Wrap(errors.CodeInternal, "查询用户失败", err)
+	}
+	if err := s.checkGuard(user.Account, ip); err != nil {
+		return err
+	}
+	if user.PasswordHash == "" ||
+		bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(oldPassword)) != nil {
+		s.recordAuthFailure("password_change", user.Account, ip, "wrong current password")
+		return errors.New(errors.CodeInvalidArgument, "当前密码不正确")
+	}
+	if oldPassword == newPassword {
+		return errors.New(errors.CodeInvalidArgument, "新密码不能与原密码相同")
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return errors.Wrap(errors.CodeInternal, "密码加密失败", err)
+	}
+	if _, err := s.repos.UpdatePassword(ctx, userID, string(hash)); err != nil {
+		return errors.Wrap(errors.CodeInternal, "更新密码失败", err)
+	}
+	s.recordAuthSuccess("password_change", user.Account, ip)
+	return nil
 }
 
 // SendEmailCodeResult 发送邮箱验证码结果：debugCode 仅开发模式返回。

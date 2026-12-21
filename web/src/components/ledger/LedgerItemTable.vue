@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Pencil, Trash2 } from 'lucide-vue-next'
 import type { LedgerItem, LedgerMeta } from '../../api/ledger'
-import { formatDate, formatCents, MONEY_MASK } from '../../utils/money'
+import type { CompositionMode } from './ledgerChartOptions'
+import { formatDate, formatCents, formatPercent, share, MONEY_MASK } from '../../utils/money'
 import { ledgerIcon } from './ledgerIcons'
 
 const props = defineProps<{
@@ -9,6 +10,9 @@ const props = defineProps<{
   meta: LedgerMeta | null
   hidden: boolean
   busyId: number | null
+  mode: CompositionMode
+  totalAssetCents: number
+  totalLiabilityCents: number
 }>()
 
 const emit = defineEmits<{
@@ -55,7 +59,15 @@ function currencySymbol(code: string): string {
 
 function amountText(item: LedgerItem): string {
   if (props.hidden) return MONEY_MASK
+  if (props.mode === 'ratio') {
+    const base = isLiability(item) ? props.totalLiabilityCents : props.totalAssetCents
+    return formatPercent(share(item.amount_cents, base))
+  }
   return `${currencySymbol(item.currency)} ${formatCents(item.amount_cents)}`
+}
+
+function showAmountSign(item: LedgerItem): boolean {
+  return props.mode === 'amount' && !props.hidden && isLiability(item)
 }
 
 // 成员用低饱和圆点区分，避免首字头像与昵称重复出现。
@@ -67,7 +79,8 @@ function memberColor(item: LedgerItem): string {
 }
 
 function isLiability(item: LedgerItem): boolean {
-  return categoryOf(item)?.kind === 'liability'
+  const category = categoryOf(item)
+  return category ? category.kind === 'liability' : item.category === 'liability'
 }
 </script>
 
@@ -80,7 +93,7 @@ function isLiability(item: LedgerItem): boolean {
           <th class="px-3 py-3">分类</th>
           <th class="px-3 py-3">成员</th>
           <th class="px-3 py-3">资产类型</th>
-          <th class="px-3 py-3 text-right">金额</th>
+          <th class="px-3 py-3 text-right">{{ mode === 'ratio' ? '占比' : '金额' }}</th>
           <th class="px-3 py-3">更新时间</th>
           <th class="px-5 py-3 text-right">操作</th>
         </tr>
@@ -123,7 +136,7 @@ function isLiability(item: LedgerItem): boolean {
             class="whitespace-nowrap px-3 py-3.5 text-right font-medium tabular-nums"
             :class="isLiability(item) ? 'text-ledger-down' : 'text-ink'"
           >
-            {{ isLiability(item) && !hidden ? '-' : '' }}{{ amountText(item) }}
+            {{ showAmountSign(item) ? '-' : '' }}{{ amountText(item) }}
           </td>
           <td class="whitespace-nowrap px-3 py-3.5 text-xs text-ink-faint">{{ formatDate(item.updated_at) }}</td>
           <td class="px-5 py-3.5">

@@ -36,7 +36,7 @@ function onFileChange(event: Event): void {
 </script>
 
 <template>
-  <section class="mt-6 rounded-2xl border border-slate-200/70 bg-white p-5" data-test="privacy-panel">
+  <section class="rounded-2xl border border-slate-200/70 bg-white p-5" data-test="privacy-panel">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div class="flex items-start gap-3">
         <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-ledger-mist text-ledger-ink">

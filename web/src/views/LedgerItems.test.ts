@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import LedgerItems from './LedgerItems.vue'
-import ReauthDialog from '../components/ledger/ReauthDialog.vue'
 import { resetLedgerMetaCache } from '../composables/useLedgerMeta'
 import { useLedgerPrivacy } from '../composables/useLedgerPrivacy'
 import { todayISODate } from '../utils/returns'
@@ -197,8 +196,8 @@ beforeEach(() => {
   requestDeletion.mockResolvedValue({
     status: 'pending',
     requested_at: '2026-10-23T00:00:00Z',
-    execute_after: '2026-11-22T00:00:00Z',
-    days_left: 30,
+    execute_after: '2026-10-30T00:00:00Z',
+    days_left: 7,
   })
   cancelDeletion.mockResolvedValue({ status: 'cancelled', requested_at: null, execute_after: null, days_left: 0 })
   getMe.mockResolvedValue({ id: 1, account: '13800001234', phone: '13800001234', email: null, name: '小明', email_verified: false })
@@ -212,6 +211,8 @@ describe('LedgerItems.vue 明细', () => {
     expect(wrapper.find('[data-test="items-sum"]').text()).toBe('10,000.00')
     expect(wrapper.text()).toContain('金额合计（扣除负债）')
     expect(wrapper.text()).toContain('1 / 1')
+    // 导入/导出与注销已移至右上角用户菜单的「设置」，明细页不再展示隐私面板。
+    expect(wrapper.find('[data-test="privacy-panel"]').exists()).toBe(false)
   })
 
   it('已有资产时右上角显示「更新资产」，点击进入更新流程', async () => {
@@ -302,6 +303,31 @@ describe('LedgerItems.vue 明细', () => {
     await flushPromises()
     expect(getSummary).toHaveBeenLastCalledWith('')
     expect(wrapper.find('[data-test="items-member-all"]').attributes('aria-pressed')).toBe('true')
+  })
+
+  it('比例模式下明细条目展示占总资产或总负债比例，切换金额模式恢复金额', async () => {
+    const liability = { ...item, id: 2, name: '房贷', category: 'liability', sub_type: 'mortgage', amount_cents: 400_000 }
+    listItems.mockResolvedValue(listResult({ items: [item, liability], total: 2, sum_cents: 600_000 }))
+    const wrapper = await mountView()
+
+    const row1 = wrapper.find('[data-test="item-row-1"]')
+    const row2 = wrapper.find('[data-test="item-row-2"]')
+    expect(row1.text()).toContain('33.33%')
+    expect(row1.text()).not.toContain('10,000.00')
+    expect(row2.text()).toContain('80.00%')
+    expect(row2.text()).not.toContain('4,000.00')
+    expect(wrapper.find('thead').text()).toContain('占比')
+
+    await wrapper.find('[data-test="mode-amount"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('thead').text()).toContain('金额')
+    expect(wrapper.find('[data-test="item-row-1"]').text()).toContain('¥ 10,000.00')
+    expect(wrapper.find('[data-test="item-row-2"]').text()).toContain('-¥ 4,000.00')
+
+    await wrapper.find('[data-test="mode-ratio"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="item-row-1"]').text()).toContain('33.33%')
+    expect(wrapper.find('[data-test="item-row-1"]').text()).not.toContain('10,000.00')
   })
 
   it('隐藏金额模式与全局隐藏态同步', async () => {
@@ -426,129 +452,6 @@ describe('LedgerItems.vue 明细', () => {
       expect.objectContaining({ amount_cents: 600000, updated_at: '2024-01-02', risk_type: 'fixed' }),
       1,
     )
-  })
-
-  it('导出遇到 428 时弹出重认证，验证成功后自动重试', async () => {
-    exportLedger.mockRejectedValueOnce({ response: { status: 428 } })
-    const wrapper = await mountView()
-
-    await wrapper.find('[data-test="export-data"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.text()).toContain('重新验证身份')
-
-    await wrapper.findComponent(ReauthDialog).vm.$emit('success')
-    await flushPromises()
-
-    expect(exportLedger).toHaveBeenCalledTimes(2)
-    expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), '账本.json')
-  })
-
-  it('导入恢复需二次确认，成功后刷新数据并展示提示', async () => {
-    const wrapper = await mountView()
-    const input = wrapper.find('[data-test="import-file-input"]')
-    const raw = '{"exported_at":"2026-03-15T00:00:00Z","items":[]}'
-    const file = { name: '家庭资产账本-导出-20260315.json', text: async () => raw } as unknown as File
-    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
-    await input.trigger('change')
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('导入并恢复账本？')
-    expect(wrapper.text()).toContain('覆盖当前账本')
-    listItems.mockClear()
-    getSummary.mockClear()
-    listMembers.mockClear()
-
-    await wrapper.find('[data-test="confirm-action"]').trigger('click')
-    await flushPromises()
-
-    expect(importLedger).toHaveBeenCalledWith(raw, 'replace')
-    expect(listItems).toHaveBeenCalled()
-    expect(getSummary).toHaveBeenCalled()
-    expect(listMembers).toHaveBeenCalled()
-    expect(wrapper.find('[data-test="import-notice"]').text()).toContain('已恢复 2 条资产记录')
-    expect(wrapper.text()).not.toContain('导入并恢复账本？')
-  })
-
-  it('导入遇到 428 时弹出重认证，验证成功后自动重试并刷新', async () => {
-    importLedger.mockRejectedValueOnce({ response: { status: 428 } })
-    const wrapper = await mountView()
-    const input = wrapper.find('[data-test="import-file-input"]')
-    const file = { name: '备份.json', text: async () => '{"exported_at":"2026-03-15T00:00:00Z"}' } as unknown as File
-    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
-    await input.trigger('change')
-    await flushPromises()
-    await wrapper.find('[data-test="confirm-action"]').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('重新验证身份')
-    await wrapper.findComponent(ReauthDialog).vm.$emit('success')
-    await flushPromises()
-
-    expect(importLedger).toHaveBeenCalledTimes(2)
-    expect(wrapper.find('[data-test="import-notice"]').exists()).toBe(true)
-  })
-
-  it('导入失败展示服务端错误信息', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    importLedger.mockRejectedValueOnce({
-      response: { status: 400, data: { message: '导入文件不是有效的账本导出 JSON' } },
-    })
-    const wrapper = await mountView()
-    const input = wrapper.find('[data-test="import-file-input"]')
-    const file = { name: '损坏.json', text: async () => '{}' } as unknown as File
-    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
-    await input.trigger('change')
-    await flushPromises()
-    await wrapper.find('[data-test="confirm-action"]').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.find('[data-test="items-error"]').text()).toContain('导入文件不是有效的账本导出 JSON')
-    errorSpy.mockRestore()
-  })
-
-  it('读取导入文件失败时展示错误', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const wrapper = await mountView()
-    const input = wrapper.find('[data-test="import-file-input"]')
-    const file = { name: '坏文件.json', text: async () => Promise.reject(new Error('read failed')) } as unknown as File
-    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
-    await input.trigger('change')
-    await flushPromises()
-    await wrapper.find('[data-test="confirm-action"]').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.find('[data-test="items-error"]').text()).toContain('读取导入文件失败')
-    errorSpy.mockRestore()
-  })
-
-  it('申请注销后展示冷静期提示', async () => {
-    const wrapper = await mountView()
-    await wrapper.find('[data-test="open-deletion"]').trigger('click')
-    await flushPromises()
-    await wrapper.find('[data-test="request-deletion"]').trigger('click')
-    await flushPromises()
-
-    expect(requestDeletion).toHaveBeenCalled()
-    expect(wrapper.find('[data-test="deletion-hint"]').text()).toContain('30 天')
-  })
-
-  it('冷静期提示条可直接撤销注销', async () => {
-    getDeletion.mockResolvedValue({
-      status: 'pending',
-      requested_at: '2026-10-23T00:00:00Z',
-      execute_after: '2026-11-22T00:00:00Z',
-      days_left: 30,
-    })
-    const wrapper = await mountView()
-    await flushPromises()
-
-    const cancel = wrapper.find('[data-test="cancel-deletion"]')
-    expect(cancel.exists()).toBe(true)
-    await cancel.trigger('click')
-    await flushPromises()
-
-    expect(cancelDeletion).toHaveBeenCalled()
-    expect(wrapper.find('[data-test="deletion-hint"]').exists()).toBe(false)
   })
 
   it('无资产时桑基图展示空态与添加入口，而不是空白画布', async () => {

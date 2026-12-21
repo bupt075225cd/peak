@@ -135,6 +135,11 @@ export async function getMe(): Promise<User> {
   return data.data as User
 }
 
+// 修改当前用户登录密码：需校验当前密码，成功后新密码用于下次登录。
+export async function changePassword(oldPassword: string, newPassword: string): Promise<void> {
+  await http.put('/users/me/password', { old_password: oldPassword, new_password: newPassword })
+}
+
 // 修改当前用户昵称，返回更新后的用户信息。
 export async function updateMyName(name: string): Promise<User> {
   const { data } = await http.put<ApiResponse<User>>('/users/me', { name })

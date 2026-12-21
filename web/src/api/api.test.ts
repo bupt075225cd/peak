@@ -17,6 +17,7 @@ import {
   emailRegister,
   passwordLogin,
   resetPassword,
+  changePassword,
   authRequestInterceptor,
   authResponseErrorInterceptor,
   type ApiResponse,
@@ -34,6 +35,7 @@ const { httpMethods } = vi.hoisted(() => ({
   httpMethods: {
     post: vi.fn(),
     get: vi.fn(),
+    put: vi.fn(),
   },
 }))
 
@@ -54,6 +56,7 @@ vi.mock('../monitor', () => ({
 beforeEach(() => {
   httpMethods.post.mockReset()
   httpMethods.get.mockReset()
+  httpMethods.put.mockReset()
 })
 
 function ok<T>(data: T): { data: ApiResponse<T> } {
@@ -265,6 +268,16 @@ describe('api/index.ts', () => {
       account: '13800001234', password: 'password123',
     })
     expect(res.token).toBe('jwt-login')
+  })
+
+  it('changePassword 提交当前密码与新密码', async () => {
+    httpMethods.put.mockResolvedValueOnce(ok({ changed: true }))
+
+    await expect(changePassword('old-password', 'new-password')).resolves.toBeUndefined()
+
+    expect(httpMethods.put).toHaveBeenCalledWith('/users/me/password', {
+      old_password: 'old-password', new_password: 'new-password',
+    })
   })
 
   it('resetPassword 提交邮箱、验证码与新密码', async () => {

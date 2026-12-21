@@ -6,6 +6,7 @@ import {
   getDeletion,
   importLedger,
   isReauthRequired,
+  purgeNow,
   requestDeletion,
   type LedgerDeletion,
   type LedgerImportMode,
@@ -15,6 +16,8 @@ import { downloadBlob } from '../utils/watermark'
 interface PrivacyActionOptions {
   /** 导入成功后刷新页面数据（条目、成员与汇总）。 */
   onImported?: () => Promise<void> | void
+  /** 强制立即注销成功后关闭设置并刷新当前账本页面。 */
+  onPurged?: () => Promise<void> | void
 }
 
 /**
@@ -118,6 +121,28 @@ export function useLedgerPrivacyActions(options: PrivacyActionOptions = {}) {
     }
   }
 
+  async function handlePurgeNow(): Promise<void> {
+    if (deletionBusy.value) return
+    deletionBusy.value = true
+    deletionError.value = ''
+    try {
+      await purgeNow()
+      deletion.value = { status: 'none', requested_at: null, execute_after: null, days_left: 0 }
+      deletionOpen.value = false
+      await options.onPurged?.()
+    } catch (err) {
+      if (isReauthRequired(err)) {
+        deletionOpen.value = false
+        requireReauth('强制立即注销账本', handlePurgeNow)
+        return
+      }
+      console.error('立即注销账本失败', err)
+      deletionError.value = errorMessage(err, '立即注销失败，请稍后重试')
+    } finally {
+      deletionBusy.value = false
+    }
+  }
+
   async function handleCancelDeletion(): Promise<void> {
     deletionBusy.value = true
     deletionError.value = ''
@@ -148,6 +173,7 @@ export function useLedgerPrivacyActions(options: PrivacyActionOptions = {}) {
     handleImport,
     handleDeletion,
     handleCancelDeletion,
+    handlePurgeNow,
     onReauthSuccess,
   }
 }

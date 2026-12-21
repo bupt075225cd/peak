@@ -29,7 +29,7 @@ func newService(t *testing.T) (*Service, *repository.Repository) {
 		t.Fatalf("keys: %v", err)
 	}
 	repo := repository.New(db)
-	return New(repo, keys, Options{ReauthWindow: time.Minute, MaxItems: 3, DeletionGraceDays: 30}), repo
+	return New(repo, keys, Options{ReauthWindow: time.Minute, MaxItems: 3, DeletionGraceDays: 7}), repo
 }
 
 func consented(t *testing.T, svc *Service) (context.Context, string) {
@@ -555,7 +555,7 @@ func TestExportAndDeletion(t *testing.T) {
 		t.Fatalf("deletion status = %+v, %v", status, err)
 	}
 	requested, err := svc.RequestDeletion(ctx, owner, "t")
-	if err != nil || requested.Status != domain.LedgerDeletionPending || requested.DaysLeft != 30 {
+	if err != nil || requested.Status != domain.LedgerDeletionPending || requested.DaysLeft != 7 {
 		t.Fatalf("request deletion = %+v, %v", requested, err)
 	}
 	status, _ = svc.DeletionStatus(ctx, owner)

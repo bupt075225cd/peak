@@ -36,6 +36,7 @@ func (h *Handler) RegisterRoutes(rg gin.IRouter) {
 	}
 	rg.GET("/api/users/me", h.me)
 	rg.PUT("/api/users/me", h.updateMe)
+	rg.PUT("/api/users/me/password", h.changePassword)
 }
 
 // sendCodeRequest 发码请求。
@@ -217,6 +218,30 @@ func (h *Handler) updateMe(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, u)
+}
+
+// changePasswordRequest 修改登录密码请求（需已登录，校验当前密码）。
+type changePasswordRequest struct {
+	OldPassword string `json:"old_password" binding:"required"`
+	NewPassword string `json:"new_password" binding:"required"`
+}
+
+// changePassword PUT /api/users/me/password（身份由网关注入 X-User-Id）。
+func (h *Handler) changePassword(c *gin.Context) {
+	uid, err := strconv.ParseUint(c.GetHeader("X-User-Id"), 10, 64)
+	if err != nil || uid == 0 {
+		httpx.Fail(c, bizerr.New(bizerr.CodeUnauthorized, "missing or invalid user identity"))
+		return
+	}
+	var req changePasswordRequest
+	if !bindJSON(c, &req) {
+		return
+	}
+	if err := h.svc.ChangePassword(c.Request.Context(), uid, req.OldPassword, req.NewPassword, clientIP(c)); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"changed": true})
 }
 
 // clientIP 取客户端 IP：优先网关注入的 X-Real-IP（唯一可信入口），

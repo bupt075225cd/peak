@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -353,6 +354,65 @@ func TestUpdateName(t *testing.T) {
 	f.r.ServeHTTP(w3, httptest.NewRequest(http.MethodPut, "/api/users/me", bytes.NewReader(raw)))
 	if w3.Code != http.StatusUnauthorized {
 		t.Fatalf("without uid: status = %d, want 401", w3.Code)
+	}
+}
+
+func TestChangePassword(t *testing.T) {
+	f := setup(t, devConfig(false))
+	email := "changepw@peak.local"
+	registerEmailUser(t, f, email, "old-password-1")
+
+	var user domain.User
+	if err := f.db.Where("email = ?", email).First(&user).Error; err != nil {
+		t.Fatalf("load user: %v", err)
+	}
+	doChange := func(oldPassword, newPassword string) *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(map[string]string{"old_password": oldPassword, "new_password": newPassword})
+		req := httptest.NewRequest(http.MethodPut, "/api/users/me/password", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-User-Id", strconv.FormatUint(user.ID, 10))
+		req.Header.Set("X-Real-IP", "10.0.0.2")
+		w := httptest.NewRecorder()
+		f.r.ServeHTTP(w, req)
+		return w
+	}
+
+	// 当前密码错误 → 400（不能返回 401，避免前端统一清登录态）。
+	w := doChange("wrong-old-pass", "new-password-2")
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "当前密码不正确") {
+		t.Fatalf("wrong old password: status = %d, body = %s", w.Code, w.Body.String())
+	}
+	// 新密码过短 → 400。
+	if w := doChange("old-password-1", "short"); w.Code != http.StatusBadRequest {
+		t.Fatalf("short new password: status = %d, want 400", w.Code)
+	}
+	// 新旧相同 → 400。
+	if w := doChange("old-password-1", "old-password-1"); w.Code != http.StatusBadRequest {
+		t.Fatalf("same password: status = %d, want 400", w.Code)
+	}
+	// 正常修改 → 200。
+	w = doChange("old-password-1", "new-password-2")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"changed":true`) {
+		t.Fatalf("change password: status = %d, body = %s", w.Code, w.Body.String())
+	}
+	// 旧密码失效、新密码可登录。
+	if w := post(t, f.r, "/api/users/auth/password/login", map[string]string{
+		"account": email, "password": "old-password-1",
+	}); w.Code != http.StatusUnauthorized {
+		t.Fatalf("old password login: status = %d, want 401", w.Code)
+	}
+	if w := post(t, f.r, "/api/users/auth/password/login", map[string]string{
+		"account": email, "password": "new-password-2",
+	}); w.Code != http.StatusOK {
+		t.Fatalf("new password login: status = %d, body = %s", w.Code, w.Body.String())
+	}
+
+	// 缺少身份头 → 401。
+	raw, _ := json.Marshal(map[string]string{"old_password": "new-password-2", "new_password": "another-pass-3"})
+	w = httptest.NewRecorder()
+	f.r.ServeHTTP(w, httptest.NewRequest(http.MethodPut, "/api/users/me/password", bytes.NewReader(raw)))
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("without uid: status = %d, want 401", w.Code)
 	}
 }
 
@@ -779,4 +839,3 @@ func emailRegisterWithClient(t *testing.T, f *fixture, email, password, codeStr,
 		"email": email, "password": password, "code": codeStr,
 	}, clientID)
 }
-

@@ -281,7 +281,7 @@ describe('隐私接口', () => {
     httpGet.mockResolvedValueOnce(ok({ status: 'none', requested_at: null, execute_after: null, days_left: 0 }))
     await expect(getDeletion()).resolves.toMatchObject({ status: 'none' })
 
-    httpPost.mockResolvedValueOnce(ok({ status: 'pending', days_left: 30 }))
+    httpPost.mockResolvedValueOnce(ok({ status: 'pending', days_left: 7 }))
     await expect(requestDeletion()).resolves.toMatchObject({ status: 'pending' })
 
     httpDelete.mockResolvedValueOnce(ok({ status: 'cancelled', days_left: 0 }))

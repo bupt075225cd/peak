@@ -4,6 +4,7 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import LedgerDashboard from './LedgerDashboard.vue'
 import { resetLedgerMetaCache } from '../composables/useLedgerMeta'
 import { useLedgerPrivacy } from '../composables/useLedgerPrivacy'
+import { LEDGER_SETTINGS_KEY } from '../composables/useLedgerSettings'
 import { MONEY_MASK } from '../utils/money'
 
 const {
@@ -484,6 +485,20 @@ describe('LedgerDashboard.vue 总览', () => {
     expect(updateMember).toHaveBeenCalledWith(3, { name: '配偶', visible: false })
     expect(wrapper.find('[data-test="member-scope-3"]').exists()).toBe(false)
     expect(getSummary).toHaveBeenLastCalledWith('')
+  })
+
+  it('页脚「数据导出与注销」打开右上角设置弹窗', async () => {
+    const openSettings = vi.fn()
+    const router = buildRouter()
+    router.push('/ledger')
+    await router.isReady()
+    const wrapper = mount(LedgerDashboard, {
+      global: { plugins: [router], provide: { [LEDGER_SETTINGS_KEY as symbol]: openSettings } },
+    })
+    await flushPromises()
+
+    await wrapper.find('[data-test="open-settings"]').trigger('click')
+    expect(openSettings).toHaveBeenCalledTimes(1)
   })
 
   it('加载失败时展示错误提示', async () => {

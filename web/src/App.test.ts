@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
+import { defineComponent, h, onMounted } from 'vue'
 import App from './App.vue'
+import LedgerSettingsDialog from './components/ledger/LedgerSettingsDialog.vue'
 import { login, logout } from './composables/useAuth'
 
 const { httpMethods } = vi.hoisted(() => ({
@@ -211,6 +213,65 @@ describe('App.vue（已登录）', () => {
     expect(wrapper.text()).toContain('昵称包含敏感词')
   })
 
+  it('用户菜单可打开修改密码弹窗并提交当前密码与新密码', async () => {
+    const { wrapper } = await mountLoggedIn()
+    await flushPromises()
+
+    await wrapper.find('[data-test="user-menu-trigger"]').trigger('click')
+    expect(wrapper.find('[data-test="change-password-trigger"]').text()).toContain('修改密码')
+    await wrapper.find('[data-test="change-password-trigger"]').trigger('click')
+    expect(wrapper.find('[data-test="change-password-dialog"]').exists()).toBe(true)
+
+    httpMethods.put.mockResolvedValueOnce(ok({ changed: true }))
+    await wrapper.find('[data-test="old-password-input"]').setValue('old-password')
+    await wrapper.find('[data-test="new-password-input"]').setValue('new-password')
+    await wrapper.find('[data-test="confirm-password-input"]').setValue('new-password')
+    await wrapper.find('[data-test="password-save"]').trigger('click')
+    await flushPromises()
+
+    expect(httpMethods.put).toHaveBeenCalledWith('/users/me/password', {
+      old_password: 'old-password',
+      new_password: 'new-password',
+    })
+    expect(wrapper.find('[data-test="change-password-dialog"]').exists()).toBe(false)
+  })
+
+  it('修改密码时校验长度与两次输入一致', async () => {
+    const { wrapper } = await mountLoggedIn()
+    await flushPromises()
+
+    await wrapper.find('[data-test="user-menu-trigger"]').trigger('click')
+    await wrapper.find('[data-test="change-password-trigger"]').trigger('click')
+    await wrapper.find('[data-test="old-password-input"]').setValue('old-password')
+    await wrapper.find('[data-test="new-password-input"]').setValue('short')
+    await wrapper.find('[data-test="confirm-password-input"]').setValue('short')
+    expect(wrapper.text()).toContain('新密码长度需为 8-64 位')
+    expect(wrapper.find('[data-test="password-save"]').attributes('disabled')).toBeDefined()
+
+    await wrapper.find('[data-test="new-password-input"]').setValue('new-password-1')
+    await wrapper.find('[data-test="confirm-password-input"]').setValue('new-password-2')
+    expect(wrapper.text()).toContain('两次输入的密码不一致')
+    expect(wrapper.find('[data-test="password-save"]').attributes('disabled')).toBeDefined()
+    expect(httpMethods.put).not.toHaveBeenCalled()
+  })
+
+  it('修改密码失败时展示服务端错误信息', async () => {
+    const { wrapper } = await mountLoggedIn()
+    await flushPromises()
+
+    await wrapper.find('[data-test="user-menu-trigger"]').trigger('click')
+    await wrapper.find('[data-test="change-password-trigger"]').trigger('click')
+    httpMethods.put.mockRejectedValueOnce({ response: { data: { message: '当前密码不正确' } } })
+    await wrapper.find('[data-test="old-password-input"]').setValue('wrong-password')
+    await wrapper.find('[data-test="new-password-input"]').setValue('new-password')
+    await wrapper.find('[data-test="confirm-password-input"]').setValue('new-password')
+    await wrapper.find('[data-test="password-save"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="password-error"]').text()).toContain('当前密码不正确')
+    expect(wrapper.find('[data-test="change-password-dialog"]').exists()).toBe(true)
+  })
+
   it('退出登录后回到未登录形态', async () => {
     const { wrapper, router } = await mountLoggedIn()
     await flushPromises()
@@ -230,6 +291,88 @@ describe('App.vue（已登录）', () => {
     const { wrapper } = await mountLoggedIn()
     await flushPromises()
     expect(wrapper.find('[data-test="user-menu-trigger"]').exists()).toBe(true)
+  })
+
+  it('账本用户菜单包含与修改昵称同级的「设置」，点击打开数据与隐私操作', async () => {
+    login('test-token')
+    const router = buildRouter()
+    router.push('/ledger')
+    await router.isReady()
+    const wrapper = mount(App, { global: { plugins: [router] } })
+    await flushPromises()
+
+    await wrapper.find('[data-test="user-menu-trigger"]').trigger('click')
+    expect(wrapper.find('[data-test="edit-name-trigger"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="settings-trigger"]').exists()).toBe(true)
+
+    await wrapper.find('[data-test="settings-trigger"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="settings-dialog"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="privacy-panel"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="import-data"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="export-data"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="open-deletion"]').exists()).toBe(true)
+  })
+
+  it('非账本应用用户菜单不展示「设置」入口', async () => {
+    const { wrapper } = await mountLoggedIn()
+    await flushPromises()
+
+    await wrapper.find('[data-test="user-menu-trigger"]').trigger('click')
+    expect(wrapper.find('[data-test="edit-name-trigger"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="settings-trigger"]').exists()).toBe(false)
+  })
+
+  it('账本导入成功后重建当前页面以刷新数据', async () => {
+    login('test-token')
+    let mounts = 0
+    const TrackedView = defineComponent({
+      setup() {
+        onMounted(() => {
+          mounts += 1
+        })
+        return () => h('div', 'tracked-ledger-page')
+      },
+    })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/ledger', name: 'ledger-dashboard', component: TrackedView }],
+    })
+    router.push('/ledger')
+    await router.isReady()
+    const wrapper = mount(App, { global: { plugins: [router] } })
+    await flushPromises()
+    expect(mounts).toBe(1)
+
+    wrapper.findComponent(LedgerSettingsDialog).vm.$emit('imported')
+    await flushPromises()
+    expect(mounts).toBe(2)
+  })
+
+  it('账本强制注销成功后重建当前页面并清空同意缓存', async () => {
+    login('test-token')
+    let mounts = 0
+    const TrackedView = defineComponent({
+      setup() {
+        onMounted(() => {
+          mounts += 1
+        })
+        return () => h('div', 'tracked-ledger-page')
+      },
+    })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/ledger', name: 'ledger-dashboard', component: TrackedView }],
+    })
+    router.push('/ledger')
+    await router.isReady()
+    const wrapper = mount(App, { global: { plugins: [router] } })
+    await flushPromises()
+    expect(mounts).toBe(1)
+
+    wrapper.findComponent(LedgerSettingsDialog).vm.$emit('purged')
+    await flushPromises()
+    expect(mounts).toBe(2)
   })
 
   it('账本导航顺序为总览、资产组成、现金流、投资收益', async () => {

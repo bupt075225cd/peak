@@ -91,11 +91,16 @@ export function useLedgerMeta() {
   }
 }
 
-/** 测试用：清空模块级缓存（生产代码不调用）。 */
-export function resetLedgerMetaCache(): void {
+/** 清空模块级缓存，下次进入账本重新拉取元数据与同意状态（注销后调用）。 */
+export function invalidateLedgerMetaCache(): void {
   meta.value = null
   consent.value = null
   members.value = []
   error.value = ''
   inflight = null
+}
+
+/** 测试用：清空模块级缓存。 */
+export function resetLedgerMetaCache(): void {
+  invalidateLedgerMetaCache()
 }

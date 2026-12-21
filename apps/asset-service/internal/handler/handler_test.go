@@ -43,7 +43,7 @@ func setup(t *testing.T) *env {
 		t.Fatalf("load keys: %v", err)
 	}
 	svc := service.New(repository.New(db), keys, service.Options{
-		ReauthWindow: 5 * time.Minute, MaxItems: 20, DeletionGraceDays: 30,
+		ReauthWindow: 5 * time.Minute, MaxItems: 20, DeletionGraceDays: 7,
 	})
 	// 测试字典：生产环境由东方财富检索结果按需缓存，不再内置种子。
 	seed := []domain.MarketSymbol{
@@ -596,7 +596,7 @@ func TestDeletionLifecycle(t *testing.T) {
 	if err := json.Unmarshal(resp.Data, &view); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if view.Status != domain.LedgerDeletionPending || view.DaysLeft != 30 {
+	if view.Status != domain.LedgerDeletionPending || view.DaysLeft != 7 {
 		t.Fatalf("deletion view = %+v", view)
 	}
 

@@ -143,7 +143,7 @@ func LedgerIsFlowDirection(direction string) bool {
 const LedgerConsentPolicyVersion = "ledger-consent-v1-2026-10"
 
 // LedgerDeletionGraceDays 注销冷静期（天）：期间可撤销，到期执行密码学删除。
-const LedgerDeletionGraceDays = 30
+const LedgerDeletionGraceDays = 7
 
 // LedgerItem 账本条目。
 //
@@ -255,7 +255,7 @@ type LedgerConsent struct {
 	ConsentedAt   time.Time `json:"consented_at"`
 }
 
-// LedgerDeletionRequest 注销申请（30 天冷静期，到期执行密码学删除）。
+// LedgerDeletionRequest 注销申请（7 天冷静期，到期执行密码学删除）。
 type LedgerDeletionRequest struct {
 	ID           uint64    `gorm:"primaryKey" json:"id"`
 	OwnerRef     string    `gorm:"size:64;uniqueIndex" json:"-"`
