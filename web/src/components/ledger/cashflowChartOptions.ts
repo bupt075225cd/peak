@@ -1,6 +1,7 @@
 import type { EChartsOption } from 'echarts'
 import type { CashflowItem, CashflowSummary } from '../../api/ledger'
-import { formatCents, formatPercent, formatWan } from '../../utils/money'
+import { formatCents, formatPercent, formatWan, MONEY_MASK } from '../../utils/money'
+import { formatWanAxis } from '../../utils/returns'
 import type { CompositionMode } from './ledgerChartOptions'
 
 // 年度现金流桑基图，版式对齐产品参考图：
@@ -108,33 +109,50 @@ function formatFlow(cents: number): string {
   return cents >= 1_000_000 ? formatWan(cents) : `${Math.round(cents / 100)}元`
 }
 
-/** 历年趋势点：比率为 0~1，null 表示该年度缺少分母（收入或稳定支出为 0）。 */
+/** 月度趋势点：横轴为月份（YYYY-MM），金额单位为分。 */
 export interface CashflowTrendPoint {
-  year: string
-  balanceRate: number | null
-  financialFreedom: number | null
+  /** 月份 YYYY-MM */
+  month: string
+  /** 当月预估收入（分）；null 表示无数据。 */
+  incomeCents: number | null
+  /** 当月固定支出项预算总和（分）；null 表示无数据。 */
+  fixedExpenseCents: number | null
 }
 
-const TREND_BALANCE = '#4FAFC9'
-const TREND_FREEDOM = '#EE7E56'
+const TREND_INCOME = '#4FAFC9'
+const TREND_FIXED_EXPENSE = '#8A7FD1'
 
-function percentValue(ratio: number | null): number | null {
-  if (typeof ratio !== 'number' || !Number.isFinite(ratio)) return null
-  return Math.round(ratio * 10_000) / 100
+function monthToX(month: string): number | null {
+  if (!/^\d{4}-\d{2}$/.test(month)) return null
+  const year = Number(month.slice(0, 4))
+  const monthNumber = Number(month.slice(5, 7))
+  if (!Number.isFinite(year) || monthNumber < 1 || monthNumber > 12) return null
+  return year + (monthNumber - 1) / 12
 }
 
-/** 构建历年结余率 / 财务自由度折线图：横轴年度，纵轴百分比。 */
-export function buildCashflowTrendOption(points: CashflowTrendPoint[]): EChartsOption {
-  const line = (name: string, color: string, values: (number | null)[]) => ({
-    name,
-    type: 'line' as const,
-    smooth: true,
-    connectNulls: true,
-    symbolSize: 6,
-    data: values,
-    itemStyle: { color },
-    lineStyle: { width: 2, color },
-  })
+function xToMonthLabel(x: number): string {
+  if (!Number.isFinite(x)) return ''
+  const year = Math.floor(x + 1e-6)
+  const month = Math.min(12, Math.max(1, Math.round((x - year) * 12) + 1))
+  return `${year} 年 ${month} 月`
+}
+
+/**
+ * 构建现金流趋势图：横轴刻度按年份展示，绘图数据点为各月收入
+ * 与各月固定支出总和。
+ * 隐藏金额时保留曲线形状，但坐标轴与提示框金额显示占位符。
+ */
+export function buildCashflowTrendOption(
+  points: CashflowTrendPoint[],
+  options: { hidden?: boolean } = {},
+): EChartsOption {
+  const hidden = options.hidden === true
+  const xs = points.map((point) => monthToX(point.month))
+  const validXs = xs.filter((x): x is number => x !== null)
+  const firstYear = validXs.length ? Math.floor(Math.min(...validXs) + 1e-6) : 0
+  const lastYear = validXs.length ? Math.floor(Math.max(...validXs) + 1e-6) : 1
+  const xData = (values: (number | null)[]) =>
+    values.map((value, index) => [xs[index] ?? 0, value])
   return {
     animation: false,
     grid: { left: 8, right: 16, top: 36, bottom: 8, containLabel: true },
@@ -147,23 +165,87 @@ export function buildCashflowTrendOption(points: CashflowTrendPoint[]): EChartsO
     },
     tooltip: {
       trigger: 'axis',
-      valueFormatter: (value) => (typeof value === 'number' ? `${value}%` : '—'),
+      formatter: (params: unknown) => {
+        const list = (Array.isArray(params) ? params : [params]) as {
+          axisValue?: string | number
+          seriesName?: string
+          value?: number | (number | null)[] | null
+          color?: string
+        }[]
+        if (!list.length) return ''
+        const firstValue = list[0]?.value
+        const x = Array.isArray(firstValue)
+          ? Number(firstValue[0])
+          : Number(list[0]?.axisValue)
+        const title = Number.isFinite(x) && x >= 1 ? xToMonthLabel(x) : String(list[0]?.axisValue ?? '')
+        const rows = [`<div style="font-weight:600;margin-bottom:4px">${title}</div>`]
+        for (const item of list) {
+          const raw = Array.isArray(item.value) ? item.value[1] : item.value
+          const text =
+            typeof raw === 'number' && Number.isFinite(raw)
+              ? hidden
+                ? MONEY_MASK
+                : `${formatCents(raw)} 元`
+              : '—'
+          rows.push(
+            `<div><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${item.color ?? '#64748B'};margin-right:6px"></span>${item.seriesName ?? ''} ${text}</div>`,
+          )
+        }
+        return rows.join('')
+      },
     },
     xAxis: {
-      type: 'category',
-      boundaryGap: false,
-      data: points.map((point) => point.year),
+      type: 'value',
+      min: validXs.length ? firstYear : undefined,
+      max: validXs.length ? Math.max(...validXs) : undefined,
+      interval: 1,
       axisLine: { lineStyle: { color: '#CBD5E1' } },
-      axisLabel: { color: '#64748B' },
+      axisTick: { show: false },
+      axisPointer: {
+        label: {
+          formatter: (params) =>
+            xToMonthLabel(Number((params as { value?: unknown }).value)),
+        },
+      },
+      axisLabel: {
+        color: '#64748B',
+        formatter: (value: number) =>
+          Math.abs(value - Math.round(value)) < 1e-6 &&
+          Math.round(value) >= firstYear &&
+          Math.round(value) <= lastYear
+            ? String(Math.round(value))
+            : '',
+      },
     },
     yAxis: {
       type: 'value',
-      axisLabel: { formatter: '{value}%', color: '#64748B' },
+      axisLabel: {
+        formatter: (value: number) => (hidden ? MONEY_MASK : formatWanAxis(value)),
+        color: '#64748B',
+      },
       splitLine: { lineStyle: { color: '#EDF0F3' } },
     },
     series: [
-      line('结余率', TREND_BALANCE, points.map((point) => percentValue(point.balanceRate))),
-      line('财务自由度', TREND_FREEDOM, points.map((point) => percentValue(point.financialFreedom))),
+      {
+        name: '收入',
+        type: 'line',
+        smooth: true,
+        connectNulls: true,
+        showSymbol: false,
+        data: xData(points.map((point) => point.incomeCents)),
+        itemStyle: { color: TREND_INCOME },
+        lineStyle: { width: 2, color: TREND_INCOME },
+      },
+      {
+        name: '固定支出',
+        type: 'line',
+        smooth: true,
+        connectNulls: true,
+        showSymbol: false,
+        data: xData(points.map((point) => point.fixedExpenseCents)),
+        itemStyle: { color: TREND_FIXED_EXPENSE },
+        lineStyle: { width: 2, color: TREND_FIXED_EXPENSE },
+      },
     ],
   }
 }

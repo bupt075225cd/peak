@@ -65,7 +65,7 @@ type CashflowPlanned struct {
 	BalanceRate        *float64 `json:"balance_rate"`
 	PassiveIncomeCents int64    `json:"passive_income_cents"`
 	StableExpenseCents int64    `json:"stable_expense_cents"`
-	// FinancialFreedom 财务自由度 = 被动收入 ÷ 稳定支出；稳定支出为 0 时为 null。
+	// FinancialFreedom 财务自由度 = 被动收入 ÷ 固定支出；固定支出为 0 时为 null。
 	FinancialFreedom *float64 `json:"financial_freedom"`
 }
 

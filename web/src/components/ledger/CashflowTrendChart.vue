@@ -7,15 +7,20 @@ import { ensureLedgerECharts } from './ledgerChartOptions'
 ensureLedgerECharts()
 
 const props = defineProps<{
-  /** 各年度的结余率与财务自由度（比率，null 表示该年度无数据）。 */
+  /** 跨年度各月份的收入与固定支出预算（null 表示该月无数据）。 */
   points: CashflowTrendPoint[]
+  /** 隐藏金额时坐标轴与提示框不展示真实金额。 */
+  hidden?: boolean
 }>()
 
 // vue-echarts 暴露底层实例，导出图片时直接取 canvas 数据（与桑基图一致）。
 const chartRef = ref<{ getDataURL: (options: Record<string, unknown>) => string } | null>(null)
-const option = computed(() => buildCashflowTrendOption(props.points))
+const option = computed(() => buildCashflowTrendOption(props.points, { hidden: props.hidden }))
 const hasData = computed(() =>
-  props.points.some((point) => point.balanceRate !== null || point.financialFreedom !== null),
+  props.points.some(
+    (point) =>
+      (point.incomeCents ?? 0) > 0 || (point.fixedExpenseCents ?? 0) > 0,
+  ),
 )
 
 function toDataURL(): string {
@@ -38,7 +43,7 @@ defineExpose({ toDataURL })
       class="flex h-full items-center justify-center rounded-xl border border-dashed border-slate-200"
       data-test="cashflow-trend-empty"
     >
-      <p class="text-xs text-ink-faint">这几个年度还没有可对比的预算数据</p>
+      <p class="text-xs text-ink-faint">还没有可对比的月度预算数据</p>
     </div>
     <VChart v-else ref="chartRef" class="h-full w-full" :option="option" autoresize />
   </div>

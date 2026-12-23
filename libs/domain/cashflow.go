@@ -18,7 +18,7 @@ const (
 	CashflowFrequencyQuarterly = "quarterly" // 每季
 	CashflowFrequencyMonthly   = "monthly"   // 每月
 
-	CashflowExpenseTypeStable   = "stable"   // 稳定支出
+	CashflowExpenseTypeStable   = "stable"   // 固定支出
 	CashflowExpenseTypeFlexible = "flexible" // 弹性支出
 	CashflowExpenseTypeOther    = "other"    // 其他支出
 
@@ -177,7 +177,7 @@ func LedgerCashflowMeta() *CashflowMeta {
 			{Key: CashflowKindCustomExpense, Label: "自定义支出", Icon: "➕", DefaultFrequency: CashflowFrequencyMonthly, DefaultExpenseType: CashflowExpenseTypeFlexible},
 		},
 		ExpenseTypes: []CashflowExpenseTypeMeta{
-			{Key: CashflowExpenseTypeStable, Label: "稳定支出", Description: "通常固定不变或者需要刚性支付的费用，如房贷、物业、生活缴费等。"},
+			{Key: CashflowExpenseTypeStable, Label: "固定支出", Description: "通常固定不变或者需要刚性支付的费用，如房贷、物业、生活缴费等。"},
 			{Key: CashflowExpenseTypeFlexible, Label: "弹性支出", Description: "可以压缩、延后或取消的支出，如娱乐、购物与出行。"},
 			{Key: CashflowExpenseTypeOther, Label: "其他支出", Description: "偶发或难以归类的支出。"},
 		},

@@ -34,8 +34,8 @@ withDefaults(
       :data-test="`metric-help-${testKey}`"
     >
       <span class="block text-[11px] font-semibold text-ink">{{ label }}</span>
-      <span class="mt-1 block rounded-lg bg-slate-50 px-2 py-1.5 text-[11px] leading-relaxed text-ink">{{ formula }}</span>
-      <span class="mt-1.5 block text-[11px] leading-relaxed text-ink-soft">{{ desc }}</span>
+      <span v-if="formula" class="mt-1 block rounded-lg bg-slate-50 px-2 py-1.5 text-[11px] leading-relaxed text-ink">{{ formula }}</span>
+      <span v-if="desc" class="mt-1.5 block text-[11px] leading-relaxed text-ink-soft">{{ desc }}</span>
     </span>
   </span>
 </template>

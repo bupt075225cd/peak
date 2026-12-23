@@ -102,18 +102,24 @@
                 <span class="ml-1 text-sm font-semibold text-ink">{{ flowMoney(group.totalCents) }}</span>
               </p>
             </div>
-            <div
+            <button
               v-for="record in group.list"
               :key="record.id"
-              class="mt-2 rounded-xl bg-ledger-input px-3 py-2.5"
+              type="button"
+              class="mt-2 block w-full rounded-xl bg-ledger-input px-3 py-2.5 text-left transition-colors hover:bg-slate-200/70 cursor-pointer"
               data-test="expense-record-row"
+              :aria-label="`编辑支出记录 ${record.month}`"
+              @click="emit('edit-record', record)"
             >
               <div class="flex items-baseline justify-between">
                 <span class="text-sm font-medium text-ink">{{ flowMoney(record.amount_cents) }}</span>
-                <span class="text-[11px] text-ink-faint">{{ recordDate(record.updated_at) }}记录</span>
+                <span class="flex items-center gap-1 text-[11px] text-ink-faint">
+                  {{ recordDate(record.updated_at) }}记录
+                  <Pencil class="h-3 w-3" data-test="expense-record-edit" />
+                </span>
               </div>
               <p v-if="record.note" class="mt-1 truncate text-[11px] text-ink-soft">{{ record.note }}</p>
-            </div>
+            </button>
           </div>
         </section>
 
@@ -139,7 +145,7 @@
 import { computed, ref, watch } from 'vue'
 import { useModalBehavior } from '../../composables/useModalBehavior'
 import { RouterLink } from 'vue-router'
-import { Settings, X } from 'lucide-vue-next'
+import { Pencil, Settings, X } from 'lucide-vue-next'
 import BudgetDonut from './BudgetDonut.vue'
 import { formatMonthDay } from '../../utils/money'
 import { useLedgerPrivacy } from '../../composables/useLedgerPrivacy'
@@ -160,6 +166,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'add-record'): void
+  (e: 'edit-record', record: CashflowEntry): void
 }>()
 
 const { flowMoney } = useLedgerPrivacy()

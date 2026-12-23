@@ -317,7 +317,7 @@ export interface CashflowPlanned {
   balance_rate: number | null
   passive_income_cents: number
   stable_expense_cents: number
-  /** 财务自由度 = 被动收入 ÷ 稳定支出。 */
+  /** 财务自由度 = 被动收入 ÷ 固定支出。 */
   financial_freedom: number | null
 }
 

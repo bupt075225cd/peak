@@ -147,7 +147,7 @@ func TestCashflowItemLifecycle(t *testing.T) {
 		"name": "房贷", "amount_cents": 500_000, "frequency": domain.CashflowFrequencyMonthly,
 		"expense_type": domain.CashflowExpenseTypeStable,
 	})
-	if mortgage.ExpenseTypeText != "稳定支出" || mortgage.AnnualCents != 6_000_000 {
+	if mortgage.ExpenseTypeText != "固定支出" || mortgage.AnnualCents != 6_000_000 {
 		t.Fatalf("mortgage = %+v", mortgage)
 	}
 	rent := e.createCashflowItem(t, 1, map[string]any{

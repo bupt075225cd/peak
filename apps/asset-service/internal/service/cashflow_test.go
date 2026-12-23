@@ -32,7 +32,7 @@ func TestCashflowSummaryMetrics(t *testing.T) {
 	fixedCashflowNow(svc, "2026-03-15 12:00")
 	ctx, owner := consented(t, svc)
 
-	// 工资按年 24,000；收租按月 3,000（被动）；房贷按月 5,000（稳定）。
+	// 工资按年 24,000；收租按月 3,000（被动）；房贷按月 5,000（固定）。
 	createFlowItem(t, svc, ctx, owner, CashflowItemInput{
 		Direction: domain.CashflowDirectionIncome, Kind: domain.CashflowKindSalary,
 		Name: "工资酬劳", AmountCents: 2_400_000, Frequency: domain.CashflowFrequencyYearly,
@@ -99,7 +99,7 @@ func TestCashflowFinancialFreedomUsesStableExpense(t *testing.T) {
 	if err != nil {
 		t.Fatalf("summary: %v", err)
 	}
-	// 被动 1,200,000 ÷ 稳定支出 1,200,000 = 1.0；弹性支出不进入分母。
+	// 被动 1,200,000 ÷ 固定支出 1,200,000 = 1.0；弹性支出不进入分母。
 	if summary.Planned.FinancialFreedom == nil || *summary.Planned.FinancialFreedom != 1 {
 		t.Fatalf("financial freedom = %v", summary.Planned.FinancialFreedom)
 	}

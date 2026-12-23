@@ -204,18 +204,57 @@ describe('buildCashflowDonutOption', () => {
 })
 
 describe('buildCashflowTrendOption', () => {
-  it('横轴按年度、纵轴为百分比，缺失值保留为空点', () => {
+  it('横轴刻度按年份、数据点按月份，展示收入与固定支出折线', () => {
     const option = buildCashflowTrendOption([
-      { year: '2024', balanceRate: 0.5, financialFreedom: 0.25 },
-      { year: '2025', balanceRate: null, financialFreedom: null },
-      { year: '2026', balanceRate: 2 / 3, financialFreedom: null },
+      { month: '2026-01', incomeCents: 500_000, fixedExpenseCents: 300_000 },
+      { month: '2026-02', incomeCents: null, fixedExpenseCents: 0 },
+      { month: '2026-03', incomeCents: 600_000, fixedExpenseCents: null },
     ])
-    const xAxis = option.xAxis as { data: string[] }
-    expect(xAxis.data).toEqual(['2024', '2025', '2026'])
+    const xAxis = option.xAxis as {
+      type: string
+      min: number
+      max: number
+      interval: number
+      axisLabel: { formatter: (value: number) => string }
+    }
+    expect(xAxis.type).toBe('value')
+    expect(xAxis.min).toBe(2026)
+    expect(xAxis.max).toBeCloseTo(2026 + 2 / 12)
+    expect(xAxis.interval).toBe(1)
+    expect(xAxis.axisLabel.formatter(2026)).toBe('2026')
+    expect(xAxis.axisLabel.formatter(2027)).toBe('')
 
-    const series = option.series as { name: string; data: (number | null)[] }[]
-    expect(series.map((item) => item.name)).toEqual(['结余率', '财务自由度'])
-    expect(series[0].data).toEqual([50, null, 66.67])
-    expect(series[1].data).toEqual([25, null, null])
+    const series = option.series as {
+      name: string
+      type: string
+      smooth?: boolean
+      showSymbol?: boolean
+      data: [number, number | null][]
+    }[]
+    expect(series.map((item) => item.name)).toEqual(['收入', '固定支出'])
+    expect(series.every((item) => item.type === 'line')).toBe(true)
+    expect(series.every((item) => item.smooth === true)).toBe(true)
+    expect(series.every((item) => item.showSymbol === false)).toBe(true)
+    expect(series[0].data.map((point) => point[1])).toEqual([500_000, null, 600_000])
+    expect(series[0].data.map((point) => point[0])).toEqual([2026, 2026 + 1 / 12, 2026 + 2 / 12])
+    expect(series[1].data.map((point) => point[1])).toEqual([300_000, 0, null])
+  })
+
+  it('隐藏金额时提示框与纵轴显示占位符', () => {
+    const option = buildCashflowTrendOption(
+      [{ month: '2026-01', incomeCents: 600_000, fixedExpenseCents: 300_000 }],
+      { hidden: true },
+    )
+    const tooltip = option.tooltip as { formatter: (params: unknown) => string }
+    const html = tooltip.formatter([
+      { value: [2026, 600_000], seriesName: '收入', color: '#4FAFC9' },
+      { value: [2026, 300_000], seriesName: '固定支出', color: '#8A7FD1' },
+    ])
+    expect(html).toContain('2026 年 1 月')
+    expect(html).toContain('••••••')
+    expect(html).not.toContain('6,000.00')
+
+    const yAxis = option.yAxis as { axisLabel?: { formatter?: (value: number) => string } }
+    expect(yAxis.axisLabel?.formatter?.(600_000)).toBe('••••••')
   })
 })

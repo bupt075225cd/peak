@@ -6,6 +6,7 @@ import CashflowSankey from '../components/ledger/CashflowSankey.vue'
 import ExpenseItemSheet from '../components/ledger/ExpenseItemSheet.vue'
 import ExpenseRecordDialog from '../components/ledger/ExpenseRecordDialog.vue'
 import IncomeMonthSheet from '../components/ledger/IncomeMonthSheet.vue'
+import MetricHelp from '../components/ledger/MetricHelp.vue'
 import PrivacyConsentDialog from '../components/ledger/PrivacyConsentDialog.vue'
 import type { CompositionMode } from '../components/ledger/ledgerChartOptions'
 import type { CashflowTrendPoint } from '../components/ledger/cashflowChartOptions'
@@ -15,6 +16,7 @@ import {
   errorMessage,
   getCashflow,
   saveCashflowIncomeMonth,
+  updateCashflowEntry,
   type CashflowEntry,
   type CashflowIncomeMonthItem,
   type CashflowItem,
@@ -24,6 +26,7 @@ import {
 import { useLedgerMeta } from '../composables/useLedgerMeta'
 import { isLedgerHidden, useLedgerPrivacy } from '../composables/useLedgerPrivacy'
 import { saveChartImage } from '../utils/chartDownload'
+import { composeCashflowImage } from '../utils/cashflowImage'
 import { formatPercent } from '../utils/money'
 
 const { meta, accepting, error: metaError, consentRequired, load, accept } = useLedgerMeta()
@@ -31,8 +34,8 @@ const { hidden, toggle: toggleHidden, flowMoney } = useLedgerPrivacy()
 
 const currentYear = String(new Date().getFullYear())
 const currentMonthNumber = new Date().getMonth() + 1
-// 年度列表从 2024 年起，包含下一年度以便提前编排来年预算。
-const FIRST_YEAR = 2024
+// 年度列表从 2019 年起，包含下一年度以便提前编排来年预算。
+const FIRST_YEAR = 2019
 const year = ref(currentYear)
 const years = computed(() => {
   const base = Number(currentYear)
@@ -45,14 +48,11 @@ const summary = ref<CashflowSummary | null>(null)
 const loading = ref(true)
 const error = ref('')
 
-// 历年指标趋势：结余率与财务自由度需要多个年度的计划数据。
+// 现金流趋势：跨年度各月收入与固定支出预算。
 const trendPoints = ref<CashflowTrendPoint[]>([])
 const trendLoading = ref(false)
 const trendExporting = ref(false)
 const trendRef = ref<InstanceType<typeof CashflowTrendChart> | null>(null)
-const hasTrendData = computed(() =>
-  trendPoints.value.some((point) => point.balanceRate !== null || point.financialFreedom !== null),
-)
 
 const mode = ref<CompositionMode>(isLedgerHidden() ? 'hidden' : 'ratio')
 const exporting = ref(false)
@@ -68,6 +68,8 @@ const activeExpenseId = ref<number | null>(null)
 const expenseError = ref('')
 
 const recordTarget = ref<CashflowItem | null>(null)
+/** 非空表示修改已有记录，空表示新增记录。 */
+const editTarget = ref<CashflowEntry | null>(null)
 const recordSaving = ref(false)
 const recordError = ref('')
 
@@ -123,6 +125,39 @@ const incomeSheetEntries = computed<CashflowEntry[]>(() =>
   entries.value.filter((entry) => entry.direction === 'income' && entry.month === activeIncomeMonth.value),
 )
 
+/** 按年额均摊到 12 个月，余数落到 12 月（与服务端预算分摊口径一致）。 */
+function splitAnnualCents(annual: number): number[] {
+  if (!annual) return Array.from({ length: 12 }, () => 0)
+  const base = Math.floor(annual / 12)
+  const out = Array.from({ length: 12 }, () => base)
+  out[11] += annual % 12
+  return out
+}
+
+/** 将某年度的月度汇总展开为趋势点（各月收入与各月固定支出预算总和）。 */
+function monthlyTrendPoints(targetYear: string, data: CashflowSummary): CashflowTrendPoint[] {
+  const fixedByMonth = splitAnnualCents(data.planned.stable_expense_cents)
+  return data.months.map((month, index) => ({
+    month: month.month,
+    incomeCents: month.planned_income_cents,
+    fixedExpenseCents: fixedByMonth[index] ?? 0,
+  }))
+}
+
+function emptyTrendYear(targetYear: string): CashflowTrendPoint[] {
+  return Array.from({ length: 12 }, (_, index) => ({
+    month: `${targetYear}-${String(index + 1).padStart(2, '0')}`,
+    incomeCents: null,
+    fixedExpenseCents: null,
+  }))
+}
+
+const hasTrendData = computed(() =>
+  trendPoints.value.some(
+    (point) => (point.incomeCents ?? 0) > 0 || (point.fixedExpenseCents ?? 0) > 0,
+  ),
+)
+
 const activeExpenseItem = computed<CashflowItem | null>(
   () => expenseItems.value.find((item) => item.id === activeExpenseId.value) ?? null,
 )
@@ -163,31 +198,24 @@ async function loadSummary() {
   await loadTrend()
 }
 
-function trendPoint(targetYear: string, plannedValue: CashflowPlanned): CashflowTrendPoint {
-  return {
-    year: targetYear,
-    balanceRate: plannedValue.balance_rate,
-    financialFreedom: plannedValue.financial_freedom,
-  }
-}
-
-/** 拉取年份列表内各年度的计划指标，供历年趋势图使用；单年失败留空不影响页面。 */
+/** 拉取年份列表内各年度的月度数据，供趋势图按月绘制；单年失败留空。 */
 async function loadTrend() {
   if (trendLoading.value) return
   trendLoading.value = true
   try {
     const current = summary.value
-    const points = await Promise.all(
-      [...years.value].reverse().map(async (targetYear) => {
-        if (current && current.year === targetYear) return trendPoint(targetYear, current.planned)
+    const targetYears = [...years.value].reverse()
+    const chunks = await Promise.all(
+      targetYears.map(async (targetYear) => {
+        if (current && current.year === targetYear) return monthlyTrendPoints(targetYear, current)
         try {
-          return trendPoint(targetYear, (await getCashflow(targetYear)).planned)
+          return monthlyTrendPoints(targetYear, await getCashflow(targetYear))
         } catch {
-          return { year: targetYear, balanceRate: null, financialFreedom: null }
+          return emptyTrendYear(targetYear)
         }
       }),
     )
-    trendPoints.value = points
+    trendPoints.value = chunks.flat()
   } finally {
     trendLoading.value = false
   }
@@ -210,6 +238,15 @@ async function downloadChart() {
       chart: chartRef.value,
       filename: `年度现金流-${year.value}.png`,
       logLabel: '导出现金流图失败',
+      beforeWatermark: (dataUrl) =>
+        composeCashflowImage(dataUrl, {
+          year: year.value,
+          incomeCents: planned.value.income_cents,
+          expenseCents: planned.value.expense_cents,
+          balanceRate: planned.value.balance_rate,
+          financialFreedom: planned.value.financial_freedom,
+          hidden: hidden.value,
+        }),
     })
     if (failure) error.value = failure
   } finally {
@@ -223,7 +260,7 @@ async function downloadTrend() {
   try {
     const failure = await saveChartImage({
       chart: trendRef.value,
-      filename: `现金流年度趋势-${year.value}.png`,
+      filename: `现金流趋势-${year.value}.png`,
       logLabel: '导出年度趋势图失败',
     })
     if (failure) error.value = failure
@@ -365,6 +402,14 @@ function openExpenseItem(item: CashflowItem) {
 
 function openExpenseRecord(item: CashflowItem) {
   recordTarget.value = item
+  editTarget.value = null
+  recordError.value = ''
+}
+
+function openExpenseRecordEdit(record: CashflowEntry) {
+  if (!activeExpenseItem.value) return
+  recordTarget.value = activeExpenseItem.value
+  editTarget.value = record
   recordError.value = ''
 }
 
@@ -373,14 +418,28 @@ function addRecordFromSheet() {
   if (item) openExpenseRecord(item)
 }
 
+function closeExpenseRecord() {
+  recordTarget.value = null
+  editTarget.value = null
+  recordError.value = ''
+}
+
 async function submitExpenseRecord(payload: { month: string; amount_cents: number; note: string }) {
   const target = recordTarget.value
   if (!target) return
   recordSaving.value = true
   recordError.value = ''
   try {
-    await createCashflowEntry(target.id, payload)
+    if (editTarget.value) {
+      await updateCashflowEntry(editTarget.value.id, {
+        ...payload,
+        version: editTarget.value.version,
+      })
+    } else {
+      await createCashflowEntry(target.id, payload)
+    }
     recordTarget.value = null
+    editTarget.value = null
     await loadSummary()
   } catch (err) {
     recordError.value = errorMessage(err, '保存支出记录失败，请稍后重试')
@@ -396,16 +455,6 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
       <header class="flex flex-wrap items-center justify-between gap-4">
         <div class="flex flex-wrap items-center gap-3">
           <h1 class="text-2xl font-semibold tracking-tight text-ink">年度现金流</h1>
-          <select
-            v-model="year"
-            class="ledger-select-sm"
-            aria-label="选择年度"
-            data-test="cashflow-year"
-          >
-            <option v-for="item in years" :key="item" :value="item">{{ item }} 年</option>
-          </select>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
           <button
             type="button"
             class="rounded-xl p-2.5 text-ink-soft transition-colors hover:bg-white hover:text-ledger-ink cursor-pointer"
@@ -416,6 +465,16 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
             <EyeOff v-if="hidden" class="h-4 w-4" />
             <Eye v-else class="h-4 w-4" />
           </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select
+            v-model="year"
+            class="ledger-select-sm"
+            aria-label="选择年度"
+            data-test="cashflow-year"
+          >
+            <option v-for="item in years" :key="item" :value="item">{{ item }} 年</option>
+          </select>
           <RouterLink
             :to="{ path: '/ledger/cashflow/setup', query: { year } }"
             class="inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-slate-500/20 transition-colors hover:bg-ledger-ink-dark"
@@ -455,35 +514,60 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
       </div>
 
       <template v-else>
-        <section class="mt-6 grid gap-3 sm:grid-cols-2" data-test="cashflow-metrics">
+        <section class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-test="cashflow-metrics">
           <div class="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-            <p class="text-xs text-ink-soft">预估收入</p>
+            <div class="flex items-start justify-between gap-2">
+              <p class="text-xs text-ink-soft">预估收入</p>
+              <MetricHelp
+                test-key="cashflow-income"
+                label="预估收入"
+                formula=""
+                :desc="`其中被动收入 ${flowMoney(planned.passive_income_cents)}`"
+              />
+            </div>
             <p class="mt-2 text-2xl font-semibold tracking-tight text-ledger-down" data-test="cashflow-metric-income">
               {{ flowMoney(planned.income_cents) }}
             </p>
-            <p class="mt-1 text-[11px] text-ink-faint">其中被动收入 {{ flowMoney(planned.passive_income_cents) }}</p>
           </div>
           <div class="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-            <p class="text-xs text-ink-soft">预估支出</p>
+            <div class="flex items-start justify-between gap-2">
+              <p class="text-xs text-ink-soft">预估支出</p>
+              <MetricHelp
+                test-key="cashflow-expense"
+                label="预估支出"
+                formula=""
+                :desc="`其中固定支出 ${flowMoney(planned.stable_expense_cents)}`"
+                align="right"
+              />
+            </div>
             <p class="mt-2 text-2xl font-semibold tracking-tight text-ledger-up" data-test="cashflow-metric-expense">
               {{ flowMoney(planned.expense_cents) }}
             </p>
-            <p class="mt-1 text-[11px] text-ink-faint">其中稳定支出 {{ flowMoney(planned.stable_expense_cents) }}</p>
           </div>
-        </section>
-
-        <section class="mt-3 grid gap-3 sm:grid-cols-2" data-test="cashflow-ratios">
-          <div class="rounded-2xl border border-slate-200/70 bg-white p-5">
-            <p class="text-xs text-ink-soft">结余率</p>
+          <div class="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <div class="flex items-start justify-between gap-2">
+              <p class="text-xs text-ink-soft">结余率</p>
+              <MetricHelp
+                test-key="cashflow-balance"
+                label="结余率"
+                formula="（预估收入 − 预估支出）÷ 预估收入"
+                desc=""
+              />
+            </div>
             <p class="mt-2 text-xl font-semibold text-ink" data-test="cashflow-ratio-balance">{{ ratioText(planned.balance_rate) }}</p>
-            <p class="mt-1 text-[11px] text-ink-faint">（预估收入 − 预估支出）÷ 预估收入</p>
           </div>
-          <div class="rounded-2xl border border-slate-200/70 bg-white p-5">
-            <p class="text-xs text-ink-soft">财务自由度</p>
+          <div class="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <div class="flex items-start justify-between gap-2">
+              <p class="text-xs text-ink-soft">财务自由度</p>
+              <MetricHelp
+                test-key="cashflow-freedom"
+                label="财务自由度"
+                :formula="`被动收入 ${flowMoney(planned.passive_income_cents)} ÷ 固定支出 ${flowMoney(planned.stable_expense_cents)}`"
+                desc=""
+                align="right"
+              />
+            </div>
             <p class="mt-2 text-xl font-semibold text-ink" data-test="cashflow-ratio-freedom">{{ ratioText(planned.financial_freedom) }}</p>
-            <p class="mt-1 text-[11px] text-ink-faint">
-              被动收入 {{ flowMoney(planned.passive_income_cents) }} ÷ 稳定支出 {{ flowMoney(planned.stable_expense_cents) }}
-            </p>
           </div>
         </section>
 
@@ -634,12 +718,12 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
 
           <section class="mt-8 rounded-2xl border border-slate-200/70 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]" data-test="cashflow-trend">
             <div class="flex flex-wrap items-center justify-between gap-3">
-              <h2 class="text-lg font-semibold tracking-tight text-ink">现金流年度趋势</h2>
+              <h2 class="text-lg font-semibold tracking-tight text-ink">现金流趋势</h2>
               <button
                 type="button"
                 class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-ledger-ink text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-slate-300 cursor-pointer"
                 :disabled="trendExporting || trendLoading || !hasTrendData"
-                :aria-label="trendExporting ? '正在生成图片' : '下载年度趋势图'"
+                :aria-label="trendExporting ? '正在生成图片' : '下载现金流趋势图'"
                 :aria-busy="trendExporting"
                 data-test="cashflow-trend-download"
                 @click="downloadTrend"
@@ -648,7 +732,7 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
               </button>
             </div>
             <div v-if="trendLoading" class="mt-4 h-[300px] animate-pulse rounded-xl bg-slate-100" />
-            <CashflowTrendChart v-else ref="trendRef" :points="trendPoints" />
+            <CashflowTrendChart v-else ref="trendRef" :points="trendPoints" :hidden="hidden" />
           </section>
         </template>
       </template>
@@ -682,6 +766,7 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
       :error="expenseError"
       @close="activeExpenseId = null"
       @add-record="addRecordFromSheet"
+      @edit-record="openExpenseRecordEdit"
     />
 
     <ExpenseRecordDialog
@@ -689,9 +774,10 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
       :year="year"
       :item-name="recordTarget?.name ?? ''"
       :default-month="monthKey"
+      :record="editTarget"
       :saving="recordSaving"
       :error="recordError"
-      @close="recordTarget = null"
+      @close="closeExpenseRecord"
       @submit="submitExpenseRecord"
     />
   </div>

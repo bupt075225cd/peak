@@ -77,7 +77,8 @@
 import { computed, ref, watch } from 'vue'
 import { useModalBehavior } from '../../composables/useModalBehavior'
 import { X } from 'lucide-vue-next'
-import { parseAmountToCents } from '../../utils/money'
+import { formatCents, parseAmountToCents } from '../../utils/money'
+import type { CashflowEntry } from '../../api/ledger'
 
 const props = defineProps<{
   open: boolean
@@ -85,6 +86,8 @@ const props = defineProps<{
   itemName: string
   /** 预选月份 YYYY-MM；缺省用当前月。 */
   defaultMonth: string
+  /** 传入时为修改已有记录，否则为新增记录。 */
+  record?: CashflowEntry | null
   saving: boolean
   error: string
 }>()
@@ -108,10 +111,18 @@ function isFuture(m: number): boolean {
 }
 
 watch(
-  () => props.open,
-  (open) => {
+  () => [props.open, props.record?.id] as const,
+  ([open]) => {
     if (!open) return
     const fallback = props.year === String(now.getFullYear()) ? now.getMonth() + 1 : 12
+    if (props.record) {
+      const pick = Number(props.record.month.slice(5, 7))
+      month.value = pick >= 1 && pick <= 12 ? pick : fallback
+      amountInput.value = formatCents(props.record.amount_cents)
+      note.value = props.record.note
+      localError.value = ''
+      return
+    }
     const pick = props.defaultMonth ? Number(props.defaultMonth.slice(5, 7)) : fallback
     month.value = pick >= 1 && pick <= 12 ? pick : fallback
     amountInput.value = ''

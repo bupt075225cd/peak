@@ -60,7 +60,7 @@ const meta = {
       { key: 'custom_expense', label: '自定义支出', icon: '➕', default_frequency: 'monthly', default_expense_type: 'flexible', allows_passive: false, default_passive: false },
     ],
     expense_types: [
-      { key: 'stable', label: '稳定支出', description: '刚性支出' },
+      { key: 'stable', label: '固定支出', description: '刚性支出' },
       { key: 'flexible', label: '弹性支出', description: '可压缩支出' },
       { key: 'other', label: '其他支出', description: '偶发支出' },
     ],
@@ -105,7 +105,7 @@ const mortgage = {
   frequency_label: '每月',
   annual_cents: 6_000_000,
   expense_type: 'stable' as const,
-  expense_type_label: '稳定支出',
+  expense_type_label: '固定支出',
   sort_order: 2,
 }
 
@@ -198,7 +198,7 @@ describe('LedgerCashflowSetup.vue 设置页', () => {
     await wrapper.find('[data-test="cashflow-setup-tab-expense"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test="cashflow-setup-total"]').text()).toContain('6.00万')
-    expect(wrapper.find('[data-test="cashflow-item-3"]').text()).toContain('稳定支出')
+    expect(wrapper.find('[data-test="cashflow-item-3"]').text()).toContain('固定支出')
     expect(wrapper.find('[data-test="cashflow-add-mortgage"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="cashflow-add-salary"]').exists()).toBe(false)
   })

@@ -13,6 +13,8 @@ const {
   getCashflow,
   saveCashflowIncomeMonth,
   createCashflowEntry,
+  updateCashflowEntry,
+  composeCashflowImage,
   downloadBlob,
   watermarkDataURL,
 } = vi.hoisted(() => ({
@@ -23,6 +25,8 @@ const {
   getCashflow: vi.fn(),
   saveCashflowIncomeMonth: vi.fn(),
   createCashflowEntry: vi.fn(),
+  updateCashflowEntry: vi.fn(),
+  composeCashflowImage: vi.fn(),
   downloadBlob: vi.fn(),
   watermarkDataURL: vi.fn(),
 }))
@@ -38,6 +42,7 @@ vi.mock('../api/ledger', async () => {
     getCashflow,
     saveCashflowIncomeMonth,
     createCashflowEntry,
+    updateCashflowEntry,
   }
 })
 
@@ -45,6 +50,10 @@ vi.mock('../utils/watermark', () => ({
   downloadBlob,
   watermarkDataURL,
   dataURLToBlob: () => new Blob(['x'], { type: 'image/png' }),
+}))
+
+vi.mock('../utils/cashflowImage', () => ({
+  composeCashflowImage,
 }))
 
 vi.mock('vue-echarts', () => ({
@@ -75,7 +84,7 @@ const meta = {
       { key: 'custom_expense', label: '自定义支出', icon: '➕', default_frequency: 'monthly', default_expense_type: 'flexible', allows_passive: false, default_passive: false },
     ],
     expense_types: [
-      { key: 'stable', label: '稳定支出', description: '刚性支出' },
+      { key: 'stable', label: '固定支出', description: '刚性支出' },
       { key: 'flexible', label: '弹性支出', description: '可压缩支出' },
       { key: 'other', label: '其他支出', description: '偶发支出' },
     ],
@@ -132,7 +141,7 @@ const mortgageItem = {
   frequency_label: '每月',
   annual_cents: 6_000_000,
   expense_type: 'stable' as const,
-  expense_type_label: '稳定支出',
+  expense_type_label: '固定支出',
   sort_order: 2,
 }
 
@@ -140,8 +149,8 @@ const today = new Date()
 const year = String(today.getFullYear())
 const currentMonthNumber = today.getMonth() + 1
 const currentMonth = `${year}-${String(currentMonthNumber).padStart(2, '0')}`
-// 年份下拉从 2024 年到下一年度（含两端）。
-const trendYearCount = Math.max(1, today.getFullYear() + 1 - 2024 + 1)
+// 年份下拉从 2019 年到下一年度（含两端）。
+const trendYearCount = Math.max(1, today.getFullYear() + 1 - 2019 + 1)
 
 function entryFixture(overrides: Record<string, unknown>) {
   return {
@@ -227,6 +236,8 @@ beforeEach(() => {
     getCashflow,
     saveCashflowIncomeMonth,
     createCashflowEntry,
+    updateCashflowEntry,
+    composeCashflowImage,
     downloadBlob,
     watermarkDataURL,
   }).forEach((fn) => fn.mockReset())
@@ -237,6 +248,8 @@ beforeEach(() => {
   getCashflow.mockResolvedValue(summaryFixture())
   saveCashflowIncomeMonth.mockResolvedValue([])
   createCashflowEntry.mockResolvedValue(entryFixture({ id: 99, direction: 'expense', item_id: mortgageItem.id }))
+  updateCashflowEntry.mockResolvedValue(entryFixture({ id: 99, direction: 'expense', item_id: mortgageItem.id }))
+  composeCashflowImage.mockResolvedValue('data:image/png;base64,COMPOSED')
   watermarkDataURL.mockResolvedValue('data:image/png;base64,QQ==')
 })
 
@@ -250,12 +263,17 @@ describe('LedgerCashflow.vue 追踪页', () => {
     const wrapper = await mountView()
 
     expect(getCashflow).toHaveBeenCalledWith(year)
-    // 年份下拉从 2024 年起，并包含下一年度，便于提前编排来年预算。
+    // 年份下拉从 2019 年起，并包含下一年度，便于提前编排来年预算。
     const nextYear = String(today.getFullYear() + 1)
     const yearOptions = wrapper.find('[data-test="cashflow-year"]').findAll('option')
     expect(yearOptions.some((option) => option.text() === `${nextYear} 年`)).toBe(true)
-    expect(yearOptions.some((option) => option.text() === '2024 年')).toBe(true)
-    expect(yearOptions.some((option) => option.text() === '2023 年')).toBe(false)
+    expect(yearOptions.some((option) => option.text() === '2019 年')).toBe(true)
+    expect(yearOptions.some((option) => option.text() === '2018 年')).toBe(false)
+    expect(wrapper.find('[data-test="metric-help-cashflow-income"]').text()).toContain('其中被动收入')
+    expect(wrapper.find('[data-test="metric-help-cashflow-expense"]').text()).toContain('其中固定支出')
+    expect(wrapper.find('[data-test="metric-help-cashflow-balance"]').text()).toContain('（预估收入 − 预估支出）÷ 预估收入')
+    expect(wrapper.find('[data-test="metric-help-cashflow-freedom"]').text()).toContain('被动收入')
+    expect(wrapper.find('[data-test="metric-help-cashflow-freedom"]').text()).toContain('固定支出')
     expect(wrapper.find('[data-test="cashflow-metric-income"]').text()).toBe('6.00万')
     expect(wrapper.find('[data-test="cashflow-metric-expense"]').text()).toBe('6.00万')
     // 顶部不再展示年度结余卡片。
@@ -285,13 +303,11 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(expenseRow.find('[data-test="budget-donut"]').exists()).toBe(false)
     expect(expenseRow.find(`[data-test="cashflow-expense-progress-${mortgageItem.id}"]`).exists()).toBe(true)
 
-    // 支出预算追踪之后展示现金流年度趋势。
+    // 支出预算追踪之后展示现金流趋势。
     const trend = wrapper.find('[data-test="cashflow-trend"]')
     expect(trend.exists()).toBe(true)
-    expect(trend.text()).toContain('现金流年度趋势')
+    expect(trend.text()).toContain('现金流趋势')
     expect(wrapper.find('[data-test="cashflow-trend-chart"]').exists()).toBe(true)
-    expect(getCashflow).toHaveBeenCalledWith('2024')
-    expect(getCashflow).toHaveBeenCalledWith(String(today.getFullYear() + 1))
   })
 
   it('年度支出项卡片按年度口径展示剩余、支出与进度', async () => {
@@ -461,6 +477,41 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(getCashflow).toHaveBeenCalledTimes(trendYearCount * 2)
   })
 
+  it('修改自动生成的月度支出记录并刷新', async () => {
+    const autoEntry = entryFixture({
+      id: 53,
+      item_id: mortgageItem.id,
+      direction: 'expense',
+      amount_cents: 500_000,
+      note: '自动生成',
+      version: 2,
+    })
+    getCashflow.mockResolvedValue(summaryFixture([autoEntry]))
+    const wrapper = await mountView()
+    await wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`).trigger('click')
+    await flushPromises()
+
+    await wrapper.find('[data-test="expense-record-row"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="expense-record-amount"]').element).toHaveProperty('value', '5,000.00')
+    expect(wrapper.find('[data-test="expense-record-note"]').element).toHaveProperty('value', '自动生成')
+
+    await wrapper.find('[data-test="expense-record-amount"]').setValue('432.10')
+    await wrapper.find('[data-test="expense-record-note"]').setValue('实际还款')
+    await wrapper.find('[data-test="expense-record-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(updateCashflowEntry).toHaveBeenCalledWith(53, {
+      month: currentMonth,
+      amount_cents: 43_210,
+      note: '实际还款',
+      version: 2,
+    })
+    expect(createCashflowEntry).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="expense-record-dialog"]').exists()).toBe(false)
+    expect(getCashflow).toHaveBeenCalledTimes(trendYearCount * 2)
+  })
+
   it('支出记录金额非法时提示且不发请求', async () => {
     const wrapper = await mountView()
     await wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`).trigger('click')
@@ -512,14 +563,22 @@ describe('LedgerCashflow.vue 追踪页', () => {
     const wrapper = await mountView()
     await wrapper.find('[data-test="cashflow-download"]').trigger('click')
     await flushPromises()
-    expect(watermarkDataURL).toHaveBeenCalled()
+    expect(composeCashflowImage).toHaveBeenCalledWith('data:image/png;base64,QQ==', {
+      year,
+      incomeCents: 6_000_000,
+      expenseCents: 6_000_000,
+      balanceRate: 0,
+      financialFreedom: 0.6,
+      hidden: false,
+    })
+    expect(watermarkDataURL).toHaveBeenCalledWith('data:image/png;base64,COMPOSED')
     expect(downloadBlob).toHaveBeenCalled()
 
     // 年度趋势图同样可下载，文件名带当前年度。
     await wrapper.find('[data-test="cashflow-trend-download"]').trigger('click')
     await flushPromises()
     expect(downloadBlob).toHaveBeenCalledTimes(2)
-    expect(downloadBlob.mock.calls[1][1]).toBe(`现金流年度趋势-${year}.png`)
+    expect(downloadBlob.mock.calls[1][1]).toBe(`现金流趋势-${year}.png`)
   })
 
   it('无预算项时展示空态与设置入口', async () => {
