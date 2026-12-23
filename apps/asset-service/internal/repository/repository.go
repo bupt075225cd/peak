@@ -664,8 +664,7 @@ func (r *Repository) PurgeOwner(ctx context.Context, owner string) error {
 	})
 }
 
-// ClearLedgerData 清空该用户账本业务数据（保留密钥盐、同意留痕、审计链、
-// 注销申请与投资组合资产/交易/现金账户等导出范围之外的数据）。
+// ClearLedgerData 清空该用户账本业务数据（保留密钥盐、同意留痕、审计链与注销申请）。
 //
 // 供导入恢复的覆盖模式在事务内调用：调用方需自行包裹 Transaction。
 func (r *Repository) ClearLedgerData(ctx context.Context, owner string) error {
@@ -679,6 +678,10 @@ func (r *Repository) ClearLedgerData(ctx context.Context, owner string) error {
 		&domain.LedgerCashflowItem{},
 		&domain.LedgerCashflowEntry{},
 		&domain.LedgerCashflowAutoRecord{},
+		&domain.LedgerPortfolioAsset{},
+		&domain.LedgerTrade{},
+		&domain.LedgerCashAccount{},
+		&domain.LedgerCashAdjustment{},
 	}
 	for _, model := range models {
 		if err := r.db.WithContext(ctx).Unscoped().

@@ -163,7 +163,7 @@ useModalBehavior({
     <LedgerConfirmDialog
       v-if="importFile"
       title="导入并恢复账本？"
-      :message="`将使用「${importFile.name}」覆盖当前账本中的资产条目、成员、市值校准、资金流水、年度现金流与快照；投资组合资产与交易不受影响。该操作不可撤销。`"
+      :message="`将使用「${importFile.name}」完整覆盖当前账本中的资产条目、成员、市值校准、资金流水、年度现金流（含自动生成标记）、家庭保单、投资组合资产、交易、期初现金、现金调整与全部历史快照。该操作不可撤销。`"
       confirm-text="确认导入"
       danger
       :busy="importing"

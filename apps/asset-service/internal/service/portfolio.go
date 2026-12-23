@@ -979,6 +979,10 @@ func (s *Service) GetCashAccount(ctx context.Context, owner string) (*CashAccoun
 	if err != nil {
 		return nil, err
 	}
+	return s.openCashAccount(dek, row)
+}
+
+func (s *Service) openCashAccount(dek []byte, row *domain.LedgerCashAccount) (*CashAccountView, error) {
 	mac := security.CashAccountRow{
 		OwnerRef: row.OwnerRef, RowUID: row.RowUID, Currency: row.Currency,
 		OpeningDate: row.OpeningDate, KeyVersion: row.KeyVersion,
@@ -992,6 +996,33 @@ func (s *Service) GetCashAccount(ctx context.Context, owner string) (*CashAccoun
 		return nil, err
 	}
 	return &CashAccountView{Currency: row.Currency, OpeningDate: row.OpeningDate, OpeningCents: opening}, nil
+}
+
+// loadCashAccounts 读取该用户全部币种的期初现金（导出用）。
+func (s *Service) loadCashAccounts(ctx context.Context, owner string) ([]CashAccountView, error) {
+	if err := s.ensureConsent(ctx, s.repo, owner); err != nil {
+		return nil, err
+	}
+	rows, err := s.repo.ListCashAccounts(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return []CashAccountView{}, nil
+	}
+	dek, _, err := s.dekFor(ctx, s.repo, owner)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]CashAccountView, 0, len(rows))
+	for i := range rows {
+		view, err := s.openCashAccount(dek, &rows[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *view)
+	}
+	return out, nil
 }
 
 // SetCashAccount 设置/修正期初现金（每币种一条）。

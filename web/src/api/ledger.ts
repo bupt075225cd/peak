@@ -1018,11 +1018,17 @@ export interface LedgerImportResult {
   cashflow_items: number
   cashflow_entries: number
   insurance_policies?: number
+  cashflow_auto_records?: number
+  portfolio_assets?: number
+  trades?: number
+  cash_accounts?: number
+  cash_adjustments?: number
 }
 
 /**
  * 从导出的 JSON 文件文本恢复账本：需新鲜令牌，服务端重新加密后写入。
- * 覆盖模式会清空导出范围内的现有数据（投资组合资产与交易不受影响）。
+ * 覆盖模式会清空导出范围内的现有数据（含投资组合资产、交易、期初现金、
+ * 现金调整与全部历史快照）。
  */
 export async function importLedger(
   raw: string,

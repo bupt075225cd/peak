@@ -414,6 +414,39 @@ func TestClearLedgerDataPreservesPrivacyRecords(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("auto record: %v", err)
 	}
+	if err := r.CreateAsset(ctx, &domain.LedgerPortfolioAsset{
+		OwnerRef: owner, RowUID: "asset-row", Symbol: "600519",
+		AliasCipher: []byte("alias"), Kind: domain.LedgerAssetStock,
+		Market: domain.LedgerMarketSH, Currency: domain.LedgerCurrencyCNY,
+		KeyVersion: 1, RowMAC: []byte("mac"), CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("asset: %v", err)
+	}
+	if err := r.CreateTrade(ctx, &domain.LedgerTrade{
+		OwnerRef: owner, RowUID: "trade-row", Symbol: "600519",
+		TradeDate: "2026-01-05", Direction: domain.LedgerTradeBuy,
+		Status: domain.LedgerTradeConfirmed, SharesCipher: []byte("shares"),
+		PriceCipher: []byte("price"), FeeCipher: []byte("fee"),
+		AmountCipher: []byte("amount"), NoteCipher: []byte("note"),
+		KeyVersion: 1, RowMAC: []byte("mac"), CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("trade: %v", err)
+	}
+	if err := r.UpsertCashAccount(ctx, &domain.LedgerCashAccount{
+		OwnerRef: owner, RowUID: "cash-row", Currency: domain.LedgerCurrencyCNY,
+		OpeningDate: "2026-01-01", OpeningCipher: []byte("opening"),
+		KeyVersion: 1, RowMAC: []byte("mac"), CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("cash account: %v", err)
+	}
+	if err := r.CreateCashAdjustment(ctx, &domain.LedgerCashAdjustment{
+		OwnerRef: owner, RowUID: "adjust-row", Symbol: "600519",
+		Kind: domain.LedgerCashDividend, AdjustDate: "2026-01-06",
+		AmountCipher: []byte("amount"), NoteCipher: []byte("note"),
+		KeyVersion: 1, RowMAC: []byte("mac"), CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("cash adjustment: %v", err)
+	}
 	if err := r.AppendAudit(ctx, owner, "item.create", "item", "1", ""); err != nil {
 		t.Fatalf("audit: %v", err)
 	}
@@ -450,6 +483,18 @@ func TestClearLedgerDataPreservesPrivacyRecords(t *testing.T) {
 	}
 	if rows, _ := r.ListCashflowAutoRecords(ctx, owner, "2026"); len(rows) != 0 {
 		t.Fatalf("auto records left: %d", len(rows))
+	}
+	if rows, _ := r.ListAssets(ctx, owner, true); len(rows) != 0 {
+		t.Fatalf("portfolio assets left: %d", len(rows))
+	}
+	if rows, _ := r.ListTrades(ctx, owner); len(rows) != 0 {
+		t.Fatalf("trades left: %d", len(rows))
+	}
+	if rows, _ := r.ListCashAccounts(ctx, owner); len(rows) != 0 {
+		t.Fatalf("cash accounts left: %d", len(rows))
+	}
+	if rows, _ := r.ListCashAdjustments(ctx, owner); len(rows) != 0 {
+		t.Fatalf("cash adjustments left: %d", len(rows))
 	}
 	if other, _ := r.CountItems(ctx, "owner-other"); other != 1 {
 		t.Fatalf("other owner items = %d, want 1", other)

@@ -252,6 +252,14 @@ func (r *Repository) GetCashAccount(ctx context.Context, owner, currency string)
 	return &row, nil
 }
 
+// ListCashAccounts 读取该用户全部币种的期初现金（导出用）。
+func (r *Repository) ListCashAccounts(ctx context.Context, owner string) ([]domain.LedgerCashAccount, error) {
+	var rows []domain.LedgerCashAccount
+	err := r.db.WithContext(ctx).Where("owner_ref = ?", owner).
+		Order("currency ASC").Find(&rows).Error
+	return rows, err
+}
+
 // UpsertCashAccount 按 (owner, currency) 覆盖写入期初现金。
 func (r *Repository) UpsertCashAccount(ctx context.Context, row *domain.LedgerCashAccount) error {
 	return r.db.WithContext(ctx).Clauses(clause.OnConflict{

@@ -60,6 +60,10 @@ beforeEach(() => {
     cash_flows: 0,
     cashflow_items: 1,
     cashflow_entries: 0,
+    portfolio_assets: 3,
+    trades: 2,
+    cash_accounts: 1,
+    cash_adjustments: 1,
   })
   requestDeletion.mockResolvedValue({
     status: 'pending',
@@ -130,6 +134,8 @@ describe('LedgerSettingsDialog.vue 设置', () => {
 
     expect(wrapper.text()).toContain('导入并恢复账本？')
     expect(wrapper.text()).toContain('覆盖当前账本')
+    expect(wrapper.text()).toContain('投资组合资产')
+    expect(wrapper.text()).toContain('全部历史快照')
 
     await wrapper.find('[data-test="confirm-action"]').trigger('click')
     await flushPromises()
@@ -137,6 +143,8 @@ describe('LedgerSettingsDialog.vue 设置', () => {
     expect(importLedger).toHaveBeenCalledWith(raw, 'replace')
     expect(wrapper.emitted('imported')).toHaveLength(1)
     expect(wrapper.find('[data-test="import-notice"]').text()).toContain('已恢复 2 条资产记录')
+    expect(wrapper.find('[data-test="import-notice"]').text()).toContain('3 只投资资产')
+    expect(wrapper.find('[data-test="import-notice"]').text()).toContain('2 笔交易')
     expect(wrapper.text()).not.toContain('导入并恢复账本？')
   })
 

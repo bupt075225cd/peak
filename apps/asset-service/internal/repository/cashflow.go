@@ -229,6 +229,14 @@ func (r *Repository) ListCashflowAutoRecords(ctx context.Context, owner, year st
 	return rows, err
 }
 
+// ListAllCashflowAutoRecords 读取该用户全部自动生成标记（导出用）。
+func (r *Repository) ListAllCashflowAutoRecords(ctx context.Context, owner string) ([]domain.LedgerCashflowAutoRecord, error) {
+	var rows []domain.LedgerCashflowAutoRecord
+	err := r.db.WithContext(ctx).Where("owner_ref = ?", owner).
+		Order("item_id ASC, month ASC").Find(&rows).Error
+	return rows, err
+}
+
 // CreateCashflowAutoRecord 写入自动生成标记；唯一索引冲突时忽略（幂等）。
 func (r *Repository) CreateCashflowAutoRecord(ctx context.Context, row *domain.LedgerCashflowAutoRecord) error {
 	return r.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(row).Error

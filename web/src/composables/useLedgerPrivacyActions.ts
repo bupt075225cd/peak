@@ -89,7 +89,10 @@ export function useLedgerPrivacyActions(options: PrivacyActionOptions = {}) {
     importNotice.value = ''
     try {
       const result = await importLedger(raw, mode)
-      importNotice.value = `已恢复 ${result.items} 条资产记录、${result.members} 位成员与 ${result.cashflow_items} 个现金流预算项`
+      importNotice.value =
+        `已恢复 ${result.items} 条资产记录、${result.members} 位成员、${result.snapshots} 条快照、` +
+        `${result.portfolio_assets ?? 0} 只投资资产、${result.trades ?? 0} 笔交易、` +
+        `${result.cash_adjustments ?? 0} 条现金调整与 ${result.cashflow_items} 个现金流预算项`
       await options.onImported?.()
     } catch (err) {
       if (isReauthRequired(err)) {

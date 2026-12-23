@@ -52,6 +52,12 @@ func (s *Service) AcceptConsent(ctx context.Context, owner, version, ip, traceID
 	}, nil
 }
 
+// CashflowAutoRecordView 现金流月度追踪自动生成标记（导出/恢复用）。
+type CashflowAutoRecordView struct {
+	ItemID uint64 `json:"item_id"`
+	Month  string `json:"month"`
+}
+
 // ExportPayload 全量导出载荷（个人信息可携带权）。
 type ExportPayload struct {
 	ExportedAt    time.Time       `json:"exported_at"`
@@ -63,12 +69,18 @@ type ExportPayload struct {
 	Valuations    []ValuationView `json:"valuations"`
 	CashFlows     []CashFlowView  `json:"cash_flows"`
 	// CashflowItems / CashflowEntries 年度现金流预算项与项目级月度记录。
-	CashflowItems   []CashflowItemView  `json:"cashflow_items"`
-	CashflowEntries []CashflowEntryView `json:"cashflow_entries"`
+	CashflowItems       []CashflowItemView       `json:"cashflow_items"`
+	CashflowEntries     []CashflowEntryView      `json:"cashflow_entries"`
+	CashflowAutoRecords []CashflowAutoRecordView `json:"cashflow_auto_records"`
 	// InsurancePolicies 家庭保险保单。
 	InsurancePolicies []InsurancePolicyView `json:"insurance_policies"`
-	Consent           *domain.LedgerConsent `json:"consent,omitempty"`
-	Audit             []ExportAuditEntry    `json:"audit"`
+	// PortfolioAssets / Trades / CashAccounts / CashAdjustments 投资组合数据。
+	PortfolioAssets []AssetView           `json:"portfolio_assets"`
+	Trades          []TradeView           `json:"trades"`
+	CashAccounts    []CashAccountView     `json:"cash_accounts"`
+	CashAdjustments []CashAdjustmentView  `json:"cash_adjustments"`
+	Consent         *domain.LedgerConsent `json:"consent,omitempty"`
+	Audit           []ExportAuditEntry    `json:"audit"`
 }
 
 // ExportAuditEntry 导出时的审计摘要（不含金额）。
@@ -91,7 +103,7 @@ func (s *Service) Export(ctx context.Context, owner, traceID string) ([]byte, st
 	if err != nil {
 		return nil, "", err
 	}
-	snapshots, err := s.Snapshots(ctx, owner, s.now().UTC().Format("2006"))
+	snapshots, err := s.Snapshots(ctx, owner, "all")
 	if err != nil {
 		return nil, "", err
 	}
@@ -111,7 +123,33 @@ func (s *Service) Export(ctx context.Context, owner, traceID string) ([]byte, st
 	if err != nil {
 		return nil, "", err
 	}
+	autoRecords, err := s.repo.ListAllCashflowAutoRecords(ctx, owner)
+	if err != nil {
+		return nil, "", err
+	}
+	cashflowAutoRecords := make([]CashflowAutoRecordView, 0, len(autoRecords))
+	for _, mark := range autoRecords {
+		cashflowAutoRecords = append(cashflowAutoRecords, CashflowAutoRecordView{
+			ItemID: mark.ItemID, Month: mark.Month,
+		})
+	}
 	insurancePolicies, err := s.loadInsurancePolicies(ctx, s.repo, owner)
+	if err != nil {
+		return nil, "", err
+	}
+	portfolioAssets, err := s.ListAssets(ctx, owner)
+	if err != nil {
+		return nil, "", err
+	}
+	trades, err := s.ListTrades(ctx, owner)
+	if err != nil {
+		return nil, "", err
+	}
+	cashAccounts, err := s.loadCashAccounts(ctx, owner)
+	if err != nil {
+		return nil, "", err
+	}
+	cashAdjustments, err := s.ListCashAdjustments(ctx, owner)
 	if err != nil {
 		return nil, "", err
 	}
@@ -133,8 +171,11 @@ func (s *Service) Export(ctx context.Context, owner, traceID string) ([]byte, st
 		Items:  views, Members: members, Snapshots: snapshots,
 		Valuations: valuations, CashFlows: cashFlows,
 		CashflowItems: cashflowItems, CashflowEntries: cashflowEntries,
-		InsurancePolicies: insurancePolicies,
-		Consent:           consent, Audit: audit,
+		CashflowAutoRecords: cashflowAutoRecords,
+		InsurancePolicies:   insurancePolicies,
+		PortfolioAssets:     portfolioAssets, Trades: trades,
+		CashAccounts: cashAccounts, CashAdjustments: cashAdjustments,
+		Consent: consent, Audit: audit,
 	}
 	raw, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
