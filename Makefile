@@ -15,6 +15,13 @@ export GOPROXY := https://goproxy.cn,direct
 export GOSUMDB := off
 export GOTOOLCHAIN := local
 
+# 编译并行度：默认压低以适配容器环境（cgroup pids 限制下，高并发编译会触发
+# "runtime: failed to create new OS thread (errno=11)"）。
+# 物理机无此限制时可调高：make build GO_P=16 GOMAXPROCS=16
+GOMAXPROCS ?= 8
+GO_P ?= 4
+export GOMAXPROCS
+
 # 前端目录
 WEB := web
 
@@ -52,7 +59,7 @@ HTTPS ?= true
 ## 静态检查：Go vet + 前端 vue-tsc 类型检查
 check:
 	@echo "==> Go vet"
-	go vet peak/...
+	go vet -p $(GO_P) peak/...
 	@echo "==> 前端类型检查 (vue-tsc)"
 	cd $(WEB) && npm run typecheck
 	@echo "✓ 静态检查通过"
@@ -60,7 +67,7 @@ check:
 ## 编译：Go 全部模块 + 前端构建
 build:
 	@echo "==> Go build (workspace)"
-	go build peak/...
+	go build -p $(GO_P) peak/...
 	@echo "==> 前端构建 (vue-tsc + vite)"
 	cd $(WEB) && npm run build
 	@echo "✓ 编译通过"
@@ -68,7 +75,7 @@ build:
 ## 单元测试：Go（含覆盖率）+ 前端（含覆盖率）
 test:
 	@echo "==> Go 测试"
-	go test -race -coverprofile=/tmp/peak-coverage.out -covermode=atomic peak/...
+	go test -p $(GO_P) -race -coverprofile=/tmp/peak-coverage.out -covermode=atomic peak/...
 	@echo "==> 前端测试"
 	cd $(WEB) && npm run test:cov
 	@echo "✓ 测试通过"
@@ -179,7 +186,7 @@ run-sqlite:
 	start() { \
 		name=$$1; dir=$$2; bin=$$3; port=$$4; shift 4; \
 		echo "==> 编译 $$name"; \
-		go build -o "$(PEAK_BIN)/$$bin" "./apps/$$dir"; \
+		go build -p $(GO_P) -o "$(PEAK_BIN)/$$bin" "./apps/$$dir"; \
 		echo "==> 启动 $$name (:$$port)"; \
 		( cd "$(CURDIR)/apps/$$dir" && exec env "$$@" nohup "$(PEAK_BIN)/$$bin" > "$(PEAK_RUN)/$$name.log" 2>&1 ) & \
 		echo $$! > "$(PEAK_RUN)/$$name.pid"; \
