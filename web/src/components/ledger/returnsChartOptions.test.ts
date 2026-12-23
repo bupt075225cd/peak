@@ -19,6 +19,8 @@ describe('buildReturnsChartOption', () => {
     expect(axis.axisLabel.interval(0, '')).toBe(true)
     expect(axis.axisLabel.interval(1, '')).toBe(false)
     expect(axis.axisLabel.interval(2, '')).toBe(true)
+    expect(axis.axisLabel.alignMinLabel).toBe('left')
+    expect(axis.axisLabel.alignMaxLabel).toBe('right')
     expect(axis.axisLabel.formatter('2020-01-01')).toBe('2020.01.01')
 
     const [line, inflow, outflow] = option.series

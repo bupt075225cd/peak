@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ChevronDown, Plus, ShieldCheck } from 'lucide-vue-next'
 import AssetTrendCard from '../components/ledger/AssetTrendCard.vue'
 import LedgerConfirmDialog from '../components/ledger/LedgerConfirmDialog.vue'
@@ -25,7 +25,6 @@ import {
 } from '../api/ledger'
 import { useLedgerMeta } from '../composables/useLedgerMeta'
 import { useLedgerPrivacy } from '../composables/useLedgerPrivacy'
-import { LEDGER_SETTINGS_KEY } from '../composables/useLedgerSettings'
 
 const {
   meta,
@@ -40,7 +39,6 @@ const {
 } = useLedgerMeta()
 const { hidden, toggle: toggleHidden } = useLedgerPrivacy()
 const router = useRouter()
-const openSettings = inject(LEDGER_SETTINGS_KEY, () => {})
 
 const summary = ref<LedgerSummary | null>(null)
 const snapshots = ref<LedgerSnapshot[]>([])
@@ -297,18 +295,6 @@ async function confirmRemoveMember() {
             <span class="font-medium">隐私保护已开启</span>
             <ChevronDown class="h-3.5 w-3.5 text-ink-faint transition-transform" :class="privacyOpen ? 'rotate-180' : ''" />
           </button>
-          <div class="flex items-center gap-4 text-xs">
-            <RouterLink to="/ledger/items" class="text-ink-soft transition-colors hover:text-ledger-ink">资产组成</RouterLink>
-            <span class="h-3 w-px bg-slate-200" />
-            <button
-              type="button"
-              class="text-ink-faint transition-colors hover:text-ink-soft cursor-pointer"
-              data-test="open-settings"
-              @click="openSettings"
-            >
-              数据导出与注销
-            </button>
-          </div>
         </div>
         <div
           v-if="privacyOpen"

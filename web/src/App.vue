@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
 import { Camera, BookOpen, BookMarked, Search, User, LogIn, ChevronDown, Pencil, Wallet, PieChart, List, TrendingUp, ReceiptText, Settings, KeyRound } from 'lucide-vue-next'
-import { ref, computed, watch, provide } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useAuth } from './composables/useAuth'
 import { useAppBrand } from './composables/useAppBrand'
 import { getMe, updateMyName } from './api'
 import ChangePasswordDialog from './components/ChangePasswordDialog.vue'
 import LedgerSettingsDialog from './components/ledger/LedgerSettingsDialog.vue'
-import { LEDGER_SETTINGS_KEY } from './composables/useLedgerSettings'
 import { invalidateLedgerMetaCache } from './composables/useLedgerMeta'
 
 const route = useRoute()
@@ -74,8 +73,6 @@ function handleLedgerPurged() {
   settingsOpen.value = false
   ledgerViewKey.value += 1
 }
-
-provide(LEDGER_SETTINGS_KEY, openSettings)
 
 // 登录态变化时拉取/重置用户信息。
 watch(isLoggedIn, (loggedIn) => {

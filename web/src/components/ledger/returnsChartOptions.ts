@@ -123,6 +123,9 @@ export function buildReturnsChartOption(
         color: '#94A3B8',
         fontSize: 11,
         interval: (index: number) => index === 0 || index === dates.length - 1,
+        // 首尾日期贴边对齐，避免末端标签居中时被图表右边界裁剪。
+        alignMinLabel: 'left',
+        alignMaxLabel: 'right',
         formatter: (value: string) => value.replace(/-/g, '.'),
       },
     },
