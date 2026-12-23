@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import LedgerCashflow from './LedgerCashflow.vue'
+import CashflowSankey from '../components/ledger/CashflowSankey.vue'
+import CashflowTrendChart from '../components/ledger/CashflowTrendChart.vue'
 import { resetLedgerMetaCache } from '../composables/useLedgerMeta'
 import { useLedgerPrivacy } from '../composables/useLedgerPrivacy'
 
@@ -308,6 +310,23 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(trend.exists()).toBe(true)
     expect(trend.text()).toContain('现金流趋势')
     expect(wrapper.find('[data-test="cashflow-trend-chart"]').exists()).toBe(true)
+
+    // 桑基图与趋势图均支持全屏查看与再点击退出。
+    await wrapper.find('[data-test="cashflow-chart-fullscreen"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="cashflow-chart"]').attributes('data-fullscreen')).toBe('true')
+    expect(wrapper.findComponent(CashflowSankey).props('fullscreen')).toBe(true)
+    await wrapper.find('[data-test="cashflow-chart-fullscreen"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="cashflow-chart"]').attributes('data-fullscreen')).toBe('false')
+
+    await wrapper.find('[data-test="cashflow-trend-fullscreen"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="cashflow-trend"]').attributes('data-fullscreen')).toBe('true')
+    expect(wrapper.findComponent(CashflowTrendChart).props('fullscreen')).toBe(true)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.find('[data-test="cashflow-trend"]').attributes('data-fullscreen')).toBe('false')
   })
 
   it('年度支出项卡片按年度口径展示剩余、支出与进度', async () => {

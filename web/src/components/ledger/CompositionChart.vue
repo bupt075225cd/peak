@@ -11,6 +11,8 @@ const props = defineProps<{
   mode: CompositionMode
   loading?: boolean
   empty?: boolean
+  /** 全屏态撑满容器剩余高度，而非固定高度。 */
+  fullscreen?: boolean
 }>()
 
 // vue-echarts 暴露底层 ECharts 实例方法，导出图片时直接取 canvas 数据。
@@ -31,7 +33,11 @@ defineExpose({ toDataURL })
 </script>
 
 <template>
-  <div class="relative h-[620px] w-full" data-test="composition-chart">
+  <div
+    class="relative w-full"
+    :class="fullscreen ? 'min-h-0 flex-1' : 'h-[620px]'"
+    data-test="composition-chart"
+  >
     <div v-if="loading" class="absolute inset-0 flex items-center justify-center rounded-xl bg-white/70">
       <div class="h-40 w-2/3 animate-pulse rounded-2xl bg-slate-100" />
     </div>

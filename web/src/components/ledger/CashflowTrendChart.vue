@@ -11,6 +11,8 @@ const props = defineProps<{
   points: CashflowTrendPoint[]
   /** 隐藏金额时坐标轴与提示框不展示真实金额。 */
   hidden?: boolean
+  /** 全屏态撑满容器剩余高度，而非固定高度。 */
+  fullscreen?: boolean
 }>()
 
 // vue-echarts 暴露底层实例，导出图片时直接取 canvas 数据（与桑基图一致）。
@@ -37,7 +39,11 @@ defineExpose({ toDataURL })
 </script>
 
 <template>
-  <div class="relative mt-4 h-[300px] w-full" data-test="cashflow-trend-chart">
+  <div
+    class="relative w-full"
+    :class="fullscreen ? 'min-h-0 flex-1' : 'mt-4 h-[300px]'"
+    data-test="cashflow-trend-chart"
+  >
     <div
       v-if="!hasData"
       class="flex h-full items-center justify-center rounded-xl border border-dashed border-slate-200"

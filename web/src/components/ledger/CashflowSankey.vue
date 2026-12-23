@@ -11,6 +11,8 @@ const props = defineProps<{
   summary: CashflowSummary
   mode: CompositionMode
   loading?: boolean
+  /** 全屏态撑满容器剩余高度，而非固定高度。 */
+  fullscreen?: boolean
 }>()
 
 // vue-echarts 暴露底层实例，导出图片时直接取 canvas 数据（与资产组成图一致）。
@@ -34,7 +36,11 @@ defineExpose({ toDataURL })
 </script>
 
 <template>
-  <div class="relative h-[460px] w-full" data-test="cashflow-sankey">
+  <div
+    class="relative w-full"
+    :class="fullscreen ? 'min-h-0 flex-1' : 'h-[460px]'"
+    data-test="cashflow-sankey"
+  >
     <div v-if="loading" class="absolute inset-0 flex items-center justify-center rounded-xl bg-white/70">
       <div class="h-40 w-2/3 animate-pulse rounded-2xl bg-slate-100" />
     </div>

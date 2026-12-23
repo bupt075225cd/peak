@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ChevronDown, Download, List, Plus, RefreshCw, TrendingUp } from 'lucide-vue-next'
 import AssetDialog from '../components/ledger/AssetDialog.vue'
 import CashAdjustmentDialog from '../components/ledger/CashAdjustmentDialog.vue'
+import ChartFullscreenButton from '../components/ledger/ChartFullscreenButton.vue'
 import CashFlowDialog from '../components/ledger/CashFlowDialog.vue'
 import CashOpeningDialog from '../components/ledger/CashOpeningDialog.vue'
 import LedgerConfirmDialog from '../components/ledger/LedgerConfirmDialog.vue'
@@ -52,6 +53,7 @@ import {
   type PortfolioAssetInput,
   type TradeInput,
 } from '../api/ledger'
+import { useChartFullscreen } from '../composables/useChartFullscreen'
 import { useLedgerMeta } from '../composables/useLedgerMeta'
 import { useLedgerPrivacy } from '../composables/useLedgerPrivacy'
 import { todayISODate } from '../utils/returns'
@@ -94,6 +96,7 @@ const removeError = ref('')
 
 const exporting = ref(false)
 const chartRef = ref<InstanceType<typeof ReturnsChart> | null>(null)
+const { fullscreen: chartFullscreen, toggleFullscreen: toggleChartFullscreen } = useChartFullscreen()
 
 const consentGate = computed(() => !!meta.value && consentRequired.value)
 const hasData = computed(() => (view.value?.series.length ?? 0) > 0)
@@ -565,7 +568,19 @@ async function handleDownload() {
           @toggle-hidden="toggleHidden"
         />
 
-        <section class="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <section
+          class="bg-white p-5"
+          :class="
+            chartFullscreen
+              ? 'fixed inset-0 z-[80] flex flex-col overflow-hidden p-5 sm:p-6'
+              : 'rounded-2xl border border-slate-200/70 shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
+          "
+          :role="chartFullscreen ? 'dialog' : undefined"
+          :aria-modal="chartFullscreen ? 'true' : undefined"
+          :aria-label="chartFullscreen ? '累计收益图全屏' : undefined"
+          :data-fullscreen="chartFullscreen ? 'true' : 'false'"
+          data-test="returns-chart-card"
+        >
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-4 text-xs text-ink-soft">
               <span class="inline-flex items-center gap-1.5">
@@ -598,6 +613,13 @@ async function handleDownload() {
                   </option>
                 </select>
               </label>
+              <ChartFullscreenButton
+                v-if="hasData"
+                :active="chartFullscreen"
+                label="累计收益图"
+                test-id="returns-chart-fullscreen"
+                @toggle="toggleChartFullscreen"
+              />
               <button
                 type="button"
                 class="inline-flex items-center gap-1.5 rounded-xl bg-ledger-invest px-3.5 py-2 text-xs font-semibold text-white shadow-md shadow-slate-500/20 transition-colors hover:bg-[#8F87C4] cursor-pointer"
@@ -610,7 +632,14 @@ async function handleDownload() {
             </div>
           </div>
 
-          <ReturnsChart v-if="hasData" ref="chartRef" :series="chartSeries" :flows="chartFlows" :hidden="hidden" />
+          <ReturnsChart
+            v-if="hasData"
+            ref="chartRef"
+            :series="chartSeries"
+            :flows="chartFlows"
+            :hidden="hidden"
+            :fullscreen="chartFullscreen"
+          />
 
           <div v-else class="flex flex-col items-center px-6 py-16 text-center" data-test="returns-empty">
             <p class="text-sm font-medium text-ink">还没有收益曲线</p>

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import LedgerItems from './LedgerItems.vue'
+import CompositionChart from '../components/ledger/CompositionChart.vue'
 import { resetLedgerMetaCache } from '../composables/useLedgerMeta'
 import { useLedgerPrivacy } from '../composables/useLedgerPrivacy'
 import { todayISODate } from '../utils/returns'
@@ -270,6 +271,14 @@ describe('LedgerItems.vue 明细', () => {
     const wrapper = await mountView()
     expect(wrapper.find('[data-test="items-composition"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="composition-chart"]').exists()).toBe(true)
+
+    await wrapper.find('[data-test="composition-fullscreen"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="items-composition"]').attributes('data-fullscreen')).toBe('true')
+    expect(wrapper.findComponent(CompositionChart).props('fullscreen')).toBe(true)
+    await wrapper.find('[data-test="composition-fullscreen"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="items-composition"]').attributes('data-fullscreen')).toBe('false')
 
     const html = wrapper.html()
     expect(html.indexOf('data-test="items-composition"')).toBeLessThan(html.indexOf('data-test="item-row-1"'))

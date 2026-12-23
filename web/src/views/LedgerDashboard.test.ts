@@ -405,6 +405,15 @@ describe('LedgerDashboard.vue 总览', () => {
     await flushPromises()
     expect(wrapper.find('[data-test="asset-trend-mode-net"]').attributes('aria-pressed')).toBe('true')
     expect(wrapper.find('[data-test="asset-trend-legend"]').exists()).toBe(false)
+
+    // 趋势图支持全屏查看，Esc 退出。
+    expect(wrapper.find('[data-test="asset-trend"]').attributes('data-fullscreen')).toBe('false')
+    await wrapper.find('[data-test="asset-trend-fullscreen"]').trigger('click')
+    expect(wrapper.find('[data-test="asset-trend"]').attributes('data-fullscreen')).toBe('true')
+    expect(wrapper.find('[data-test="asset-trend"]').classes()).toContain('fixed')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.find('[data-test="asset-trend"]').attributes('data-fullscreen')).toBe('false')
   })
 
   it('没有快照或快照加载失败时展示趋势空态且不影响总览', async () => {

@@ -10,6 +10,8 @@ const props = defineProps<{
   series: ReturnsPoint[]
   flows: ReturnsFlowMark[]
   hidden: boolean
+  /** 全屏态撑满容器剩余高度，而非固定高度。 */
+  fullscreen?: boolean
 }>()
 
 // vue-echarts 暴露底层实例方法，导出图片时直接取 canvas 数据。
@@ -30,7 +32,11 @@ defineExpose({ toDataURL })
 </script>
 
 <template>
-  <div class="relative h-[420px] w-full" data-test="returns-chart">
+  <div
+    class="relative w-full"
+    :class="fullscreen ? 'min-h-0 flex-1' : 'h-[420px]'"
+    data-test="returns-chart"
+  >
     <VChart ref="chartRef" class="h-full w-full" :option="option" autoresize />
   </div>
 </template>

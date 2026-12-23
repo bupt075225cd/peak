@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Download, Eye, EyeOff, Plus } from 'lucide-vue-next'
 import AssetFlowDialog from '../components/ledger/AssetFlowDialog.vue'
+import ChartFullscreenButton from '../components/ledger/ChartFullscreenButton.vue'
 import CompositionChart from '../components/ledger/CompositionChart.vue'
 import LedgerConfirmDialog from '../components/ledger/LedgerConfirmDialog.vue'
 import LedgerFilterBar from '../components/ledger/LedgerFilterBar.vue'
@@ -27,6 +28,7 @@ import {
   type LedgerSummary,
   type MemberScope,
 } from '../api/ledger'
+import { useChartFullscreen } from '../composables/useChartFullscreen'
 import { useLedgerItems } from '../composables/useLedgerItems'
 import { useLedgerMeta } from '../composables/useLedgerMeta'
 import { isLedgerHidden, useLedgerPrivacy } from '../composables/useLedgerPrivacy'
@@ -57,6 +59,7 @@ const summaryLoading = ref(false)
 const summaryError = ref('')
 const mode = ref<CompositionMode>(isLedgerHidden() ? 'hidden' : 'ratio')
 const compositionExporting = ref(false)
+const { fullscreen: compositionFullscreen, toggleFullscreen: toggleCompositionFullscreen } = useChartFullscreen()
 const chartRef = ref<InstanceType<typeof CompositionChart> | null>(null)
 const compositionView = computed(() => (summary.value ? buildSummaryView(summary.value, false) : null))
 // 无任何资产时桑基图为空，改为展示空态与添加入口。
@@ -282,7 +285,16 @@ async function confirmRemove() {
 
       <section
         v-if="!consentGate"
-        class="mt-6 rounded-2xl border border-slate-200/70 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+        class="bg-white p-4"
+        :class="
+          compositionFullscreen
+            ? 'fixed inset-0 z-[80] flex flex-col overflow-hidden p-4 sm:p-6'
+            : 'mt-6 rounded-2xl border border-slate-200/70 shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
+        "
+        :role="compositionFullscreen ? 'dialog' : undefined"
+        :aria-modal="compositionFullscreen ? 'true' : undefined"
+        :aria-label="compositionFullscreen ? '资产组成全屏' : undefined"
+        :data-fullscreen="compositionFullscreen ? 'true' : 'false'"
         data-test="items-composition"
       >
         <div class="flex flex-wrap items-center justify-between gap-3">
@@ -301,6 +313,13 @@ async function confirmRemove() {
                 {{ item.label }}
               </button>
             </div>
+            <ChartFullscreenButton
+              :active="compositionFullscreen"
+              label="资产组成图"
+              test-id="composition-fullscreen"
+              :disabled="!compositionView || compositionEmpty || summaryLoading"
+              @toggle="toggleCompositionFullscreen"
+            />
             <button
               type="button"
               class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-ledger-ink text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-slate-300 cursor-pointer"
@@ -324,8 +343,19 @@ async function confirmRemove() {
           {{ summaryError }}
         </p>
 
-        <div v-if="compositionView" class="mt-3">
-          <CompositionChart ref="chartRef" :view="compositionView" :mode="mode" :loading="summaryLoading" :empty="compositionEmpty">
+        <div
+          v-if="compositionView"
+          class="mt-3"
+          :class="compositionFullscreen ? 'flex min-h-0 flex-1 flex-col' : ''"
+        >
+          <CompositionChart
+            ref="chartRef"
+            :view="compositionView"
+            :mode="mode"
+            :loading="summaryLoading"
+            :empty="compositionEmpty"
+            :fullscreen="compositionFullscreen"
+          >
             <template #empty>
               <p class="text-sm font-medium text-ink">还没有资产记录</p>
               <p class="mt-1 text-xs text-ink-faint">添加第一笔资产后，这里会画出资产组成。</p>

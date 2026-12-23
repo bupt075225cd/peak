@@ -2,6 +2,8 @@
 import { computed, reactive, ref } from 'vue'
 import { Check, ChevronDown } from 'lucide-vue-next'
 import VChart from 'vue-echarts'
+import ChartFullscreenButton from './ChartFullscreenButton.vue'
+import { useChartFullscreen } from '../../composables/useChartFullscreen'
 import type { LedgerSnapshot } from '../../api/ledger'
 import { ensureLedgerECharts } from './ledgerChartOptions'
 import {
@@ -46,6 +48,7 @@ const option = computed(() =>
   buildAssetTrendOption({ points: points.value, mode: mode.value, visible, hidden: props.hidden }),
 )
 const hasData = computed(() => points.value.length > 0)
+const { fullscreen, toggleFullscreen } = useChartFullscreen()
 
 function selectRange(next: AssetTrendRange) {
   range.value = next
@@ -59,7 +62,16 @@ function toggleCategory(key: AssetTrendCategory) {
 
 <template>
   <section
-    class="rounded-3xl border border-slate-200/70 bg-white p-5 shadow-[0_20px_45px_-32px_rgba(30,42,68,0.4)] sm:p-7"
+    class="bg-white p-5 sm:p-7"
+    :class="
+      fullscreen
+        ? 'fixed inset-0 z-[80] flex flex-col overflow-hidden'
+        : 'rounded-3xl border border-slate-200/70 shadow-[0_20px_45px_-32px_rgba(30,42,68,0.4)]'
+    "
+    :role="fullscreen ? 'dialog' : undefined"
+    :aria-modal="fullscreen ? 'true' : undefined"
+    :aria-label="fullscreen ? '资产趋势全屏' : undefined"
+    :data-fullscreen="fullscreen ? 'true' : 'false'"
     data-test="asset-trend"
   >
     <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -126,6 +138,14 @@ function toggleCategory(key: AssetTrendCategory) {
             净资产
           </button>
         </div>
+
+        <ChartFullscreenButton
+          v-if="hasData"
+          :active="fullscreen"
+          label="资产趋势图"
+          test-id="asset-trend-fullscreen"
+          @toggle="toggleFullscreen"
+        />
       </div>
     </div>
 
@@ -168,7 +188,11 @@ function toggleCategory(key: AssetTrendCategory) {
         </button>
       </div>
 
-      <div class="relative mt-5 h-[280px] w-full sm:h-[340px]" data-test="asset-trend-chart">
+      <div
+        class="relative mt-5 w-full"
+        :class="fullscreen ? 'min-h-0 flex-1' : 'h-[280px] sm:h-[340px]'"
+        data-test="asset-trend-chart"
+      >
         <VChart class="h-full w-full" :option="option" autoresize />
       </div>
     </template>

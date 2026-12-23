@@ -276,6 +276,14 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(wrapper.find('[data-test="returns-stats"]').text()).toContain('553 笔交易')
     expect(wrapper.find('[data-test="returns-stats"]').text()).toContain('持有 1 个标的')
     expect(wrapper.find('[data-test="returns-chart"]').exists()).toBe(true)
+
+    await wrapper.find('[data-test="returns-chart-fullscreen"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="returns-chart-card"]').attributes('data-fullscreen')).toBe('true')
+    expect(wrapper.findComponent(ReturnsChart).props('fullscreen')).toBe(true)
+    await wrapper.find('[data-test="returns-chart-fullscreen"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="returns-chart-card"]').attributes('data-fullscreen')).toBe('false')
   })
 
   it('四项指标的问号悬停提示给出计算方法', async () => {

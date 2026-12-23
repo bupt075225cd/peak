@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { Download, Eye, EyeOff, Settings } from 'lucide-vue-next'
 import CashflowSankey from '../components/ledger/CashflowSankey.vue'
+import ChartFullscreenButton from '../components/ledger/ChartFullscreenButton.vue'
 import ExpenseItemSheet from '../components/ledger/ExpenseItemSheet.vue'
 import ExpenseRecordDialog from '../components/ledger/ExpenseRecordDialog.vue'
 import IncomeMonthSheet from '../components/ledger/IncomeMonthSheet.vue'
@@ -23,6 +24,7 @@ import {
   type CashflowPlanned,
   type CashflowSummary,
 } from '../api/ledger'
+import { useChartFullscreen } from '../composables/useChartFullscreen'
 import { useLedgerMeta } from '../composables/useLedgerMeta'
 import { isLedgerHidden, useLedgerPrivacy } from '../composables/useLedgerPrivacy'
 import { saveChartImage } from '../utils/chartDownload'
@@ -53,6 +55,8 @@ const trendPoints = ref<CashflowTrendPoint[]>([])
 const trendLoading = ref(false)
 const trendExporting = ref(false)
 const trendRef = ref<InstanceType<typeof CashflowTrendChart> | null>(null)
+const { fullscreen: sankeyFullscreen, toggleFullscreen: toggleSankeyFullscreen } = useChartFullscreen()
+const { fullscreen: trendFullscreen, toggleFullscreen: toggleTrendFullscreen } = useChartFullscreen()
 
 const mode = ref<CompositionMode>(isLedgerHidden() ? 'hidden' : 'ratio')
 const exporting = ref(false)
@@ -571,7 +575,19 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
           </div>
         </section>
 
-        <section class="mt-6 rounded-2xl border border-slate-200/70 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]" data-test="cashflow-chart">
+        <section
+          class="bg-white p-4"
+          :class="
+            sankeyFullscreen
+              ? 'fixed inset-0 z-[80] flex flex-col overflow-hidden p-4 sm:p-6'
+              : 'mt-6 rounded-2xl border border-slate-200/70 shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
+          "
+          :role="sankeyFullscreen ? 'dialog' : undefined"
+          :aria-modal="sankeyFullscreen ? 'true' : undefined"
+          :aria-label="sankeyFullscreen ? '现金流桑基图全屏' : undefined"
+          :data-fullscreen="sankeyFullscreen ? 'true' : 'false'"
+          data-test="cashflow-chart"
+        >
           <div class="flex flex-wrap items-center justify-between gap-3">
             <h2 class="text-sm font-semibold text-ink" data-test="cashflow-chart-title">{{ year }} 年度现金流</h2>
             <div class="flex flex-wrap items-center gap-2">
@@ -588,6 +604,13 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
                   {{ item.label }}
                 </button>
               </div>
+              <ChartFullscreenButton
+                :active="sankeyFullscreen"
+                label="现金流桑基图"
+                test-id="cashflow-chart-fullscreen"
+                :disabled="!summary || !hasItems || loading"
+                @toggle="toggleSankeyFullscreen"
+              />
               <button
                 type="button"
                 class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-ledger-ink text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-slate-300 cursor-pointer"
@@ -601,8 +624,18 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
               </button>
             </div>
           </div>
-          <div class="mt-3">
-            <CashflowSankey v-if="summary" ref="chartRef" :summary="summary" :mode="mode" :loading="loading">
+          <div
+            class="mt-3"
+            :class="sankeyFullscreen ? 'flex min-h-0 flex-1 flex-col' : ''"
+          >
+            <CashflowSankey
+              v-if="summary"
+              ref="chartRef"
+              :summary="summary"
+              :mode="mode"
+              :loading="loading"
+              :fullscreen="sankeyFullscreen"
+            >
               <template #empty>
                 <p class="text-sm text-ink-soft">还没有收入或支出预算</p>
                 <p class="mt-1 text-xs text-ink-faint">先在设置页添加项目，这里会画出年度现金流。</p>
@@ -716,23 +749,54 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
             </div>
           </section>
 
-          <section class="mt-8 rounded-2xl border border-slate-200/70 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]" data-test="cashflow-trend">
+          <section
+            class="bg-white p-4"
+            :class="
+              trendFullscreen
+                ? 'fixed inset-0 z-[80] flex flex-col overflow-hidden p-4 sm:p-6'
+                : 'mt-8 rounded-2xl border border-slate-200/70 shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
+            "
+            :role="trendFullscreen ? 'dialog' : undefined"
+            :aria-modal="trendFullscreen ? 'true' : undefined"
+            :aria-label="trendFullscreen ? '现金流趋势图全屏' : undefined"
+            :data-fullscreen="trendFullscreen ? 'true' : 'false'"
+            data-test="cashflow-trend"
+          >
             <div class="flex flex-wrap items-center justify-between gap-3">
               <h2 class="text-lg font-semibold tracking-tight text-ink">现金流趋势</h2>
-              <button
-                type="button"
-                class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-ledger-ink text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-slate-300 cursor-pointer"
-                :disabled="trendExporting || trendLoading || !hasTrendData"
-                :aria-label="trendExporting ? '正在生成图片' : '下载现金流趋势图'"
+              <div class="flex items-center gap-2">
+                <ChartFullscreenButton
+                  :active="trendFullscreen"
+                  label="现金流趋势图"
+                  test-id="cashflow-trend-fullscreen"
+                  :disabled="trendLoading || !hasTrendData"
+                  @toggle="toggleTrendFullscreen"
+                />
+                <button
+                  type="button"
+                  class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-ledger-ink text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-slate-300 cursor-pointer"
+                  :disabled="trendExporting || trendLoading || !hasTrendData"
+                  :aria-label="trendExporting ? '正在生成图片' : '下载现金流趋势图'"
                 :aria-busy="trendExporting"
                 data-test="cashflow-trend-download"
-                @click="downloadTrend"
-              >
-                <Download class="h-4 w-4" />
-              </button>
+                  @click="downloadTrend"
+                >
+                  <Download class="h-4 w-4" />
+                </button>
+              </div>
             </div>
-            <div v-if="trendLoading" class="mt-4 h-[300px] animate-pulse rounded-xl bg-slate-100" />
-            <CashflowTrendChart v-else ref="trendRef" :points="trendPoints" :hidden="hidden" />
+            <div
+              v-if="trendLoading"
+              class="mt-4 animate-pulse rounded-xl bg-slate-100"
+              :class="trendFullscreen ? 'min-h-0 flex-1' : 'h-[300px]'"
+            />
+            <CashflowTrendChart
+              v-else
+              ref="trendRef"
+              :points="trendPoints"
+              :hidden="hidden"
+              :fullscreen="trendFullscreen"
+            />
           </section>
         </template>
       </template>
