@@ -531,6 +531,97 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(getCashflow).toHaveBeenCalledTimes(trendYearCount * 2)
   })
 
+  it('手动更新自动生成的月度支出记录后，趋势图固定支出同步刷新', async () => {
+    const autoEntry = entryFixture({
+      id: 53,
+      item_id: mortgageItem.id,
+      direction: 'expense',
+      amount_cents: 500_000,
+      note: '自动生成',
+      version: 2,
+    })
+    let entries = [autoEntry]
+    getCashflow.mockImplementation(async (requested: string) =>
+      requested === year ? summaryFixture(entries) : summaryFixture([], requested),
+    )
+    updateCashflowEntry.mockImplementation(async () => {
+      entries = [{ ...autoEntry, amount_cents: 43_210, note: '实际还款', version: 3 }]
+      return entries[0]
+    })
+    const wrapper = await mountView()
+    const trendPoint = () =>
+      (wrapper.findComponent(CashflowTrendChart).props('points') as {
+        month: string
+        fixedExpenseCents: number | null
+      }[]).find((point) => point.month === currentMonth)
+    expect(trendPoint()?.fixedExpenseCents).toBe(500_000)
+
+    await wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`).trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="expense-record-row"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="expense-record-amount"]').setValue('432.10')
+    await wrapper.find('[data-test="expense-record-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(updateCashflowEntry).toHaveBeenCalledWith(53, {
+      month: currentMonth,
+      amount_cents: 43_210,
+      note: '自动生成',
+      version: 2,
+    })
+    expect(trendPoint()?.fixedExpenseCents).toBe(43_210)
+  })
+
+  it('手动更新自动生成的月度收入记录后，趋势图收入同步刷新', async () => {
+    const salaryEntry = entryFixture({
+      id: 51,
+      item_id: incomeItem.id,
+      direction: 'income',
+      amount_cents: 200_000,
+      note: '自动生成',
+    })
+    const rentEntry = entryFixture({
+      id: 52,
+      item_id: rentItem.id,
+      direction: 'income',
+      amount_cents: 300_000,
+      note: '自动生成',
+    })
+    let entries = [salaryEntry, rentEntry]
+    getCashflow.mockImplementation(async (requested: string) =>
+      requested === year ? summaryFixture(entries) : summaryFixture([], requested),
+    )
+    saveCashflowIncomeMonth.mockImplementation(async () => {
+      entries = [
+        { ...salaryEntry, amount_cents: 222_222, note: '实际工资', version: 2 },
+        rentEntry,
+      ]
+      return entries
+    })
+    const wrapper = await mountView()
+    const trendPoint = () =>
+      (wrapper.findComponent(CashflowTrendChart).props('points') as {
+        month: string
+        incomeCents: number | null
+      }[]).find((point) => point.month === currentMonth)
+    expect(trendPoint()?.incomeCents).toBe(500_000)
+
+    await wrapper.find(`[data-test="cashflow-income-month-${currentMonth}"]`).trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="income-month-amount-1"]').setValue('2222.22')
+    await wrapper.find('[data-test="income-month-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(saveCashflowIncomeMonth).toHaveBeenCalledWith(currentMonth, {
+      items: [
+        { item_id: incomeItem.id, amount_cents: 222_222 },
+        { item_id: rentItem.id, amount_cents: 300_000 },
+      ],
+    })
+    expect(trendPoint()?.incomeCents).toBe(522_222)
+  })
+
   it('支出记录金额非法时提示且不发请求', async () => {
     const wrapper = await mountView()
     await wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`).trigger('click')

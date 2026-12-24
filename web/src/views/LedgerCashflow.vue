@@ -138,13 +138,30 @@ function splitAnnualCents(annual: number): number[] {
   return out
 }
 
-/** 将某年度的月度汇总展开为趋势点（各月收入与各月固定支出预算总和）。 */
+/** 将某年度的月度汇总展开为趋势点（各月收入与各月固定支出）。
+ * 收入与固定支出优先采用该月实际记录金额（含手动修正的自动生成记录），
+ * 未记录月份再按年度预算均摊回退。 */
 function monthlyTrendPoints(targetYear: string, data: CashflowSummary): CashflowTrendPoint[] {
   const fixedByMonth = splitAnnualCents(data.planned.stable_expense_cents)
+  const stableItemIds = new Set(
+    data.items
+      .filter((item) => item.direction === 'expense' && item.expense_type === 'stable')
+      .map((item) => item.id),
+  )
+  const recordedIncome = new Map<string, number>()
+  const recordedFixed = new Map<string, number>()
+  for (const entry of data.entries) {
+    if (entry.direction === 'income') {
+      recordedIncome.set(entry.month, (recordedIncome.get(entry.month) ?? 0) + entry.amount_cents)
+      continue
+    }
+    if (!stableItemIds.has(entry.item_id)) continue
+    recordedFixed.set(entry.month, (recordedFixed.get(entry.month) ?? 0) + entry.amount_cents)
+  }
   return data.months.map((month, index) => ({
     month: month.month,
-    incomeCents: month.planned_income_cents,
-    fixedExpenseCents: fixedByMonth[index] ?? 0,
+    incomeCents: recordedIncome.get(month.month) ?? month.planned_income_cents,
+    fixedExpenseCents: recordedFixed.get(month.month) ?? fixedByMonth[index] ?? 0,
   }))
 }
 
@@ -203,8 +220,10 @@ async function loadSummary() {
 }
 
 /** 拉取年份列表内各年度的月度数据，供趋势图按月绘制；单年失败留空。 */
+let trendRequestId = 0
+
 async function loadTrend() {
-  if (trendLoading.value) return
+  const requestId = ++trendRequestId
   trendLoading.value = true
   try {
     const current = summary.value
@@ -219,9 +238,10 @@ async function loadTrend() {
         }
       }),
     )
+    if (requestId !== trendRequestId) return
     trendPoints.value = chunks.flat()
   } finally {
-    trendLoading.value = false
+    if (requestId === trendRequestId) trendLoading.value = false
   }
 }
 
