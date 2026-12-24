@@ -31,7 +31,17 @@ var (
 // aad 必须绑定 owner_ref、记录标识与字段名（如 "owner|rowuid|amount"），
 // 使密文无法在某行与另一行、或某个字段与另一个字段之间被搬运。
 func (k *Keys) Seal(dek, plaintext, aad []byte) ([]byte, error) {
-	gcm, err := newGCM(dek)
+	return gcmSeal(dek, plaintext, aad)
+}
+
+// Open 校验并解密 Seal 的输出。
+func (k *Keys) Open(dek, sealed, aad []byte) ([]byte, error) {
+	return gcmOpen(dek, sealed, aad)
+}
+
+// gcmSeal 包级 AES-256-GCM 加密：供 Keys.Seal 与口令信封封装共用。
+func gcmSeal(key, plaintext, aad []byte) ([]byte, error) {
+	gcm, err := newGCM(key)
 	if err != nil {
 		return nil, err
 	}
@@ -45,12 +55,12 @@ func (k *Keys) Seal(dek, plaintext, aad []byte) ([]byte, error) {
 	return out, nil
 }
 
-// Open 校验并解密 Seal 的输出。
-func (k *Keys) Open(dek, sealed, aad []byte) ([]byte, error) {
+// gcmOpen 包级 AES-256-GCM 解密：校验并解密 gcmSeal 的输出。
+func gcmOpen(key, sealed, aad []byte) ([]byte, error) {
 	if len(sealed) < NonceSize+TagSize {
 		return nil, ErrCipherShort
 	}
-	gcm, err := newGCM(dek)
+	gcm, err := newGCM(key)
 	if err != nil {
 		return nil, err
 	}

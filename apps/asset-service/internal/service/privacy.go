@@ -8,6 +8,7 @@ import (
 
 	"peak/libs/domain"
 	bizerr "peak/libs/errors"
+	"peak/libs/security"
 )
 
 // ConsentView 单独同意状态。
@@ -90,8 +91,18 @@ type ExportAuditEntry struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// Export 导出该用户全部账本数据（JSON），并记录审计事件。
-func (s *Service) Export(ctx context.Context, owner, traceID string) ([]byte, string, error) {
+// Export 导出该用户全部账本数据（口令加密的 JSON 信封），并记录审计事件。
+//
+// 导出文件离开服务端由用户自持，统一以口令派生密钥（Argon2id + AES-256-GCM）
+// 加密后交付，文件在用户设备、网盘或备份中均为密文；口令只在本次请求内存中
+// 使用，不落库、不写日志。按 owner 限频，计数包含失败尝试。
+func (s *Service) Export(ctx context.Context, owner, traceID, passphrase string) ([]byte, string, error) {
+	if err := s.allowPrivacyOp(privacyOpExport, owner); err != nil {
+		return nil, "", err
+	}
+	if err := security.ValidateExportPassphrase(passphrase); err != nil {
+		return nil, "", bizerr.New(bizerr.CodeInvalidArgument, "导出口令需为 8~128 个字符")
+	}
 	if err := s.ensureConsent(ctx, s.repo, owner); err != nil {
 		return nil, "", err
 	}
@@ -181,12 +192,16 @@ func (s *Service) Export(ctx context.Context, owner, traceID string) ([]byte, st
 	if err != nil {
 		return nil, "", err
 	}
+	sealed, err := security.SealExportEnvelope(passphrase, raw)
+	if err != nil {
+		return nil, "", err
+	}
 	if err := s.repo.AppendAudit(ctx, owner, "privacy.export", "owner", owner[:8], traceID); err != nil {
 		return nil, "", err
 	}
 	// 文件名只含日期，避免经由文件名泄露任何资产信息。
 	filename := fmt.Sprintf("家庭资产账本-导出-%s.json", s.now().UTC().Format("20060102"))
-	return raw, filename, nil
+	return sealed, filename, nil
 }
 
 // DeletionView 注销申请状态。

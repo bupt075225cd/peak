@@ -4,9 +4,10 @@ import { useModalBehavior } from '../../composables/useModalBehavior'
 import { Settings, X } from 'lucide-vue-next'
 import DeletionDialog from './DeletionDialog.vue'
 import LedgerConfirmDialog from './LedgerConfirmDialog.vue'
+import LedgerPassphraseDialog from './LedgerPassphraseDialog.vue'
 import LedgerPrivacyPanel from './LedgerPrivacyPanel.vue'
 import ReauthDialog from './ReauthDialog.vue'
-import { errorMessage } from '../../api/ledger'
+import { errorMessage, isEncryptedExportFile } from '../../api/ledger'
 import { useLedgerPrivacyActions } from '../../composables/useLedgerPrivacyActions'
 
 const props = defineProps<{
@@ -47,6 +48,10 @@ const {
 })
 
 const importFile = ref<File | null>(null)
+// 导出入口令弹层：导出前设置口令；导入加密信封文件时输入口令。
+const exportPassOpen = ref(false)
+const importPassOpen = ref(false)
+const pendingImportRaw = ref('')
 
 watch(
   () => props.open,
@@ -59,6 +64,9 @@ watch(
     deletionError.value = ''
     deletionOpen.value = false
     reauthOpen.value = false
+    exportPassOpen.value = false
+    importPassOpen.value = false
+    pendingImportRaw.value = ''
     void loadDeletion()
   },
   { immediate: true },
@@ -86,11 +94,24 @@ async function confirmImport(): Promise<void> {
   importFile.value = null
   try {
     const raw = await readFileText(file)
-    await handleImport(raw, 'replace')
+    if (isEncryptedExportFile(raw)) {
+      pendingImportRaw.value = raw
+      importPassOpen.value = true
+      return
+    }
+    // 历史明文导出文件直接恢复。
+    await handleImport(raw, '', 'replace')
   } catch (err) {
     console.error('读取导入文件失败', err)
     importError.value = errorMessage(err, '读取导入文件失败')
   }
+}
+
+async function onImportPassphrase(passphrase: string): Promise<void> {
+  importPassOpen.value = false
+  const raw = pendingImportRaw.value
+  pendingImportRaw.value = ''
+  await handleImport(raw, passphrase, 'replace')
 }
 
 const panelRef = ref<HTMLElement | null>(null)
@@ -152,13 +173,30 @@ useModalBehavior({
           :deletion="deletion"
           :exporting="exporting"
           :importing="importing"
-          @export="handleExport"
+          @export="exportPassOpen = true"
           @import-file="onImportFile"
           @open-deletion="deletionOpen = true"
           @cancel-deletion="handleCancelDeletion"
         />
       </div>
     </div>
+
+    <LedgerPassphraseDialog
+      mode="export"
+      :open="exportPassOpen"
+      :busy="exporting"
+      :error="error"
+      @close="exportPassOpen = false"
+      @confirm="(passphrase) => handleExport(passphrase)"
+    />
+    <LedgerPassphraseDialog
+      mode="import"
+      :open="importPassOpen"
+      :busy="importing"
+      :error="importError"
+      @close="importPassOpen = false"
+      @confirm="onImportPassphrase"
+    />
 
     <LedgerConfirmDialog
       v-if="importFile"

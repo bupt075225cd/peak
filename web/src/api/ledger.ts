@@ -997,9 +997,33 @@ export async function acceptConsent(policyVersion: string): Promise<LedgerConsen
   return data.data as LedgerConsent
 }
 
-/** 全量导出：需新鲜令牌，服务端以文件流返回。 */
-export async function exportLedger(): Promise<{ blob: Blob; filename: string }> {
-  const response = await http.get('/ledger/privacy/export', { responseType: 'blob', timeout: 60000 })
+/** 加密导出信封的格式标识（与后端 security.ExportEnvelopeFormat 一致）。 */
+const EXPORT_ENVELOPE_FORMAT = 'peak-ledger-export-encrypted'
+
+/**
+ * 判断导出文件内容是否为口令加密信封（只检查格式头，不做解密）。
+ * 历史明文导出文件返回 false，可直接导入。
+ */
+export function isEncryptedExportFile(raw: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    return (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      (parsed as { format?: unknown }).format === EXPORT_ENVELOPE_FORMAT
+    )
+  } catch {
+    return false
+  }
+}
+
+/** 全量导出：需新鲜令牌，口令经请求体传入（不进 URL），服务端返回口令加密的信封文件流。 */
+export async function exportLedger(passphrase: string): Promise<{ blob: Blob; filename: string }> {
+  const response = await http.post(
+    '/ledger/privacy/export',
+    { passphrase },
+    { responseType: 'blob', timeout: 60000 },
+  )
   return {
     blob: response.data as Blob,
     filename: parseFilename(response.headers['content-disposition']) ?? '家庭资产账本导出.json',
@@ -1027,11 +1051,13 @@ export interface LedgerImportResult {
 
 /**
  * 从导出的 JSON 文件文本恢复账本：需新鲜令牌，服务端重新加密后写入。
- * 覆盖模式会清空导出范围内的现有数据（含投资组合资产、交易、期初现金、
- * 现金调整与全部历史快照）。
+ * 加密信封文件需携带导出时设置的口令；口令放请求体（payload 内嵌文件内容），
+ * 避免经 URL/访问日志泄露。覆盖模式会清空导出范围内的现有数据（含投资组合
+ * 资产、交易、期初现金、现金调整与全部历史快照）。
  */
 export async function importLedger(
   raw: string,
+  passphrase: string,
   mode: LedgerImportMode = 'replace',
 ): Promise<LedgerImportResult> {
   let payload: unknown
@@ -1040,10 +1066,11 @@ export async function importLedger(
   } catch {
     throw { response: { status: 400, data: { message: '导入文件不是有效的 JSON 文件' } } }
   }
-  const { data } = await http.post<ApiResponse<LedgerImportResult>>('/ledger/privacy/import', payload, {
-    params: { mode },
-    timeout: 60000,
-  })
+  const { data } = await http.post<ApiResponse<LedgerImportResult>>(
+    '/ledger/privacy/import',
+    { passphrase, payload },
+    { params: { mode }, timeout: 60000 },
+  )
   return data.data as LedgerImportResult
 }
 

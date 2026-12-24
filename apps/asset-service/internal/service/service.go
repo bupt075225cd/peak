@@ -8,6 +8,7 @@ import (
 	"context"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"go.uber.org/zap"
@@ -56,7 +57,17 @@ type Options struct {
 	MaxReturnRecords int
 	// QuoteReadyAt 当日行情就绪时刻（东八区自 00:00 起）：在此之前不把今天算作缺失。
 	QuoteReadyAt time.Duration
+	// ExportRatePerMinute / ImportRatePerMinute 导出与导入按用户限频（次/分钟）。
+	// 计数包含失败尝试，防止新鲜令牌被盗后批量拖库或对口令暴力试错。
+	ExportRatePerMinute int
+	ImportRatePerMinute int
 }
+
+// 隐私导出/导入操作标识（限流桶键）。
+const (
+	privacyOpExport = "export"
+	privacyOpImport = "import"
+)
 
 // Service 账本业务服务。
 type Service struct {
@@ -67,6 +78,11 @@ type Service struct {
 	quotes  marketdata.Provider
 	symbols marketdata.SymbolSource
 	log     *zap.Logger
+
+	// 导出/导入滑动窗口限流状态（进程内；单实例部署）。
+	limitMu   sync.Mutex
+	exportOps map[string][]time.Time
+	importOps map[string][]time.Time
 }
 
 // New 创建服务。
@@ -86,13 +102,21 @@ func New(repo *repository.Repository, keys *security.Keys, opts Options) *Servic
 	if opts.QuoteReadyAt <= 0 {
 		opts.QuoteReadyAt = defaultQuoteReadyAt
 	}
+	if opts.ExportRatePerMinute <= 0 {
+		opts.ExportRatePerMinute = 1
+	}
+	if opts.ImportRatePerMinute <= 0 {
+		opts.ImportRatePerMinute = 1
+	}
 	return &Service{
-		repo:    repo,
-		keys:    keys,
-		opts:    opts,
-		now:     time.Now,
-		quotes:  marketdata.NewMock(),
-		symbols: marketdata.NewMockSymbolSource(),
+		repo:      repo,
+		keys:      keys,
+		opts:      opts,
+		now:       time.Now,
+		quotes:    marketdata.NewMock(),
+		symbols:   marketdata.NewMockSymbolSource(),
+		exportOps: map[string][]time.Time{},
+		importOps: map[string][]time.Time{},
 	}
 }
 
@@ -171,6 +195,31 @@ func (s *Service) ensureConsent(ctx context.Context, repo *repository.Repository
 	if consent == nil {
 		return bizerr.New(bizerr.CodeForbidden, "请先阅读并同意敏感个人信息处理告知")
 	}
+	return nil
+}
+
+// allowPrivacyOp 导出/导入按 owner 的滑动窗口限流：1 分钟内最多 opts 次数。
+// 计数包含失败尝试（口令错误、校验未通过等），限制暴力试错与批量拖库。
+func (s *Service) allowPrivacyOp(op, owner string) error {
+	limit := s.opts.ExportRatePerMinute
+	hits := &s.exportOps
+	if op == privacyOpImport {
+		limit, hits = s.opts.ImportRatePerMinute, &s.importOps
+	}
+	s.limitMu.Lock()
+	defer s.limitMu.Unlock()
+	now := s.now().UTC()
+	cutoff := now.Add(-time.Minute)
+	kept := (*hits)[owner][:0]
+	for _, at := range (*hits)[owner] {
+		if at.After(cutoff) {
+			kept = append(kept, at)
+		}
+	}
+	if len(kept) >= limit {
+		return bizerr.New(bizerr.CodeRateLimited, "操作过于频繁，请 1 分钟后再试")
+	}
+	(*hits)[owner] = append(kept, now)
 	return nil
 }
 

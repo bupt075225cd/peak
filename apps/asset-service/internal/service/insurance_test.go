@@ -238,10 +238,11 @@ func TestInsuranceExportImport(t *testing.T) {
 	if _, err := svc.CreateInsurancePolicy(ctx, owner, "t", in); err != nil {
 		t.Fatalf("create policy: %v", err)
 	}
-	raw, _, err := svc.Export(ctx, owner, "t")
+	raw, _, err := svc.Export(ctx, owner, "t", testExportPassphrase)
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
+	raw = decryptedExport(t, raw)
 	var payload ExportPayload
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		t.Fatalf("unmarshal: %v", err)
@@ -253,7 +254,7 @@ func TestInsuranceExportImport(t *testing.T) {
 	}
 
 	// 覆盖导入：清空旧数据并重新加密写入。
-	result, err := svc.Import(ctx, owner, "t", raw, ImportModeReplace)
+	result, err := svc.Import(ctx, owner, "t", raw, ImportModeReplace, testExportPassphrase)
 	if err != nil || result.InsurancePolicies != 1 {
 		t.Fatalf("import replace = %+v, %v", result, err)
 	}
@@ -269,7 +270,7 @@ func TestInsuranceExportImport(t *testing.T) {
 	}
 
 	// 追加导入：数量累加。
-	result, err = svc.Import(ctx, owner, "t", raw, ImportModeMerge)
+	result, err = svc.Import(ctx, owner, "t", raw, ImportModeMerge, testExportPassphrase)
 	if err != nil || result.InsurancePolicies != 1 {
 		t.Fatalf("import merge = %+v, %v", result, err)
 	}
@@ -286,7 +287,7 @@ func TestInsuranceExportImport(t *testing.T) {
 		}},
 	}
 	badRaw, _ := json.Marshal(bad)
-	if _, err := svc.Import(ctx, owner, "t", badRaw, ImportModeReplace); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+	if _, err := svc.Import(ctx, owner, "t", badRaw, ImportModeReplace, testExportPassphrase); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
 		t.Fatalf("bad import err = %v", err)
 	}
 }

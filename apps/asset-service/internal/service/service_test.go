@@ -15,6 +15,9 @@ import (
 	"peak/libs/security"
 )
 
+// testExportPassphrase 服务层测试共用的导出口令。
+const testExportPassphrase = "test-pass-123"
+
 func newService(t *testing.T) (*Service, *repository.Repository) {
 	t.Helper()
 	db, err := domain.OpenDB(domain.DialectSQLite, filepath.Join(t.TempDir(), "svc.db"), logger.Silent)
@@ -29,7 +32,9 @@ func newService(t *testing.T) (*Service, *repository.Repository) {
 		t.Fatalf("keys: %v", err)
 	}
 	repo := repository.New(db)
-	return New(repo, keys, Options{ReauthWindow: time.Minute, MaxItems: 3, DeletionGraceDays: 7}), repo
+	// 限流阈值放大，避免通用测试受导出/导入限频影响；专项测试单独构造服务。
+	return New(repo, keys, Options{ReauthWindow: time.Minute, MaxItems: 3, DeletionGraceDays: 7,
+		ExportRatePerMinute: 1000, ImportRatePerMinute: 1000}), repo
 }
 
 func consented(t *testing.T, svc *Service) (context.Context, string) {
@@ -531,12 +536,19 @@ func TestExportAndDeletion(t *testing.T) {
 		t.Fatalf("member: %v", err)
 	}
 
-	raw, filename, err := svc.Export(ctx, owner, "t")
+	raw, filename, err := svc.Export(ctx, owner, "t", testExportPassphrase)
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
-	if !strings.Contains(string(raw), "招商银行活期") || !strings.Contains(filename, "家庭资产账本") {
-		t.Fatalf("export payload/filename unexpected: %s / %s", filename, raw[:min(len(raw), 80)])
+	if !security.IsEncryptedExport(raw) || strings.Contains(string(raw), "招商银行活期") {
+		t.Fatalf("export must be an encrypted envelope without plaintext")
+	}
+	plain, err := security.OpenExportEnvelope(testExportPassphrase, raw)
+	if err != nil {
+		t.Fatalf("open envelope: %v", err)
+	}
+	if !strings.Contains(string(plain), "招商银行活期") || !strings.Contains(filename, "家庭资产账本") {
+		t.Fatalf("export payload/filename unexpected: %s / %s", filename, plain[:min(len(plain), 80)])
 	}
 	// 导出写入审计。
 	logs, _ := repo.ListAuditLogs(ctx, owner)
@@ -720,7 +732,7 @@ func TestSortItemsStableOnEqualTime(t *testing.T) {
 
 func TestExportWithoutConsent(t *testing.T) {
 	svc, _ := newService(t)
-	if _, _, err := svc.Export(context.Background(), svc.OwnerRef(77), "t"); bizerr.CodeOf(err) != bizerr.CodeForbidden {
+	if _, _, err := svc.Export(context.Background(), svc.OwnerRef(77), "t", testExportPassphrase); bizerr.CodeOf(err) != bizerr.CodeForbidden {
 		t.Fatalf("export without consent err = %v", err)
 	}
 }
@@ -807,5 +819,47 @@ func TestItemUpdatedAtSupportsDefaultCurrentAndHistoricalDates(t *testing.T) {
 		if _, err := svc.UpdateItem(ctx, owner, "t", historical.ID, UpdateInput{ItemInput: bad, Version: 3}); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
 			t.Fatalf("update updated_at %q err = %v, want invalid argument", raw, err)
 		}
+	}
+}
+
+// TestPrivacyRateLimit 导出/导入按 owner 滑动窗口限流：包含失败尝试、
+// 跨 owner 独立计数、时间窗口滚动后恢复。
+func TestPrivacyRateLimit(t *testing.T) {
+	svc, _ := newService(t)
+	svc.opts.ExportRatePerMinute = 2
+	svc.opts.ImportRatePerMinute = 1
+	svc.exportOps = map[string][]time.Time{}
+	svc.importOps = map[string][]time.Time{}
+	base := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	svc.now = func() time.Time { return base }
+	owner := svc.OwnerRef(42)
+
+	if err := svc.allowPrivacyOp(privacyOpExport, owner); err != nil {
+		t.Fatalf("first export: %v", err)
+	}
+	if err := svc.allowPrivacyOp(privacyOpExport, owner); err != nil {
+		t.Fatalf("second export: %v", err)
+	}
+	if err := svc.allowPrivacyOp(privacyOpExport, owner); bizerr.CodeOf(err) != bizerr.CodeRateLimited {
+		t.Fatalf("third export err = %v, want rate limited", err)
+	}
+
+	// 时间推进 1 分钟后窗口滚动，恢复可用。
+	base = base.Add(time.Minute)
+	if err := svc.allowPrivacyOp(privacyOpExport, owner); err != nil {
+		t.Fatalf("export after window: %v", err)
+	}
+
+	// 不同 owner 独立计数。
+	if err := svc.allowPrivacyOp(privacyOpExport, svc.OwnerRef(43)); err != nil {
+		t.Fatalf("other owner export: %v", err)
+	}
+
+	// 导入桶独立于导出桶。
+	if err := svc.allowPrivacyOp(privacyOpImport, owner); err != nil {
+		t.Fatalf("first import: %v", err)
+	}
+	if err := svc.allowPrivacyOp(privacyOpImport, owner); bizerr.CodeOf(err) != bizerr.CodeRateLimited {
+		t.Fatalf("second import err = %v, want rate limited", err)
 	}
 }

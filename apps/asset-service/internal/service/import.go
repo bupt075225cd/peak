@@ -94,10 +94,16 @@ type (
 
 // Import 从导出的 JSON 恢复账本数据。
 //
-// 导出文件为明文敏感数据，导入时使用当前用户的 DEK 重新加密并重算全部行 MAC，
-// 为每条记录生成新的 RowUID；ID、版本、时间戳与行 MAC 均不信任文件内容。
+// 新版导出文件为口令加密信封（需携带导出时设置的口令解密）；历史明文导出文件
+// 仍可直接导入（passphrase 忽略）。口令错误或文件损坏统一按参数错误拒绝，
+// 不区分具体原因，避免给暴力试错提供反馈。
+// 导入时使用当前用户的 DEK 重新加密并重算全部行 MAC，为每条记录生成新的
+// RowUID；ID、版本、时间戳与行 MAC 均不信任文件内容。
 // consent 与 audit 字段只读不导入，避免伪造同意留痕或审计链。
-func (s *Service) Import(ctx context.Context, owner, traceID string, raw []byte, mode string) (*ImportResult, error) {
+func (s *Service) Import(ctx context.Context, owner, traceID string, raw []byte, mode, passphrase string) (*ImportResult, error) {
+	if err := s.allowPrivacyOp(privacyOpImport, owner); err != nil {
+		return nil, err
+	}
 	if err := s.ensureConsent(ctx, s.repo, owner); err != nil {
 		return nil, err
 	}
@@ -110,6 +116,16 @@ func (s *Service) Import(ctx context.Context, owner, traceID string, raw []byte,
 	}
 	if len(strings.TrimSpace(string(raw))) == 0 {
 		return nil, bizerr.New(bizerr.CodeInvalidArgument, "导入文件为空")
+	}
+	if security.IsEncryptedExport(raw) {
+		if len(strings.TrimSpace(passphrase)) == 0 {
+			return nil, bizerr.New(bizerr.CodeInvalidArgument, "该导出文件已加密，请输入导出时设置的口令")
+		}
+		plain, err := security.OpenExportEnvelope(passphrase, raw)
+		if err != nil {
+			return nil, bizerr.New(bizerr.CodeInvalidArgument, "导出口令错误或文件已损坏")
+		}
+		raw = plain
 	}
 	var payload ExportPayload
 	if err := json.Unmarshal(raw, &payload); err != nil {

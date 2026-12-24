@@ -5,6 +5,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"io"
 	"net/url"
 	"strconv"
@@ -51,7 +52,7 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 		h.registerCashflowRoutes(api)
 		api.GET("/privacy/consent", h.consentStatus)
 		api.POST("/privacy/consent", h.acceptConsent)
-		api.GET("/privacy/export", h.export)
+		api.POST("/privacy/export", h.export)
 		api.POST("/privacy/import", h.importData)
 		api.GET("/privacy/deletion", h.deletionStatus)
 		api.POST("/privacy/deletion", h.requestDeletion)
@@ -307,7 +308,12 @@ func (h *Handler) acceptConsent(c *gin.Context) {
 	httpx.OK(c, view)
 }
 
-// export 全量导出：含明文资产数据，要求新鲜令牌（重认证）。
+// exportRequest 导出请求：口令经请求体传入，不进 URL/查询串，避免经访问日志泄露。
+type exportRequest struct {
+	Passphrase string `json:"passphrase"`
+}
+
+// export 全量导出：内容为口令加密的信封文件（用户自持密文），要求新鲜令牌（重认证）。
 func (h *Handler) export(c *gin.Context) {
 	owner, ok := h.owner(c)
 	if !ok {
@@ -317,7 +323,12 @@ func (h *Handler) export(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	payload, filename, err := h.svc.Export(c.Request.Context(), owner, traceID(c))
+	var body exportRequest
+	if err := c.ShouldBindJSON(&body); err != nil {
+		httpx.Fail(c, errors.New(errors.CodeInvalidArgument, "请提供导出口令"))
+		return
+	}
+	payload, filename, err := h.svc.Export(c.Request.Context(), owner, traceID(c), body.Passphrase)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -326,10 +337,19 @@ func (h *Handler) export(c *gin.Context) {
 	c.Data(200, "application/json; charset=utf-8", payload)
 }
 
-// maxImportBytes 导入 JSON 大小上限（导出文件为明文 JSON，正常远小于该值）。
+// 导入 JSON 大小上限（导出文件为加密信封 JSON，正常远小于该值）。
 const maxImportBytes = 20 << 20
 
+// importRequest 导入请求：payload 为导出文件内容（加密信封或历史明文导出），
+// 口令放请求体而不是查询串，避免进入访问日志。
+type importRequest struct {
+	Passphrase string          `json:"passphrase"`
+	Payload    json.RawMessage `json:"payload"`
+}
+
 // importData 从导出 JSON 恢复账本：涉及敏感数据写入，要求新鲜令牌（重认证）。
+// 兼容两种请求形态：{"passphrase":..., "payload":...} 包装体，或直接以导出
+// 文件内容作为请求体（历史客户端 / 历史明文文件）。
 func (h *Handler) importData(c *gin.Context) {
 	owner, ok := h.owner(c)
 	if !ok {
@@ -348,7 +368,12 @@ func (h *Handler) importData(c *gin.Context) {
 		httpx.Fail(c, errors.New(errors.CodeInvalidArgument, "导入文件过大"))
 		return
 	}
-	result, err := h.svc.Import(c.Request.Context(), owner, traceID(c), raw, c.Query("mode"))
+	payload := raw
+	var req importRequest
+	if jsonErr := json.Unmarshal(raw, &req); jsonErr == nil && req.Payload != nil {
+		payload = req.Payload
+	}
+	result, err := h.svc.Import(c.Request.Context(), owner, traceID(c), payload, c.Query("mode"), req.Passphrase)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

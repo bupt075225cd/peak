@@ -23,6 +23,7 @@ import {
   getReturns,
   getSummary,
   importLedger,
+  isEncryptedExportFile,
   isReauthRequired,
   listCashFlows,
   listItems,
@@ -241,14 +242,18 @@ describe('隐私接口', () => {
     expect(httpPost).toHaveBeenCalledWith('/ledger/privacy/consent', { policy_version: 'v1' })
   })
 
-  it('导出返回 blob 与文件名', async () => {
-    httpGet.mockResolvedValueOnce({
+  it('导出以 POST 传导出口令，返回 blob 与文件名', async () => {
+    httpPost.mockResolvedValueOnce({
       data: new Blob(['{}']),
       headers: { 'content-disposition': "attachment; filename*=UTF-8''%E5%AE%B6%E5%BA%AD%E8%B4%A6%E6%9C%AC.json" },
     })
-    const result = await exportLedger()
+    const result = await exportLedger('test-pass-123')
     expect(result.filename).toBe('家庭账本.json')
     expect(result.blob.size).toBeGreaterThan(0)
+    expect(httpPost).toHaveBeenCalledWith('/ledger/privacy/export', { passphrase: 'test-pass-123' }, {
+      responseType: 'blob',
+      timeout: 60000,
+    })
   })
 
   it('导入恢复提交解析后的 JSON 与模式参数', async () => {
@@ -263,19 +268,28 @@ describe('隐私接口', () => {
       cashflow_entries: 0,
     }
     httpPost.mockResolvedValueOnce(ok(result))
-    await expect(importLedger('{"exported_at":"2026-03-15T00:00:00Z","items":[]}', 'replace')).resolves.toEqual(result)
+    await expect(importLedger('{"exported_at":"2026-03-15T00:00:00Z","items":[]}', '', 'replace')).resolves.toEqual(result)
     expect(httpPost).toHaveBeenCalledWith(
       '/ledger/privacy/import',
-      { exported_at: '2026-03-15T00:00:00Z', items: [] },
+      { passphrase: '', payload: { exported_at: '2026-03-15T00:00:00Z', items: [] } },
       { params: { mode: 'replace' }, timeout: 60000 },
     )
   })
 
   it('导入文件不是有效 JSON 时返回明确错误', async () => {
-    await expect(importLedger('{bad')).rejects.toMatchObject({
+    await expect(importLedger('{bad', '')).rejects.toMatchObject({
       response: { status: 400, data: { message: '导入文件不是有效的 JSON 文件' } },
     })
     expect(httpPost).not.toHaveBeenCalled()
+  })
+
+  it('isEncryptedExportFile 仅对加密信封返回 true', () => {
+    expect(
+      isEncryptedExportFile('{"format":"peak-ledger-export-encrypted","v":1,"kdf":"argon2id"}'),
+    ).toBe(true)
+    expect(isEncryptedExportFile('{"format":"other-format"}')).toBe(false)
+    expect(isEncryptedExportFile('{"exported_at":"2026-03-15T00:00:00Z","items":[]}')).toBe(false)
+    expect(isEncryptedExportFile('not json')).toBe(false)
   })
 
   it('注销状态查询、申请、撤销与立即清除', async () => {

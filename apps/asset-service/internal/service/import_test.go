@@ -10,7 +10,18 @@ import (
 
 	"peak/libs/domain"
 	bizerr "peak/libs/errors"
+	"peak/libs/security"
 )
+
+// decryptedExport 解出导出信封的明文载荷，供测试编辑后按历史明文形态重新导入。
+func decryptedExport(t *testing.T, raw []byte) []byte {
+	t.Helper()
+	plain, err := security.OpenExportEnvelope(testExportPassphrase, raw)
+	if err != nil {
+		t.Fatalf("open envelope: %v", err)
+	}
+	return plain
+}
 
 func seedFullLedger(t *testing.T, svc *Service, ctx context.Context, owner string) (*ItemView, *MemberView, *CashflowItemView, *CashflowEntryView) {
 	t.Helper()
@@ -92,10 +103,11 @@ func TestImportReplaceRoundTripAndSnapshots(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("entry: %v", err)
 	}
-	raw, _, err := svc.Export(ctx, owner, "t")
+	raw, _, err := svc.Export(ctx, owner, "t", testExportPassphrase)
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
+	raw = decryptedExport(t, raw)
 
 	// 篡改导出文件中的当月快照：导入后应以条目重算结果为准。
 	var payload ExportPayload
@@ -122,7 +134,7 @@ func TestImportReplaceRoundTripAndSnapshots(t *testing.T) {
 		t.Fatalf("extra member: %v", err)
 	}
 
-	result, err := svc.Import(ctx, owner, "t", importRaw, ImportModeReplace)
+	result, err := svc.Import(ctx, owner, "t", importRaw, ImportModeReplace, testExportPassphrase)
 	if err != nil {
 		t.Fatalf("import: %v", err)
 	}
@@ -232,12 +244,13 @@ func TestImportMergeAndDanglingMember(t *testing.T) {
 		t.Fatalf("owner1 item: %v", err)
 	}
 	seedFullLedger(t, svc, ctx, owner2)
-	raw, _, err := svc.Export(ctx, owner2, "t")
+	raw, _, err := svc.Export(ctx, owner2, "t", testExportPassphrase)
 	if err != nil {
 		t.Fatalf("export owner2: %v", err)
 	}
+	raw = decryptedExport(t, raw)
 
-	result, err := svc.Import(ctx, owner1, "t", raw, ImportModeMerge)
+	result, err := svc.Import(ctx, owner1, "t", raw, ImportModeMerge, testExportPassphrase)
 	if err != nil {
 		t.Fatalf("merge import: %v", err)
 	}
@@ -283,7 +296,7 @@ func TestImportMergeAndDanglingMember(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	if _, err := svc.Import(ctx, owner1, "t", edited, ImportModeReplace); err != nil {
+	if _, err := svc.Import(ctx, owner1, "t", edited, ImportModeReplace, testExportPassphrase); err != nil {
 		t.Fatalf("replace import: %v", err)
 	}
 	items, err = svc.ListItems(ctx, owner1, ItemFilter{})
@@ -309,7 +322,7 @@ func TestImportMergeAndDanglingMember(t *testing.T) {
 	if _, err := svc.CreateItem(ctx, owner1, "t", validInput()); err != nil {
 		t.Fatalf("third item: %v", err)
 	}
-	if _, err := svc.Import(ctx, owner1, "t", raw, ImportModeMerge); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+	if _, err := svc.Import(ctx, owner1, "t", raw, ImportModeMerge, testExportPassphrase); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
 		t.Fatalf("merge over item limit err = %v", err)
 	}
 	items, err = svc.ListItems(ctx, owner1, ItemFilter{})
@@ -323,23 +336,24 @@ func TestImportValidationCases(t *testing.T) {
 	fixedCashflowNow(svc, "2026-03-15 12:00")
 	ctx, owner := consented(t, svc)
 	seedFullLedger(t, svc, ctx, owner)
-	raw, _, err := svc.Export(ctx, owner, "t")
+	raw, _, err := svc.Export(ctx, owner, "t", testExportPassphrase)
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
+	raw = decryptedExport(t, raw)
 
 	// 未同意处理告知的用户不能导入。
 	other := svc.OwnerRef(50)
-	if _, err := svc.Import(ctx, other, "t", raw, ImportModeReplace); bizerr.CodeOf(err) != bizerr.CodeForbidden {
+	if _, err := svc.Import(ctx, other, "t", raw, ImportModeReplace, testExportPassphrase); bizerr.CodeOf(err) != bizerr.CodeForbidden {
 		t.Fatalf("import without consent err = %v", err)
 	}
-	if _, err := svc.Import(ctx, owner, "t", raw, "weird"); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+	if _, err := svc.Import(ctx, owner, "t", raw, "weird", testExportPassphrase); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
 		t.Fatalf("bad mode err = %v", err)
 	}
-	if _, err := svc.Import(ctx, owner, "t", []byte("  "), ImportModeReplace); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+	if _, err := svc.Import(ctx, owner, "t", []byte("  "), ImportModeReplace, testExportPassphrase); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
 		t.Fatalf("empty body err = %v", err)
 	}
-	if _, err := svc.Import(ctx, owner, "t", []byte("{"), ImportModeReplace); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+	if _, err := svc.Import(ctx, owner, "t", []byte("{"), ImportModeReplace, testExportPassphrase); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
 		t.Fatalf("bad json err = %v", err)
 	}
 
@@ -427,7 +441,7 @@ func TestImportValidationCases(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s marshal: %v", tc.name, err)
 		}
-		if _, err := svc.Import(ctx, owner, "t", edited, ImportModeReplace); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+		if _, err := svc.Import(ctx, owner, "t", edited, ImportModeReplace, testExportPassphrase); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
 			t.Fatalf("%s err = %v, want invalid argument", tc.name, err)
 		}
 	}
@@ -437,13 +451,13 @@ func TestImportValidationCases(t *testing.T) {
 	p := basePayload()
 	p.Valuations = append(p.Valuations, p.Valuations[0], p.Valuations[0])
 	edited, _ := json.Marshal(p)
-	if _, err := svc.Import(ctx, owner, "t", edited, ImportModeReplace); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+	if _, err := svc.Import(ctx, owner, "t", edited, ImportModeReplace, testExportPassphrase); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
 		t.Fatalf("valuation limit err = %v", err)
 	}
 	p = basePayload()
 	p.CashFlows = append(p.CashFlows, p.CashFlows[0], p.CashFlows[0])
 	edited, _ = json.Marshal(p)
-	if _, err := svc.Import(ctx, owner, "t", edited, ImportModeReplace); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+	if _, err := svc.Import(ctx, owner, "t", edited, ImportModeReplace, testExportPassphrase); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
 		t.Fatalf("cashflow limit err = %v", err)
 	}
 	svc.opts.MaxReturnRecords = 5000
@@ -551,10 +565,11 @@ func TestImportFullRestoreIncludesPortfolioAndHistoricalSnapshots(t *testing.T) 
 		t.Fatalf("interest adjustment: %v", err)
 	}
 
-	raw, _, err := svc.Export(ctx, owner, "t")
+	raw, _, err := svc.Export(ctx, owner, "t", testExportPassphrase)
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
+	raw = decryptedExport(t, raw)
 	var payload ExportPayload
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		t.Fatalf("unmarshal export: %v", err)
@@ -604,7 +619,7 @@ func TestImportFullRestoreIncludesPortfolioAndHistoricalSnapshots(t *testing.T) 
 		t.Fatalf("extra item: %v", err)
 	}
 
-	result, err := svc.Import(ctx, owner, "t", raw, ImportModeReplace)
+	result, err := svc.Import(ctx, owner, "t", raw, ImportModeReplace, testExportPassphrase)
 	if err != nil {
 		t.Fatalf("import: %v", err)
 	}
@@ -818,12 +833,12 @@ func TestImportMergeMapsExistingPortfolioAssets(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("owner2 adjustment: %v", err)
 	}
-	raw, _, err := svc.Export(ctx, owner2, "t")
+	raw, _, err := svc.Export(ctx, owner2, "t", testExportPassphrase)
 	if err != nil {
 		t.Fatalf("owner2 export: %v", err)
 	}
 
-	result, err := svc.Import(ctx, owner1, "t", raw, ImportModeMerge)
+	result, err := svc.Import(ctx, owner1, "t", raw, ImportModeMerge, testExportPassphrase)
 	if err != nil {
 		t.Fatalf("merge import: %v", err)
 	}
@@ -901,10 +916,11 @@ func TestImportPortfolioValidationAndLimits(t *testing.T) {
 	if _, err := svc.CashflowSummary(ctx, owner, "2026"); err != nil {
 		t.Fatalf("cashflow summary: %v", err)
 	}
-	raw, _, err := svc.Export(ctx, owner, "t")
+	raw, _, err := svc.Export(ctx, owner, "t", testExportPassphrase)
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
+	raw = decryptedExport(t, raw)
 
 	cases := []struct {
 		name   string
@@ -1012,7 +1028,7 @@ func TestImportPortfolioValidationAndLimits(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s marshal: %v", tc.name, err)
 		}
-		if _, err := svc.Import(ctx, owner, "t", edited, ImportModeReplace); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+		if _, err := svc.Import(ctx, owner, "t", edited, ImportModeReplace, testExportPassphrase); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
 			t.Fatalf("%s err = %v, want invalid argument", tc.name, err)
 		}
 	}
@@ -1021,7 +1037,7 @@ func TestImportPortfolioValidationAndLimits(t *testing.T) {
 	svc.opts.MaxReturnRecords = 1
 	p := basePayload()
 	p.Trades = append(p.Trades, p.Trades[0])
-	if _, err := svc.Import(ctx, owner, "t", mustJSON(t, p), ImportModeReplace); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+	if _, err := svc.Import(ctx, owner, "t", mustJSON(t, p), ImportModeReplace, testExportPassphrase); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
 		t.Fatalf("trade limit err = %v", err)
 	}
 	svc.opts.MaxReturnRecords = 5000
@@ -1045,12 +1061,12 @@ func TestImportPortfolioValidationAndLimits(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("other trade: %v", err)
 	}
-	otherRaw, _, err := svc.Export(ctx, other, "t")
+	otherRaw, _, err := svc.Export(ctx, other, "t", testExportPassphrase)
 	if err != nil {
 		t.Fatalf("other export: %v", err)
 	}
 	svc.opts.MaxReturnRecords = 1
-	if _, err := svc.Import(ctx, owner, "t", otherRaw, ImportModeMerge); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+	if _, err := svc.Import(ctx, owner, "t", otherRaw, ImportModeMerge, testExportPassphrase); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
 		t.Fatalf("merge trade limit err = %v", err)
 	}
 	svc.opts.MaxReturnRecords = 5000
@@ -1108,10 +1124,11 @@ func TestImportDanglingMemberForPortfolioAndInsurance(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("insurance: %v", err)
 	}
-	raw, _, err := svc.Export(ctx, owner, "t")
+	raw, _, err := svc.Export(ctx, owner, "t", testExportPassphrase)
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
+	raw = decryptedExport(t, raw)
 	var payload ExportPayload
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		t.Fatalf("unmarshal: %v", err)
@@ -1124,7 +1141,7 @@ func TestImportDanglingMemberForPortfolioAndInsurance(t *testing.T) {
 	payload.InsurancePolicies[0].MemberID = &danglingID
 	payload.InsurancePolicies[0].InsuredName = "已删除成员"
 
-	if _, err := svc.Import(ctx, owner, "t", mustJSON(t, payload), ImportModeReplace); err != nil {
+	if _, err := svc.Import(ctx, owner, "t", mustJSON(t, payload), ImportModeReplace, testExportPassphrase); err != nil {
 		t.Fatalf("import with dangling members: %v", err)
 	}
 	trades, err := svc.ListTrades(ctx, owner)
@@ -1140,5 +1157,61 @@ func TestImportDanglingMemberForPortfolioAndInsurance(t *testing.T) {
 	if err != nil || len(policies) != 1 || policies[0].MemberID != nil ||
 		policies[0].InsuredName != "已删除成员" {
 		t.Fatalf("restored dangling policy = %+v, %v", policies, err)
+	}
+}
+
+// TestExportEnvelopeAndImportPassphrase 验证导出文件为口令加密信封、导入按口令
+// 解密恢复，且错误/缺失口令与历史明文文件的兼容行为。
+func TestExportEnvelopeAndImportPassphrase(t *testing.T) {
+	svc, _ := newService(t)
+	ctx, owner := consented(t, svc)
+	if _, err := svc.CreateItem(ctx, owner, "t", validInput()); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	raw, _, err := svc.Export(ctx, owner, "t", testExportPassphrase)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if !security.IsEncryptedExport(raw) || strings.Contains(string(raw), "招商银行活期") {
+		t.Fatal("export must be an encrypted envelope without plaintext")
+	}
+
+	if _, err := svc.CreateItem(ctx, owner, "t", ItemInput{
+		Name: "多余资产", Category: domain.LedgerCategoryLiquid, SubType: "bank_current",
+		AmountCents: 1_000, Currency: domain.LedgerCurrencyCNY, RiskType: domain.LedgerRiskCash,
+	}); err != nil {
+		t.Fatalf("extra item: %v", err)
+	}
+
+	// 正确口令可完整恢复。
+	result, err := svc.Import(ctx, owner, "t", raw, ImportModeReplace, testExportPassphrase)
+	if err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	if result.Items != 1 {
+		t.Fatalf("import result = %+v", result)
+	}
+
+	// 错误口令与缺失口令统一按参数错误拒绝，不区分具体原因。
+	if _, err := svc.Import(ctx, owner, "t", raw, ImportModeReplace, "wrong-pass-999"); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+		t.Fatalf("wrong passphrase err = %v", err)
+	}
+	if _, err := svc.Import(ctx, owner, "t", raw, ImportModeReplace, ""); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+		t.Fatalf("missing passphrase err = %v", err)
+	}
+
+	// 历史明文导出文件仍可直接导入（passphrase 忽略）。
+	plain, err := security.OpenExportEnvelope(testExportPassphrase, raw)
+	if err != nil {
+		t.Fatalf("open envelope: %v", err)
+	}
+	if _, err := svc.Import(ctx, owner, "t", plain, ImportModeReplace, ""); err != nil {
+		t.Fatalf("legacy plaintext import: %v", err)
+	}
+
+	// 弱口令导出直接拒绝。
+	if _, _, err := svc.Export(ctx, owner, "t", "short"); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+		t.Fatalf("weak passphrase export err = %v", err)
 	}
 }

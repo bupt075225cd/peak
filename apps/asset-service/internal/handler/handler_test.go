@@ -44,6 +44,8 @@ func setup(t *testing.T) *env {
 	}
 	svc := service.New(repository.New(db), keys, service.Options{
 		ReauthWindow: 5 * time.Minute, MaxItems: 20, DeletionGraceDays: 7,
+		// 限流阈值放大，避免通用测试受导出/导入限频影响。
+		ExportRatePerMinute: 1000, ImportRatePerMinute: 1000,
 	})
 	// 测试字典：生产环境由东方财富检索结果按需缓存，不再内置种子。
 	seed := []domain.MarketSymbol{
@@ -371,28 +373,36 @@ func TestCrossUserAccessIsNotFound(t *testing.T) {
 	}
 }
 
+// testExportPassphrase 处理器测试共用的导出口令。
+const testExportPassphrase = "test-pass-123"
+
 func TestExportRequiresFreshToken(t *testing.T) {
 	e := setup(t)
 	e.consent(t, 6)
 	e.createItem(t, 6, "基金账户", 900_000)
 
-	w, resp := e.call(t, http.MethodGet, "/api/ledger/privacy/export", 6, "", nil)
+	body := map[string]string{"passphrase": testExportPassphrase}
+	w, resp := e.call(t, http.MethodPost, "/api/ledger/privacy/export", 6, "", body)
 	if w.Code != http.StatusPreconditionRequired || resp.Code != 1007 {
 		t.Fatalf("export without iat = %d/%d, want 428/1007", w.Code, resp.Code)
 	}
 	// 过期令牌同样拒绝。
 	stale := strconv.FormatInt(time.Now().Add(-time.Hour).Unix(), 10)
-	w, _ = e.call(t, http.MethodGet, "/api/ledger/privacy/export", 6, stale, nil)
+	w, _ = e.call(t, http.MethodPost, "/api/ledger/privacy/export", 6, stale, body)
 	if w.Code != http.StatusPreconditionRequired {
 		t.Fatalf("export with stale iat = %d, want 428", w.Code)
 	}
 
-	w, _ = e.call(t, http.MethodGet, "/api/ledger/privacy/export", 6, nowIat(), nil)
+	w, _ = e.call(t, http.MethodPost, "/api/ledger/privacy/export", 6, nowIat(), body)
 	if w.Code != http.StatusOK {
 		t.Fatalf("export = %d %s", w.Code, w.Body.String())
 	}
-	if !strings.Contains(w.Body.String(), "900000") {
-		t.Fatal("export should contain amount as cents")
+	// 导出内容必须是加密信封：不含金额与名称明文。
+	if !security.IsEncryptedExport(w.Body.Bytes()) {
+		t.Fatal("export must be an encrypted envelope")
+	}
+	if strings.Contains(w.Body.String(), "900000") || strings.Contains(w.Body.String(), "基金账户") {
+		t.Fatal("export must not contain plaintext")
 	}
 	if disposition := w.Header().Get("Content-Disposition"); !strings.Contains(disposition, "attachment") {
 		t.Fatalf("unexpected disposition: %q", disposition)
@@ -404,27 +414,32 @@ func TestImportRequiresFreshTokenAndRestores(t *testing.T) {
 	e.consent(t, 9)
 	e.createItem(t, 9, "基金账户", 900_000)
 
-	w, _ := e.call(t, http.MethodGet, "/api/ledger/privacy/export", 9, nowIat(), nil)
+	w, _ := e.call(t, http.MethodPost, "/api/ledger/privacy/export", 9, nowIat(),
+		map[string]string{"passphrase": testExportPassphrase})
 	if w.Code != http.StatusOK {
 		t.Fatalf("export = %d %s", w.Code, w.Body.String())
 	}
 	exportRaw := append([]byte(nil), w.Body.Bytes()...)
+	importBody := map[string]any{
+		"passphrase": testExportPassphrase,
+		"payload":    json.RawMessage(exportRaw),
+	}
 
-	w, resp := e.call(t, http.MethodPost, "/api/ledger/privacy/import", 9, "", json.RawMessage(exportRaw))
+	w, resp := e.call(t, http.MethodPost, "/api/ledger/privacy/import", 9, "", importBody)
 	if w.Code != http.StatusPreconditionRequired || resp.Code != 1007 {
 		t.Fatalf("import without iat = %d/%d, want 428/1007", w.Code, resp.Code)
 	}
 	stale := strconv.FormatInt(time.Now().Add(-time.Hour).Unix(), 10)
-	w, _ = e.call(t, http.MethodPost, "/api/ledger/privacy/import", 9, stale, json.RawMessage(exportRaw))
+	w, _ = e.call(t, http.MethodPost, "/api/ledger/privacy/import", 9, stale, importBody)
 	if w.Code != http.StatusPreconditionRequired {
 		t.Fatalf("import with stale iat = %d, want 428", w.Code)
 	}
-	w, _ = e.call(t, http.MethodPost, "/api/ledger/privacy/import?mode=bad", 9, nowIat(), json.RawMessage(exportRaw))
+	w, _ = e.call(t, http.MethodPost, "/api/ledger/privacy/import?mode=bad", 9, nowIat(), importBody)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("import bad mode = %d, want 400", w.Code)
 	}
 	// 未同意告知的其他用户不能借用导出文件导入。
-	w, _ = e.call(t, http.MethodPost, "/api/ledger/privacy/import", 10, nowIat(), json.RawMessage(exportRaw))
+	w, _ = e.call(t, http.MethodPost, "/api/ledger/privacy/import", 10, nowIat(), importBody)
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("import without consent = %d, want 403", w.Code)
 	}
@@ -432,9 +447,17 @@ func TestImportRequiresFreshTokenAndRestores(t *testing.T) {
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("import invalid payload = %d, want 400", w.Code)
 	}
+	// 错误口令统一按参数错误拒绝。
+	w, _ = e.call(t, http.MethodPost, "/api/ledger/privacy/import", 9, nowIat(), map[string]any{
+		"passphrase": "wrong-pass-999",
+		"payload":    json.RawMessage(exportRaw),
+	})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("import wrong passphrase = %d, want 400", w.Code)
+	}
 
 	e.createItem(t, 9, "多余资产", 100_000)
-	w, resp = e.call(t, http.MethodPost, "/api/ledger/privacy/import?mode=replace", 9, nowIat(), json.RawMessage(exportRaw))
+	w, resp = e.call(t, http.MethodPost, "/api/ledger/privacy/import?mode=replace", 9, nowIat(), importBody)
 	if w.Code != http.StatusOK {
 		t.Fatalf("import = %d %s", w.Code, w.Body.String())
 	}

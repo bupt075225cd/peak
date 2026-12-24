@@ -95,13 +95,23 @@ describe('LedgerSettingsDialog.vue 设置', () => {
     expect(getDeletion).not.toHaveBeenCalled()
   })
 
-  it('导出遇到 428 时弹出重认证，验证成功后自动重试', async () => {
+  it('导出需先设置口令，确认后带口令导出；遇到 428 时弹出重认证并自动重试', async () => {
     exportLedger.mockRejectedValueOnce({ response: { status: 428 } })
     const wrapper = mountDialog()
     await flushPromises()
 
     await wrapper.find('[data-test="export-data"]').trigger('click')
     await flushPromises()
+    expect(exportLedger).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="passphrase-dialog"]').exists()).toBe(true)
+
+    const inputs = wrapper.findAll('input[type="password"]')
+    await inputs[0].setValue('export-pass-123')
+    await inputs[1].setValue('export-pass-123')
+    await wrapper.find('[data-test="passphrase-confirm"]').trigger('click')
+    await flushPromises()
+    expect(exportLedger).toHaveBeenCalledTimes(1)
+    expect(exportLedger).toHaveBeenCalledWith('export-pass-123')
     expect(wrapper.text()).toContain('重新验证身份')
 
     await wrapper.findComponent(ReauthDialog).vm.$emit('success')
@@ -111,6 +121,25 @@ describe('LedgerSettingsDialog.vue 设置', () => {
     expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), '账本.json')
   })
 
+  it('导出口令过短或两次不一致时禁止提交', async () => {
+    const wrapper = mountDialog()
+    await flushPromises()
+
+    await wrapper.find('[data-test="export-data"]').trigger('click')
+    await flushPromises()
+    const inputs = wrapper.findAll('input[type="password"]')
+    await inputs[0].setValue('short')
+    await inputs[1].setValue('short')
+    expect(wrapper.find('[data-test="passphrase-confirm"]').attributes('disabled')).toBeDefined()
+
+    await inputs[0].setValue('export-pass-123')
+    await inputs[1].setValue('other-pass-999')
+    expect(wrapper.find('[data-test="passphrase-confirm"]').attributes('disabled')).toBeDefined()
+
+    await inputs[1].setValue('export-pass-123')
+    expect(wrapper.find('[data-test="passphrase-confirm"]').attributes('disabled')).toBeUndefined()
+  })
+
   it('导出失败时展示错误信息', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     exportLedger.mockRejectedValueOnce({ response: { data: { message: '导出服务暂不可用' } } })
@@ -118,6 +147,11 @@ describe('LedgerSettingsDialog.vue 设置', () => {
     await flushPromises()
 
     await wrapper.find('[data-test="export-data"]').trigger('click')
+    await flushPromises()
+    const inputs = wrapper.findAll('input[type="password"]')
+    await inputs[0].setValue('export-pass-123')
+    await inputs[1].setValue('export-pass-123')
+    await wrapper.find('[data-test="passphrase-confirm"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.find('[data-test="settings-error"]').text()).toContain('导出服务暂不可用')
@@ -140,12 +174,34 @@ describe('LedgerSettingsDialog.vue 设置', () => {
     await wrapper.find('[data-test="confirm-action"]').trigger('click')
     await flushPromises()
 
-    expect(importLedger).toHaveBeenCalledWith(raw, 'replace')
+    expect(importLedger).toHaveBeenCalledWith(raw, '', 'replace')
     expect(wrapper.emitted('imported')).toHaveLength(1)
     expect(wrapper.find('[data-test="import-notice"]').text()).toContain('已恢复 2 条资产记录')
     expect(wrapper.find('[data-test="import-notice"]').text()).toContain('3 只投资资产')
     expect(wrapper.find('[data-test="import-notice"]').text()).toContain('2 笔交易')
     expect(wrapper.text()).not.toContain('导入并恢复账本？')
+  })
+
+  it('导入加密信封文件时先要求口令，确认后带口令导入', async () => {
+    const wrapper = mountDialog()
+    await flushPromises()
+    const encrypted =
+      '{"format":"peak-ledger-export-encrypted","v":1,"kdf":"argon2id","salt":"AA==","time":3,"memory_kib":65536,"threads":2,"ciphertext":"AAAAAAAAAAAAAAAA"}'
+    const file = { name: '家庭资产账本-导出-20260315.json', text: async () => encrypted } as unknown as File
+    await pickImportFile(wrapper, file)
+    await flushPromises()
+
+    await wrapper.find('[data-test="confirm-action"]').trigger('click')
+    await flushPromises()
+    expect(importLedger).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('输入导出口令')
+
+    await wrapper.find('[data-test="import-passphrase-input"]').setValue('export-pass-123')
+    await wrapper.find('[data-test="passphrase-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(importLedger).toHaveBeenCalledWith(encrypted, 'export-pass-123', 'replace')
+    expect(wrapper.emitted('imported')).toHaveLength(1)
   })
 
   it('导入遇到 428 时弹出重认证，验证成功后自动重试并通知刷新', async () => {

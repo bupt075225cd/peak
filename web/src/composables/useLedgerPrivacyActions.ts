@@ -63,16 +63,16 @@ export function useLedgerPrivacyActions(options: PrivacyActionOptions = {}) {
     if (retry) await retry()
   }
 
-  async function handleExport(): Promise<void> {
+  async function handleExport(passphrase: string): Promise<void> {
     if (exporting.value) return
     exporting.value = true
     error.value = ''
     try {
-      const { blob, filename } = await exportLedger()
+      const { blob, filename } = await exportLedger(passphrase)
       downloadBlob(blob, filename)
     } catch (err) {
       if (isReauthRequired(err)) {
-        requireReauth('导出全部数据', handleExport)
+        requireReauth('导出全部数据', () => handleExport(passphrase))
         return
       }
       console.error('导出账本失败', err)
@@ -82,13 +82,13 @@ export function useLedgerPrivacyActions(options: PrivacyActionOptions = {}) {
     }
   }
 
-  async function handleImport(raw: string, mode: LedgerImportMode = 'replace'): Promise<void> {
+  async function handleImport(raw: string, passphrase: string, mode: LedgerImportMode = 'replace'): Promise<void> {
     if (importing.value) return
     importing.value = true
     importError.value = ''
     importNotice.value = ''
     try {
-      const result = await importLedger(raw, mode)
+      const result = await importLedger(raw, passphrase, mode)
       importNotice.value =
         `已恢复 ${result.items} 条资产记录、${result.members} 位成员、${result.snapshots} 条快照、` +
         `${result.portfolio_assets ?? 0} 只投资资产、${result.trades ?? 0} 笔交易、` +
@@ -96,7 +96,7 @@ export function useLedgerPrivacyActions(options: PrivacyActionOptions = {}) {
       await options.onImported?.()
     } catch (err) {
       if (isReauthRequired(err)) {
-        requireReauth('导入恢复账本', () => handleImport(raw, mode))
+        requireReauth('导入恢复账本', () => handleImport(raw, passphrase, mode))
         return
       }
       console.error('导入账本失败', err)
