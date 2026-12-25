@@ -553,8 +553,10 @@ describe('LedgerCashflow.vue 追踪页', () => {
       (wrapper.findComponent(CashflowTrendChart).props('points') as {
         month: string
         fixedExpenseCents: number | null
+        mortgageCents: number | null
       }[]).find((point) => point.month === currentMonth)
     expect(trendPoint()?.fixedExpenseCents).toBe(500_000)
+    expect(trendPoint()?.mortgageCents).toBe(500_000)
 
     await wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`).trigger('click')
     await flushPromises()
@@ -571,6 +573,32 @@ describe('LedgerCashflow.vue 追踪页', () => {
       version: 2,
     })
     expect(trendPoint()?.fixedExpenseCents).toBe(43_210)
+    expect(trendPoint()?.mortgageCents).toBe(43_210)
+  })
+
+  it('趋势图房贷序列优先使用月度房贷记录，未记录月份按预算回退', async () => {
+    const recordedMonth = `${year}-02`
+    const fallbackMonth = `${year}-03`
+    const mortgageRecord = entryFixture({
+      id: 54,
+      item_id: mortgageItem.id,
+      direction: 'expense',
+      month: recordedMonth,
+      amount_cents: 450_000,
+      note: '自动生成',
+    })
+    getCashflow.mockImplementation(async (requested: string) =>
+      requested === year ? summaryFixture([mortgageRecord]) : summaryFixture([], requested),
+    )
+    const wrapper = await mountView()
+    const points = wrapper.findComponent(CashflowTrendChart).props('points') as {
+      month: string
+      mortgageCents: number | null
+    }[]
+    const byMonth = new Map(points.map((point) => [point.month, point]))
+
+    expect(byMonth.get(recordedMonth)?.mortgageCents).toBe(450_000)
+    expect(byMonth.get(fallbackMonth)?.mortgageCents).toBe(500_000)
   })
 
   it('手动更新自动生成的月度收入记录后，趋势图收入同步刷新', async () => {

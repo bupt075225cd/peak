@@ -117,10 +117,13 @@ export interface CashflowTrendPoint {
   incomeCents: number | null
   /** 当月固定支出项预算总和（分）；null 表示无数据。 */
   fixedExpenseCents: number | null
+  /** 当月房贷支出（分）；null 表示无数据。 */
+  mortgageCents: number | null
 }
 
 const TREND_INCOME = '#4FAFC9'
 const TREND_FIXED_EXPENSE = '#8A7FD1'
+const TREND_MORTGAGE = '#E07A38'
 
 function monthToX(month: string): number | null {
   if (!/^\d{4}-\d{2}$/.test(month)) return null
@@ -138,9 +141,8 @@ function xToMonthLabel(x: number): string {
 }
 
 /**
- * 构建现金流趋势图：横轴刻度按年份展示，绘图数据点为各月收入
- * 与各月固定支出总和。
- * 隐藏金额时保留曲线形状，但坐标轴与提示框金额显示占位符。
+ * 构建现金流趋势图：横轴刻度按年份展示，绘图数据点为各月收入、
+ * 固定支出与房贷。隐藏金额时保留曲线形状，但坐标轴与提示框金额显示占位符。
  */
 export function buildCashflowTrendOption(
   points: CashflowTrendPoint[],
@@ -245,6 +247,16 @@ export function buildCashflowTrendOption(
         data: xData(points.map((point) => point.fixedExpenseCents)),
         itemStyle: { color: TREND_FIXED_EXPENSE },
         lineStyle: { width: 2, color: TREND_FIXED_EXPENSE },
+      },
+      {
+        name: '房贷',
+        type: 'line',
+        smooth: true,
+        connectNulls: true,
+        showSymbol: false,
+        data: xData(points.map((point) => point.mortgageCents)),
+        itemStyle: { color: TREND_MORTGAGE },
+        lineStyle: { width: 2, color: TREND_MORTGAGE },
       },
     ],
   }

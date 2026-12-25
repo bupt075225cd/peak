@@ -138,22 +138,29 @@ function splitAnnualCents(annual: number): number[] {
   return out
 }
 
-/** 将某年度的月度汇总展开为趋势点（各月收入与各月固定支出）。
- * 收入与固定支出优先采用该月实际记录金额（含手动修正的自动生成记录），
+/** 将某年度的月度汇总展开为趋势点（各月收入、固定支出与房贷）。
+ * 优先采用该月实际记录金额（含手动修正的自动生成记录），
  * 未记录月份再按年度预算均摊回退。 */
 function monthlyTrendPoints(targetYear: string, data: CashflowSummary): CashflowTrendPoint[] {
   const fixedByMonth = splitAnnualCents(data.planned.stable_expense_cents)
+  const mortgageItems = data.items.filter((item) => item.direction === 'expense' && item.kind === 'mortgage')
+  const mortgageByMonth = splitAnnualCents(mortgageItems.reduce((sum, item) => sum + item.annual_cents, 0))
   const stableItemIds = new Set(
     data.items
       .filter((item) => item.direction === 'expense' && item.expense_type === 'stable')
       .map((item) => item.id),
   )
+  const mortgageItemIds = new Set(mortgageItems.map((item) => item.id))
   const recordedIncome = new Map<string, number>()
   const recordedFixed = new Map<string, number>()
+  const recordedMortgage = new Map<string, number>()
   for (const entry of data.entries) {
     if (entry.direction === 'income') {
       recordedIncome.set(entry.month, (recordedIncome.get(entry.month) ?? 0) + entry.amount_cents)
       continue
+    }
+    if (mortgageItemIds.has(entry.item_id)) {
+      recordedMortgage.set(entry.month, (recordedMortgage.get(entry.month) ?? 0) + entry.amount_cents)
     }
     if (!stableItemIds.has(entry.item_id)) continue
     recordedFixed.set(entry.month, (recordedFixed.get(entry.month) ?? 0) + entry.amount_cents)
@@ -162,6 +169,7 @@ function monthlyTrendPoints(targetYear: string, data: CashflowSummary): Cashflow
     month: month.month,
     incomeCents: recordedIncome.get(month.month) ?? month.planned_income_cents,
     fixedExpenseCents: recordedFixed.get(month.month) ?? fixedByMonth[index] ?? 0,
+    mortgageCents: recordedMortgage.get(month.month) ?? mortgageByMonth[index] ?? 0,
   }))
 }
 
@@ -170,12 +178,16 @@ function emptyTrendYear(targetYear: string): CashflowTrendPoint[] {
     month: `${targetYear}-${String(index + 1).padStart(2, '0')}`,
     incomeCents: null,
     fixedExpenseCents: null,
+    mortgageCents: null,
   }))
 }
 
 const hasTrendData = computed(() =>
   trendPoints.value.some(
-    (point) => (point.incomeCents ?? 0) > 0 || (point.fixedExpenseCents ?? 0) > 0,
+    (point) =>
+      (point.incomeCents ?? 0) > 0 ||
+      (point.fixedExpenseCents ?? 0) > 0 ||
+      (point.mortgageCents ?? 0) > 0,
   ),
 )
 
