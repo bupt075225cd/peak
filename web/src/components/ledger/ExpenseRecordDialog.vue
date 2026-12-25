@@ -99,6 +99,8 @@ const emit = defineEmits<{
 
 const now = new Date()
 const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+// 自动生成备注仅用于标识系统补齐记录；手动修改后不再沿用该标记。
+const AUTO_NOTE = '自动生成'
 const month = ref(now.getMonth() + 1)
 const amountInput = ref('')
 const note = ref('')
@@ -119,7 +121,7 @@ watch(
       const pick = Number(props.record.month.slice(5, 7))
       month.value = pick >= 1 && pick <= 12 ? pick : fallback
       amountInput.value = formatCents(props.record.amount_cents)
-      note.value = props.record.note
+      note.value = props.record.note === AUTO_NOTE ? '' : props.record.note
       localError.value = ''
       return
     }

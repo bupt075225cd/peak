@@ -513,7 +513,7 @@ describe('LedgerCashflow.vue 追踪页', () => {
     await wrapper.find('[data-test="expense-record-row"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test="expense-record-amount"]').element).toHaveProperty('value', '5,000.00')
-    expect(wrapper.find('[data-test="expense-record-note"]').element).toHaveProperty('value', '自动生成')
+    expect(wrapper.find('[data-test="expense-record-note"]').element).toHaveProperty('value', '')
 
     await wrapper.find('[data-test="expense-record-amount"]').setValue('432.10')
     await wrapper.find('[data-test="expense-record-note"]').setValue('实际还款')
@@ -529,6 +529,53 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(createCashflowEntry).not.toHaveBeenCalled()
     expect(wrapper.find('[data-test="expense-record-dialog"]').exists()).toBe(false)
     expect(getCashflow).toHaveBeenCalledTimes(trendYearCount * 2)
+  })
+
+  it('仅修改自动生成的支出记录金额后展示修改后的实际记录且不再显示自动生成', async () => {
+    const autoEntry = entryFixture({
+      id: 53,
+      item_id: mortgageItem.id,
+      direction: 'expense',
+      amount_cents: 500_000,
+      note: '自动生成',
+      version: 2,
+    })
+    let entries = [autoEntry]
+    getCashflow.mockImplementation(async (requested: string) =>
+      requested === year ? summaryFixture(entries) : summaryFixture([], requested),
+    )
+    updateCashflowEntry.mockImplementation(
+      async (_id: number, payload: { amount_cents: number; note?: string; version?: number }) => {
+        entries = [{
+          ...autoEntry,
+          amount_cents: payload.amount_cents,
+          note: payload.note ?? '',
+          version: (payload.version ?? autoEntry.version) + 1,
+        }]
+        return entries[0]
+      },
+    )
+    const wrapper = await mountView()
+    await wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`).trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="expense-record-row"]').text()).toContain('自动生成')
+
+    await wrapper.find('[data-test="expense-record-row"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="expense-record-note"]').element).toHaveProperty('value', '')
+    await wrapper.find('[data-test="expense-record-amount"]').setValue('432.10')
+    await wrapper.find('[data-test="expense-record-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(updateCashflowEntry).toHaveBeenCalledWith(53, {
+      month: currentMonth,
+      amount_cents: 43_210,
+      note: '',
+      version: 2,
+    })
+    const row = wrapper.find('[data-test="expense-record-row"]')
+    expect(row.text()).toContain('432.10')
+    expect(row.text()).not.toContain('自动生成')
   })
 
   it('手动更新自动生成的月度支出记录后，趋势图固定支出同步刷新', async () => {
@@ -569,7 +616,7 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(updateCashflowEntry).toHaveBeenCalledWith(53, {
       month: currentMonth,
       amount_cents: 43_210,
-      note: '自动生成',
+      note: '',
       version: 2,
     })
     expect(trendPoint()?.fixedExpenseCents).toBe(43_210)

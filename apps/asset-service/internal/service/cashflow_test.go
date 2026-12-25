@@ -442,6 +442,56 @@ func TestCashflowExpenseEntryRecords(t *testing.T) {
 	}
 }
 
+func TestCashflowUpdateAutoEntryClearsAutoNote(t *testing.T) {
+	svc, _ := newService(t)
+	fixedCashflowNow(svc, "2026-02-10 12:00")
+	ctx, owner := consented(t, svc)
+	createFlowItem(t, svc, ctx, owner, CashflowItemInput{
+		Direction: domain.CashflowDirectionExpense, Kind: domain.CashflowKindMortgage,
+		Name: "房贷", AmountCents: 500_000, Frequency: domain.CashflowFrequencyMonthly,
+		ExpenseType: domain.CashflowExpenseTypeStable,
+	})
+	summary, err := svc.CashflowSummary(ctx, owner, "2026")
+	if err != nil {
+		t.Fatalf("summary: %v", err)
+	}
+	var autoEntry CashflowEntryView
+	for _, entry := range summary.Entries {
+		if entry.Note == cashflowAutoNote {
+			autoEntry = entry
+			break
+		}
+	}
+	if autoEntry.ID == 0 {
+		t.Fatalf("missing auto entry: %+v", summary.Entries)
+	}
+	updated, err := svc.UpdateCashflowEntry(ctx, owner, "trace", autoEntry.ID, CashflowEntryInput{
+		Month: autoEntry.Month, AmountCents: 450_000, Note: cashflowAutoNote, Version: autoEntry.Version,
+	})
+	if err != nil {
+		t.Fatalf("update auto entry: %v", err)
+	}
+	if updated.AmountCents != 450_000 || updated.Note != "" || updated.Version != autoEntry.Version+1 {
+		t.Fatalf("updated = %+v", updated)
+	}
+	after, err := svc.CashflowSummary(ctx, owner, "2026")
+	if err != nil {
+		t.Fatalf("summary after update: %v", err)
+	}
+	found := false
+	for _, entry := range after.Entries {
+		if entry.ID == autoEntry.ID {
+			found = true
+			if entry.AmountCents != 450_000 || entry.Note != "" {
+				t.Fatalf("entry after update = %+v", entry)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("updated entry missing: %+v", after.Entries)
+	}
+}
+
 func TestCashflowUpdateDeleteAndReorder(t *testing.T) {
 	svc, _ := newService(t)
 	svc.opts.MaxItems = 200

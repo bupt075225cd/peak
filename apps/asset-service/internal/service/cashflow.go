@@ -669,6 +669,10 @@ func (s *Service) UpdateCashflowEntry(ctx context.Context, owner, traceID string
 	if err != nil {
 		return nil, err
 	}
+	// 手动修改后不再保留自动生成标记，实际记录以用户修改结果为准。
+	if note == cashflowAutoNote {
+		note = ""
+	}
 	var out *CashflowEntryView
 	err = s.repo.Transaction(ctx, func(tx *repository.Repository) error {
 		if err := s.ensureConsent(ctx, tx, owner); err != nil {
