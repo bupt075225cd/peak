@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { Check, Download, Eye, EyeOff, Settings } from 'lucide-vue-next'
+import { Check, Download, Settings } from 'lucide-vue-next'
 import CashflowSankey from '../components/ledger/CashflowSankey.vue'
 import ChartFullscreenButton from '../components/ledger/ChartFullscreenButton.vue'
 import ExpenseItemSheet from '../components/ledger/ExpenseItemSheet.vue'
@@ -492,16 +492,6 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
       <header class="flex flex-wrap items-center justify-between gap-4">
         <div class="flex flex-wrap items-center gap-3">
           <h1 class="text-2xl font-semibold tracking-tight text-ink">年度现金流</h1>
-          <button
-            type="button"
-            class="rounded-xl p-2.5 text-ink-soft transition-colors hover:bg-white hover:text-ledger-ink cursor-pointer"
-            :aria-label="hidden ? '显示金额' : '隐藏金额'"
-            data-test="cashflow-eye"
-            @click="toggleHidden"
-          >
-            <EyeOff v-if="hidden" class="h-4 w-4" />
-            <Eye v-else class="h-4 w-4" />
-          </button>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <select

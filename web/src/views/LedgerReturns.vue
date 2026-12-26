@@ -61,7 +61,7 @@ import { composeReturnsImage } from '../utils/returnsImage'
 import { saveChartImage } from '../utils/chartDownload'
 
 const { meta, accepting, error: metaError, consentRequired, load, accept, visibleMembers, loadMembers } = useLedgerMeta()
-const { hidden, toggle: toggleHidden } = useLedgerPrivacy()
+const { hidden } = useLedgerPrivacy()
 
 const view = ref<LedgerReturns | null>(null)
 const assets = ref<PortfolioAsset[]>([])
@@ -565,7 +565,6 @@ async function handleDownload() {
           :annualized="summaryMetrics.annualized"
           :hidden="hidden"
           :has-foreign="view.has_foreign"
-          @toggle-hidden="toggleHidden"
         />
 
         <section

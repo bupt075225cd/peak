@@ -5,6 +5,7 @@ import { defineComponent, h, onMounted } from 'vue'
 import App from './App.vue'
 import LedgerSettingsDialog from './components/ledger/LedgerSettingsDialog.vue'
 import { login, logout } from './composables/useAuth'
+import { useLedgerPrivacy } from './composables/useLedgerPrivacy'
 
 const { httpMethods } = vi.hoisted(() => ({
   httpMethods: { post: vi.fn(), get: vi.fn(), put: vi.fn() },
@@ -388,5 +389,34 @@ describe('App.vue（已登录）', () => {
       .filter((a) => a.attributes('href')?.startsWith('/ledger'))
       .map((a) => a.text().trim())
     expect(labels).toEqual(['总览', '资产组成', '现金流', '投资收益'])
+  })
+
+  it('账本页面在左上角品牌右侧提供金额显隐按钮', async () => {
+    useLedgerPrivacy().show()
+    login('test-token')
+    const router = buildRouter()
+    router.push('/ledger')
+    await router.isReady()
+    const wrapper = mount(App, { global: { plugins: [router] } })
+    await flushPromises()
+
+    const brand = wrapper.find('[data-test="app-brand"]')
+    const eye = wrapper.find('[data-test="app-ledger-eye"]')
+    expect(eye.exists()).toBe(true)
+    expect(brand.element.nextElementSibling).toBe(eye.element)
+    expect(eye.attributes('aria-label')).toBe('隐藏金额')
+
+    await eye.trigger('click')
+    expect(useLedgerPrivacy().hidden.value).toBe(true)
+    expect(eye.attributes('aria-label')).toBe('显示金额')
+
+    await eye.trigger('click')
+    expect(useLedgerPrivacy().hidden.value).toBe(false)
+  })
+
+  it('非账本页面不展示账本金额显隐按钮', async () => {
+    const { wrapper } = await mountLoggedIn()
+    await flushPromises()
+    expect(wrapper.find('[data-test="app-ledger-eye"]').exists()).toBe(false)
   })
 })

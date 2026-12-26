@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Eye, EyeOff, ShieldCheck } from 'lucide-vue-next'
+import { ShieldCheck } from 'lucide-vue-next'
 import type { LedgerSummaryView } from '../../api/ledger'
 import { debtRatio, formatCents, formatDate, formatPercent, MONEY_MASK } from '../../utils/money'
 
@@ -15,7 +15,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:excludeFixed', value: boolean): void
-  (e: 'toggle-hidden'): void
 }>()
 
 // 排除固定资产时主金额是「总资产 - 固定资产」，标题同步改成「资产汇总」。
@@ -39,21 +38,9 @@ const ratioWidth = computed(() => {
     <div class="pointer-events-none absolute -bottom-24 -left-16 h-56 w-56 rounded-full bg-ledger-invest/10 blur-3xl" />
 
     <div class="relative flex items-start justify-between gap-4">
-      <div class="flex items-center gap-1.5">
-        <h2 class="text-sm font-medium text-ink-soft" data-test="ledger-total-title">
-          {{ view.excludeFixed ? '资产汇总' : '总资产（元）' }}
-        </h2>
-        <button
-          type="button"
-          class="rounded-lg p-1.5 text-ink-faint transition-colors hover:bg-white/70 hover:text-ink-soft cursor-pointer"
-          :aria-label="hidden ? '显示金额' : '隐藏金额'"
-          data-test="ledger-eye"
-          @click="emit('toggle-hidden')"
-        >
-          <EyeOff v-if="hidden" class="h-4 w-4" />
-          <Eye v-else class="h-4 w-4" />
-        </button>
-      </div>
+      <h2 class="text-sm font-medium text-ink-soft" data-test="ledger-total-title">
+        {{ view.excludeFixed ? '资产汇总' : '总资产（元）' }}
+      </h2>
 
       <div class="flex items-center gap-2">
         <span class="text-xs text-ink-soft">排除固定资产</span>

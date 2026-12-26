@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, ChevronDown, ChevronUp, Eye, EyeOff, Plus, Trash2 } from 'lucide-vue-next'
+import { ArrowLeft, ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-vue-next'
 import CashflowItemDialog from '../components/ledger/CashflowItemDialog.vue'
 import LedgerConfirmDialog from '../components/ledger/LedgerConfirmDialog.vue'
 import PrivacyConsentDialog from '../components/ledger/PrivacyConsentDialog.vue'
@@ -23,7 +23,7 @@ import { useLedgerMeta } from '../composables/useLedgerMeta'
 import { useLedgerPrivacy } from '../composables/useLedgerPrivacy'
 
 const { meta, accepting, error: metaError, consentRequired, load, accept } = useLedgerMeta()
-const { hidden, toggle: toggleHidden, flowMoney } = useLedgerPrivacy()
+const { flowMoney } = useLedgerPrivacy()
 
 const route = useRoute()
 const router = useRouter()
@@ -203,16 +203,6 @@ async function confirmRemove() {
           >
             <option v-for="item in years" :key="item" :value="item">{{ item }} 年</option>
           </select>
-          <button
-            type="button"
-            class="rounded-xl p-2.5 text-ink-soft transition-colors hover:bg-white hover:text-ledger-ink cursor-pointer"
-            :aria-label="hidden ? '显示金额' : '隐藏金额'"
-            data-test="cashflow-setup-eye"
-            @click="toggleHidden"
-          >
-            <EyeOff v-if="hidden" class="h-4 w-4" />
-            <Eye v-else class="h-4 w-4" />
-          </button>
         </div>
       </header>
 

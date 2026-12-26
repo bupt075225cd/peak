@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Download, Eye, EyeOff, Plus } from 'lucide-vue-next'
+import { Download, Plus } from 'lucide-vue-next'
 import AssetFlowDialog from '../components/ledger/AssetFlowDialog.vue'
 import ChartFullscreenButton from '../components/ledger/ChartFullscreenButton.vue'
 import CompositionChart from '../components/ledger/CompositionChart.vue'
@@ -261,16 +261,6 @@ async function confirmRemove() {
           />
         </div>
         <div class="flex items-center gap-2">
-          <button
-            type="button"
-            class="rounded-xl p-2.5 text-ink-soft transition-colors hover:bg-white hover:text-ledger-ink cursor-pointer"
-            :aria-label="hidden ? '显示金额' : '隐藏金额'"
-            data-test="items-eye"
-            @click="toggleHidden"
-          >
-            <EyeOff v-if="hidden" class="h-4 w-4" />
-            <Eye v-else class="h-4 w-4" />
-          </button>
           <button
             type="button"
             class="inline-flex items-center gap-1.5 rounded-xl bg-ledger-ink px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-slate-500/20 transition-colors hover:bg-ledger-ink-dark cursor-pointer"

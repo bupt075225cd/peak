@@ -270,9 +270,9 @@ describe('LedgerDashboard.vue 总览', () => {
     expect(wrapper.find('[data-test="ledger-total"]').text()).toBe('30,000.00')
   })
 
-  it('眼睛按钮隐藏全部金额（主卡与四笔钱）', async () => {
+  it('隐藏金额后主卡与四笔钱同步脱敏', async () => {
     const wrapper = await mountView()
-    await wrapper.find('[data-test="ledger-eye"]').trigger('click')
+    useLedgerPrivacy().toggle()
     await flushPromises()
     expect(wrapper.find('[data-test="ledger-total"]').text()).toBe(MONEY_MASK)
     expect(wrapper.find('[data-test="ledger-net"]').text()).toBe(MONEY_MASK)

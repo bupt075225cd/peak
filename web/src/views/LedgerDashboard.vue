@@ -37,7 +37,7 @@ const {
   loadMembers,
   accept,
 } = useLedgerMeta()
-const { hidden, toggle: toggleHidden } = useLedgerPrivacy()
+const { hidden } = useLedgerPrivacy()
 const router = useRouter()
 
 const summary = ref<LedgerSummary | null>(null)
@@ -259,7 +259,6 @@ async function confirmRemoveMember() {
               :has-foreign="summary?.has_foreign ?? false"
               :hidden="hidden"
               @update:exclude-fixed="excludeFixed = $event"
-              @toggle-hidden="toggleHidden"
             />
           </div>
 

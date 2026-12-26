@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Eye, EyeOff } from 'lucide-vue-next'
 import MetricHelp from './MetricHelp.vue'
 import { formatCents, MONEY_MASK } from '../../utils/money'
 import { formatSignedCents, formatSignedPercent, toneOf } from '../../utils/returns'
@@ -14,10 +13,6 @@ const props = defineProps<{
   annualized: number | null
   hidden: boolean
   hasForeign: boolean
-}>()
-
-const emit = defineEmits<{
-  (e: 'toggle-hidden'): void
 }>()
 
 type MetricKey = 'cumulative' | 'twr' | 'mwr' | 'annualized'
@@ -81,19 +76,7 @@ const twrTone = computed(() => TONE_CLASS[props.hidden ? 'flat' : toneOf(props.t
     <div class="pointer-events-none absolute -right-16 -top-24 h-56 w-56 rounded-full bg-white/45 blur-2xl" />
 
     <div class="relative flex items-start justify-between gap-4">
-      <div class="flex items-center gap-2">
-        <h2 class="text-sm font-medium text-ink-soft">资产金额（元）</h2>
-        <button
-          type="button"
-          class="rounded-lg p-1.5 text-ink-faint transition-colors hover:bg-white/70 hover:text-ink-soft cursor-pointer"
-          :aria-label="hidden ? '显示金额' : '隐藏金额'"
-          data-test="returns-eye"
-          @click="emit('toggle-hidden')"
-        >
-          <EyeOff v-if="hidden" class="h-4 w-4" />
-          <Eye v-else class="h-4 w-4" />
-        </button>
-      </div>
+      <h2 class="text-sm font-medium text-ink-soft">资产金额（元）</h2>
     </div>
 
     <p

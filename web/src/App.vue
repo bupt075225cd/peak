@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
-import { Camera, BookOpen, BookMarked, Search, User, LogIn, ChevronDown, Pencil, Wallet, PieChart, List, TrendingUp, ReceiptText, Settings, KeyRound } from 'lucide-vue-next'
+import { Camera, BookOpen, BookMarked, Search, User, LogIn, ChevronDown, Pencil, Wallet, PieChart, List, TrendingUp, ReceiptText, Settings, KeyRound, Eye, EyeOff } from 'lucide-vue-next'
 import { ref, computed, watch } from 'vue'
 import { useAuth } from './composables/useAuth'
 import { useAppBrand } from './composables/useAppBrand'
@@ -8,10 +8,12 @@ import { getMe, updateMyName } from './api'
 import ChangePasswordDialog from './components/ChangePasswordDialog.vue'
 import LedgerSettingsDialog from './components/ledger/LedgerSettingsDialog.vue'
 import { invalidateLedgerMetaCache } from './composables/useLedgerMeta'
+import { useLedgerPrivacy } from './composables/useLedgerPrivacy'
 
 const route = useRoute()
 const router = useRouter()
 const { isLoggedIn, logout } = useAuth()
+const { hidden: ledgerHidden, toggle: toggleLedgerHidden } = useLedgerPrivacy()
 const active = computed(() => route.name)
 
 // 应用外壳按路由前缀切换：/poetry* 古诗文、/ledger* 家庭资产账本、
@@ -154,6 +156,17 @@ async function handleSaveName() {
           >
             <span class="sr-only sm:not-sr-only">{{ isPoetry ? 'Peak 古诗文' : isLedger ? 'Peak 家庭账本' : 'Peak 错题本' }}</span>
           </RouterLink>
+          <button
+            v-if="isLoggedIn && isLedger"
+            type="button"
+            class="ml-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-slate-100 hover:text-ledger-ink cursor-pointer"
+            :aria-label="ledgerHidden ? '显示金额' : '隐藏金额'"
+            data-test="app-ledger-eye"
+            @click="toggleLedgerHidden"
+          >
+            <EyeOff v-if="ledgerHidden" class="h-4 w-4" />
+            <Eye v-else class="h-4 w-4" />
+          </button>
         </div>
         <nav class="flex items-center gap-1">
           <!-- 古诗文应用导航（浏览免登录，访客可见） -->

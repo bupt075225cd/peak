@@ -668,7 +668,7 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
 
   it('隐藏金额后指标与持仓脱敏', async () => {
     const wrapper = await mountView()
-    await wrapper.find('[data-test="returns-eye"]').trigger('click')
+    useLedgerPrivacy().toggle()
     await flushPromises()
 
     expect(wrapper.find('[data-test="returns-asset"]').text()).toBe('••••••')
