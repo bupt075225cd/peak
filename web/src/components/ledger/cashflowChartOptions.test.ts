@@ -204,7 +204,7 @@ describe('buildCashflowDonutOption', () => {
 })
 
 describe('buildCashflowTrendOption', () => {
-  it('横轴刻度按年份、数据点按月份，展示收入、固定支出与房贷折线', () => {
+  it('横轴刻度按年份、数据点按月份，默认只展示收入与固定支出折线', () => {
     const option = buildCashflowTrendOption([
       { month: '2026-01', incomeCents: 500_000, fixedExpenseCents: 300_000, mortgageCents: 200_000 },
       { month: '2026-02', incomeCents: null, fixedExpenseCents: 0, mortgageCents: null },
@@ -231,20 +231,34 @@ describe('buildCashflowTrendOption', () => {
       showSymbol?: boolean
       data: [number, number | null][]
     }[]
-    expect(series.map((item) => item.name)).toEqual(['收入', '固定支出', '房贷'])
+    expect(series.map((item) => item.name)).toEqual(['收入', '固定支出'])
     expect(series.every((item) => item.type === 'line')).toBe(true)
     expect(series.every((item) => item.smooth === true)).toBe(true)
     expect(series.every((item) => item.showSymbol === false)).toBe(true)
     expect(series[0].data.map((point) => point[1])).toEqual([500_000, null, 600_000])
     expect(series[0].data.map((point) => point[0])).toEqual([2026, 2026 + 1 / 12, 2026 + 2 / 12])
     expect(series[1].data.map((point) => point[1])).toEqual([300_000, 0, null])
-    expect(series[2].data.map((point) => point[1])).toEqual([200_000, null, 150_000])
+  })
+
+  it('房贷为可选指标，启用后才展示房贷折线', () => {
+    const points = [
+      { month: '2026-01', incomeCents: 500_000, fixedExpenseCents: 300_000, mortgageCents: 200_000 },
+      { month: '2026-02', incomeCents: 500_000, fixedExpenseCents: 300_000, mortgageCents: null },
+    ]
+    expect((buildCashflowTrendOption(points).series as { name: string }[]).map((item) => item.name)).toEqual([
+      '收入',
+      '固定支出',
+    ])
+    const option = buildCashflowTrendOption(points, { showMortgage: true })
+    const series = option.series as { name: string; data: [number, number | null][] }[]
+    expect(series.map((item) => item.name)).toEqual(['收入', '固定支出', '房贷'])
+    expect(series[2].data.map((point) => point[1])).toEqual([200_000, null])
   })
 
   it('隐藏金额时提示框与纵轴显示占位符', () => {
     const option = buildCashflowTrendOption(
       [{ month: '2026-01', incomeCents: 600_000, fixedExpenseCents: 300_000, mortgageCents: 100_000 }],
-      { hidden: true },
+      { hidden: true, showMortgage: true },
     )
     const tooltip = option.tooltip as { formatter: (params: unknown) => string }
     const html = tooltip.formatter([

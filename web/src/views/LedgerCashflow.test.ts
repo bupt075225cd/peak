@@ -310,6 +310,14 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(trend.exists()).toBe(true)
     expect(trend.text()).toContain('现金流趋势')
     expect(wrapper.find('[data-test="cashflow-trend-chart"]').exists()).toBe(true)
+    // 房贷指标默认关闭，可按需勾选展示。
+    const mortgageToggle = wrapper.find('[data-test="cashflow-trend-toggle-mortgage"]')
+    expect(mortgageToggle.attributes('aria-checked')).toBe('false')
+    expect(wrapper.findComponent(CashflowTrendChart).props('showMortgage')).toBe(false)
+    await mortgageToggle.trigger('click')
+    await flushPromises()
+    expect(mortgageToggle.attributes('aria-checked')).toBe('true')
+    expect(wrapper.findComponent(CashflowTrendChart).props('showMortgage')).toBe(true)
 
     // 桑基图与趋势图均支持全屏查看与再点击退出。
     await wrapper.find('[data-test="cashflow-chart-fullscreen"]').trigger('click')

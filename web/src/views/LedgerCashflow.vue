@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { Download, Eye, EyeOff, Settings } from 'lucide-vue-next'
+import { Check, Download, Eye, EyeOff, Settings } from 'lucide-vue-next'
 import CashflowSankey from '../components/ledger/CashflowSankey.vue'
 import ChartFullscreenButton from '../components/ledger/ChartFullscreenButton.vue'
 import ExpenseItemSheet from '../components/ledger/ExpenseItemSheet.vue'
@@ -50,10 +50,11 @@ const summary = ref<CashflowSummary | null>(null)
 const loading = ref(true)
 const error = ref('')
 
-// 现金流趋势：跨年度各月收入与固定支出预算。
+// 现金流趋势：跨年度各月收入与固定支出预算，房贷指标默认折叠为可选。
 const trendPoints = ref<CashflowTrendPoint[]>([])
 const trendLoading = ref(false)
 const trendExporting = ref(false)
+const showMortgage = ref(false)
 const trendRef = ref<InstanceType<typeof CashflowTrendChart> | null>(null)
 const { fullscreen: sankeyFullscreen, toggleFullscreen: toggleSankeyFullscreen } = useChartFullscreen()
 const { fullscreen: trendFullscreen, toggleFullscreen: toggleTrendFullscreen } = useChartFullscreen()
@@ -795,7 +796,33 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
             data-test="cashflow-trend"
           >
             <div class="flex flex-wrap items-center justify-between gap-3">
-              <h2 class="text-lg font-semibold tracking-tight text-ink">现金流趋势</h2>
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-lg font-semibold tracking-tight text-ink">现金流趋势</h2>
+                <button
+                  type="button"
+                  role="checkbox"
+                  :aria-checked="showMortgage"
+                  class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-all cursor-pointer"
+                  :class="
+                    showMortgage
+                      ? 'border-slate-200 bg-white text-ink-soft shadow-sm'
+                      : 'border-dashed border-slate-200 bg-slate-50 text-ink-faint'
+                  "
+                  data-test="cashflow-trend-toggle-mortgage"
+                  @click="showMortgage = !showMortgage"
+                >
+                  <span
+                    class="flex h-3.5 w-3.5 items-center justify-center rounded"
+                    :style="{
+                      backgroundColor: showMortgage ? '#E07A38' : '#FFFFFF',
+                      border: showMortgage ? 'none' : '1px solid #E07A38',
+                    }"
+                  >
+                    <Check v-if="showMortgage" class="h-2.5 w-2.5 text-white" :stroke-width="3" />
+                  </span>
+                  房贷
+                </button>
+              </div>
               <div class="flex items-center gap-2">
                 <ChartFullscreenButton
                   :active="trendFullscreen"
@@ -827,6 +854,7 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
               ref="trendRef"
               :points="trendPoints"
               :hidden="hidden"
+              :show-mortgage="showMortgage"
               :fullscreen="trendFullscreen"
             />
           </section>

@@ -11,13 +11,20 @@ const props = defineProps<{
   points: CashflowTrendPoint[]
   /** 隐藏金额时坐标轴与提示框不展示真实金额。 */
   hidden?: boolean
+  /** 是否展示可选房贷序列；默认关闭，仅展示收入与固定支出。 */
+  showMortgage?: boolean
   /** 全屏态撑满容器剩余高度，而非固定高度。 */
   fullscreen?: boolean
 }>()
 
 // vue-echarts 暴露底层实例，导出图片时直接取 canvas 数据（与桑基图一致）。
 const chartRef = ref<{ getDataURL: (options: Record<string, unknown>) => string } | null>(null)
-const option = computed(() => buildCashflowTrendOption(props.points, { hidden: props.hidden }))
+const option = computed(() =>
+  buildCashflowTrendOption(props.points, {
+    hidden: props.hidden,
+    showMortgage: props.showMortgage === true,
+  }),
+)
 const hasData = computed(() =>
   props.points.some(
     (point) =>

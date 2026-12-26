@@ -142,19 +142,55 @@ function xToMonthLabel(x: number): string {
 
 /**
  * 构建现金流趋势图：横轴刻度按年份展示，绘图数据点为各月收入、
- * 固定支出与房贷。隐藏金额时保留曲线形状，但坐标轴与提示框金额显示占位符。
+ * 固定支出与可选房贷（默认不展示房贷）。隐藏金额时保留曲线形状，
+ * 但坐标轴与提示框金额显示占位符。
  */
 export function buildCashflowTrendOption(
   points: CashflowTrendPoint[],
-  options: { hidden?: boolean } = {},
+  options: { hidden?: boolean; showMortgage?: boolean } = {},
 ): EChartsOption {
   const hidden = options.hidden === true
+  const showMortgage = options.showMortgage === true
   const xs = points.map((point) => monthToX(point.month))
   const validXs = xs.filter((x): x is number => x !== null)
   const firstYear = validXs.length ? Math.floor(Math.min(...validXs) + 1e-6) : 0
   const lastYear = validXs.length ? Math.floor(Math.max(...validXs) + 1e-6) : 1
   const xData = (values: (number | null)[]) =>
     values.map((value, index) => [xs[index] ?? 0, value])
+  const series = [
+    {
+      name: '收入',
+      type: 'line' as const,
+      smooth: true,
+      connectNulls: true,
+      showSymbol: false,
+      data: xData(points.map((point) => point.incomeCents)),
+      itemStyle: { color: TREND_INCOME },
+      lineStyle: { width: 2, color: TREND_INCOME },
+    },
+    {
+      name: '固定支出',
+      type: 'line' as const,
+      smooth: true,
+      connectNulls: true,
+      showSymbol: false,
+      data: xData(points.map((point) => point.fixedExpenseCents)),
+      itemStyle: { color: TREND_FIXED_EXPENSE },
+      lineStyle: { width: 2, color: TREND_FIXED_EXPENSE },
+    },
+  ]
+  if (showMortgage) {
+    series.push({
+      name: '房贷',
+      type: 'line' as const,
+      smooth: true,
+      connectNulls: true,
+      showSymbol: false,
+      data: xData(points.map((point) => point.mortgageCents)),
+      itemStyle: { color: TREND_MORTGAGE },
+      lineStyle: { width: 2, color: TREND_MORTGAGE },
+    })
+  }
   return {
     animation: false,
     grid: { left: 8, right: 16, top: 36, bottom: 8, containLabel: true },
@@ -227,38 +263,7 @@ export function buildCashflowTrendOption(
       },
       splitLine: { lineStyle: { color: '#EDF0F3' } },
     },
-    series: [
-      {
-        name: '收入',
-        type: 'line',
-        smooth: true,
-        connectNulls: true,
-        showSymbol: false,
-        data: xData(points.map((point) => point.incomeCents)),
-        itemStyle: { color: TREND_INCOME },
-        lineStyle: { width: 2, color: TREND_INCOME },
-      },
-      {
-        name: '固定支出',
-        type: 'line',
-        smooth: true,
-        connectNulls: true,
-        showSymbol: false,
-        data: xData(points.map((point) => point.fixedExpenseCents)),
-        itemStyle: { color: TREND_FIXED_EXPENSE },
-        lineStyle: { width: 2, color: TREND_FIXED_EXPENSE },
-      },
-      {
-        name: '房贷',
-        type: 'line',
-        smooth: true,
-        connectNulls: true,
-        showSymbol: false,
-        data: xData(points.map((point) => point.mortgageCents)),
-        itemStyle: { color: TREND_MORTGAGE },
-        lineStyle: { width: 2, color: TREND_MORTGAGE },
-      },
-    ],
+    series,
   }
 }
 
