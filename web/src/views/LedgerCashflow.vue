@@ -757,16 +757,16 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
                   <span class="truncate text-base font-semibold text-ink">{{ item.name }}</span>
                 </span>
                 <div
-                  class="mt-3 flex items-baseline justify-between gap-2 text-xs text-ink-soft"
+                  class="mt-3 flex items-baseline gap-x-3 text-xs text-ink-soft"
                   :data-test="`cashflow-expense-summary-${item.id}`"
                 >
-                  <p class="min-w-0">{{ periodSpentLabel(item) }}
+                  <p class="whitespace-nowrap">{{ periodSpentLabel(item) }}
                     <span
                       class="ml-1 text-sm font-semibold text-[#E07A38]"
                       :data-test="`cashflow-expense-spent-${item.id}`"
                     >{{ flowMoney(periodSpent(item)) }}</span>
                   </p>
-                  <span class="shrink-0">{{ periodRemainingLabel(item) }}
+                  <span class="whitespace-nowrap">{{ periodRemainingLabel(item) }}
                     <span
                       class="ml-1 text-sm font-semibold"
                       :class="periodRemaining(item) < 0 ? 'text-ledger-up' : 'text-ink'"
@@ -774,7 +774,7 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
                     >{{ flowMoney(periodRemaining(item)) }}</span>
                   </span>
                 </div>
-                <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#EFF1F3]">
+                <div class="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#EFF1F3]">
                   <div
                     class="h-full rounded-full"
                     :class="periodProgress(item) >= 1 ? 'bg-[#D9776F]' : 'bg-[#F08A55]'"
