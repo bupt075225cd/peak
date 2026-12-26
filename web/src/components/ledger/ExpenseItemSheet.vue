@@ -69,17 +69,18 @@
               :label="`${periodLabel}支出`"
               :budget-cents="budgetCents"
               :spent-cents="spentCents"
+              :unit="period === 'month' ? 'yuan' : 'auto'"
               :size="132"
               spent-test="expense-sheet-spent"
             />
             <dl class="min-w-0 flex-1 space-y-2.5 text-sm">
               <div class="flex items-baseline gap-2">
                 <dt class="text-ink-soft">{{ periodLabel }}结余</dt>
-                <dd class="font-semibold text-ink" data-test="expense-sheet-remaining">{{ flowMoney(remainingCents) }}</dd>
+                <dd class="font-semibold text-ink" data-test="expense-sheet-remaining">{{ displayMoney(remainingCents) }}</dd>
               </div>
               <div class="flex items-baseline gap-2">
                 <dt class="text-ink-soft">{{ periodLabel }}预算</dt>
-                <dd class="font-semibold text-ink" data-test="expense-sheet-budget-value">{{ flowMoney(budgetCents) }}</dd>
+                <dd class="font-semibold text-ink" data-test="expense-sheet-budget-value">{{ displayMoney(budgetCents) }}</dd>
               </div>
             </dl>
           </div>
@@ -99,7 +100,7 @@
               <p class="text-sm font-medium text-ink">{{ monthTitle(group.month) }}</p>
               <p class="text-[11px] text-ink-soft">
                 月度支出
-                <span class="ml-1 text-sm font-semibold text-ink">{{ flowMoney(group.totalCents) }}</span>
+                <span class="ml-1 text-sm font-semibold text-ink">{{ displayMoney(group.totalCents) }}</span>
               </p>
             </div>
             <button
@@ -112,7 +113,7 @@
               @click="emit('edit-record', record)"
             >
               <div class="flex items-baseline justify-between">
-                <span class="text-sm font-medium text-ink">{{ flowMoney(record.amount_cents) }}</span>
+                <span class="text-sm font-medium text-ink">{{ displayMoney(record.amount_cents) }}</span>
                 <span class="flex items-center gap-1 text-[11px] text-ink-faint">
                   {{ recordDate(record.updated_at) }}记录
                   <Pencil class="h-3 w-3" data-test="expense-record-edit" />
@@ -147,7 +148,7 @@ import { useModalBehavior } from '../../composables/useModalBehavior'
 import { RouterLink } from 'vue-router'
 import { Pencil, Settings, X } from 'lucide-vue-next'
 import BudgetDonut from './BudgetDonut.vue'
-import { formatMonthDay } from '../../utils/money'
+import { formatCents, formatMonthDay } from '../../utils/money'
 import { useLedgerPrivacy } from '../../composables/useLedgerPrivacy'
 import type { CashflowEntry, CashflowItem } from '../../api/ledger'
 
@@ -169,7 +170,7 @@ const emit = defineEmits<{
   (e: 'edit-record', record: CashflowEntry): void
 }>()
 
-const { flowMoney } = useLedgerPrivacy()
+const { flowMoney, mask } = useLedgerPrivacy()
 
 const PERIODS: { key: Period; label: string }[] = [
   { key: 'month', label: '月' },
@@ -229,6 +230,12 @@ const budgetTitle = computed(() => {
   if (period.value === 'month') return `${props.year} 年 ${selectedMonth.value} 月预算`
   return `${props.year} 年预算`
 })
+
+/** 月度标签页固定按「元」展示，年度标签页沿用元/万自适应口径。 */
+function displayMoney(cents: number): string {
+  if (period.value === 'month') return mask(`${formatCents(cents)}元`)
+  return flowMoney(cents)
+}
 
 interface RecordGroup {
   month: string

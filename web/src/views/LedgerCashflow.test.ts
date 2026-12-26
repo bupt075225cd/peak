@@ -477,6 +477,34 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(wrapper.find('[data-test="expense-sheet-remaining"]').text()).toBe('5.52万')
   })
 
+  it('支出项目弹层月度标签页金额统一按元展示', async () => {
+    const largeItem = { ...mortgageItem, annual_cents: 21_840_000 }
+    const largeEntry = entryFixture({
+      id: 55,
+      item_id: largeItem.id,
+      direction: 'expense',
+      month: currentMonth,
+      amount_cents: 1_720_000,
+    })
+    getCashflow.mockResolvedValue({
+      ...summaryFixture([largeEntry]),
+      items: [incomeItem, rentItem, largeItem],
+    })
+    const wrapper = await mountView()
+    await wrapper.find(`[data-test="cashflow-expense-item-${largeItem.id}"]`).trigger('click')
+    await flushPromises()
+    // 年度标签页沿用元/万自适应。
+    expect(wrapper.find('[data-test="expense-sheet-budget-value"]').text()).toBe('21.84万')
+
+    await wrapper.find('[data-test="expense-period-month"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="expense-sheet-spent"]').text()).toBe('17,200.00元')
+    expect(wrapper.find('[data-test="expense-sheet-budget-value"]').text()).toBe('18,200.00元')
+    expect(wrapper.find('[data-test="expense-sheet-remaining"]').text()).toBe('1,000.00元')
+    expect(wrapper.find('[data-test="expense-record-row"]').text()).toContain('17,200.00元')
+    expect(wrapper.find('[data-test="expense-item-sheet"]').text()).not.toContain('万')
+  })
+
   it('支出弹层内新增一笔记录并刷新', async () => {
     const wrapper = await mountView()
     await wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`).trigger('click')
