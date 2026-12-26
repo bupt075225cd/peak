@@ -50,11 +50,12 @@ const summary = ref<CashflowSummary | null>(null)
 const loading = ref(true)
 const error = ref('')
 
-// 现金流趋势：跨年度各月收入与固定支出预算，房贷指标默认折叠为可选。
+// 现金流趋势：跨年度各月收入与固定支出预算，房贷与被动收入指标默认折叠为可选。
 const trendPoints = ref<CashflowTrendPoint[]>([])
 const trendLoading = ref(false)
 const trendExporting = ref(false)
 const showMortgage = ref(false)
+const showPassiveIncome = ref(false)
 const trendRef = ref<InstanceType<typeof CashflowTrendChart> | null>(null)
 const { fullscreen: sankeyFullscreen, toggleFullscreen: toggleSankeyFullscreen } = useChartFullscreen()
 const { fullscreen: trendFullscreen, toggleFullscreen: toggleTrendFullscreen } = useChartFullscreen()
@@ -139,25 +140,32 @@ function splitAnnualCents(annual: number): number[] {
   return out
 }
 
-/** 将某年度的月度汇总展开为趋势点（各月收入、固定支出与房贷）。
+/** 将某年度的月度汇总展开为趋势点（各月收入、固定支出、房贷与被动收入）。
  * 优先采用该月实际记录金额（含手动修正的自动生成记录），
  * 未记录月份再按年度预算均摊回退。 */
 function monthlyTrendPoints(targetYear: string, data: CashflowSummary): CashflowTrendPoint[] {
   const fixedByMonth = splitAnnualCents(data.planned.stable_expense_cents)
   const mortgageItems = data.items.filter((item) => item.direction === 'expense' && item.kind === 'mortgage')
   const mortgageByMonth = splitAnnualCents(mortgageItems.reduce((sum, item) => sum + item.annual_cents, 0))
+  const passiveItems = data.items.filter((item) => item.direction === 'income' && item.is_passive)
+  const passiveByMonth = splitAnnualCents(passiveItems.reduce((sum, item) => sum + item.annual_cents, 0))
   const stableItemIds = new Set(
     data.items
       .filter((item) => item.direction === 'expense' && item.expense_type === 'stable')
       .map((item) => item.id),
   )
   const mortgageItemIds = new Set(mortgageItems.map((item) => item.id))
+  const passiveItemIds = new Set(passiveItems.map((item) => item.id))
   const recordedIncome = new Map<string, number>()
   const recordedFixed = new Map<string, number>()
   const recordedMortgage = new Map<string, number>()
+  const recordedPassive = new Map<string, number>()
   for (const entry of data.entries) {
     if (entry.direction === 'income') {
       recordedIncome.set(entry.month, (recordedIncome.get(entry.month) ?? 0) + entry.amount_cents)
+      if (passiveItemIds.has(entry.item_id)) {
+        recordedPassive.set(entry.month, (recordedPassive.get(entry.month) ?? 0) + entry.amount_cents)
+      }
       continue
     }
     if (mortgageItemIds.has(entry.item_id)) {
@@ -171,6 +179,7 @@ function monthlyTrendPoints(targetYear: string, data: CashflowSummary): Cashflow
     incomeCents: recordedIncome.get(month.month) ?? month.planned_income_cents,
     fixedExpenseCents: recordedFixed.get(month.month) ?? fixedByMonth[index] ?? 0,
     mortgageCents: recordedMortgage.get(month.month) ?? mortgageByMonth[index] ?? 0,
+    passiveIncomeCents: recordedPassive.get(month.month) ?? passiveByMonth[index] ?? 0,
   }))
 }
 
@@ -180,6 +189,7 @@ function emptyTrendYear(targetYear: string): CashflowTrendPoint[] {
     incomeCents: null,
     fixedExpenseCents: null,
     mortgageCents: null,
+    passiveIncomeCents: null,
   }))
 }
 
@@ -188,7 +198,8 @@ const hasTrendData = computed(() =>
     (point) =>
       (point.incomeCents ?? 0) > 0 ||
       (point.fixedExpenseCents ?? 0) > 0 ||
-      (point.mortgageCents ?? 0) > 0,
+      (point.mortgageCents ?? 0) > 0 ||
+      (point.passiveIncomeCents ?? 0) > 0,
   ),
 )
 
@@ -739,14 +750,23 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
                 :data-test="`cashflow-expense-item-${item.id}`"
                 @click="openExpenseItem(item)"
               >
-                <div class="flex flex-wrap items-baseline justify-between gap-2">
-                  <span class="flex min-w-0 items-center gap-2">
-                    <span class="rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] text-indigo-500">
-                      {{ periodLabelOf(item) }}
-                    </span>
-                    <span class="truncate text-base font-semibold text-ink">{{ item.name }}</span>
+                <span class="flex min-w-0 items-center gap-2">
+                  <span class="rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] text-indigo-500">
+                    {{ periodLabelOf(item) }}
                   </span>
-                  <span class="text-xs text-ink-soft">{{ periodRemainingLabel(item) }}
+                  <span class="truncate text-base font-semibold text-ink">{{ item.name }}</span>
+                </span>
+                <div
+                  class="mt-3 flex items-baseline justify-between gap-2 text-xs text-ink-soft"
+                  :data-test="`cashflow-expense-summary-${item.id}`"
+                >
+                  <p class="min-w-0">{{ periodSpentLabel(item) }}
+                    <span
+                      class="ml-1 text-sm font-semibold text-[#E07A38]"
+                      :data-test="`cashflow-expense-spent-${item.id}`"
+                    >{{ flowMoney(periodSpent(item)) }}</span>
+                  </p>
+                  <span class="shrink-0">{{ periodRemainingLabel(item) }}
                     <span
                       class="ml-1 text-sm font-semibold"
                       :class="periodRemaining(item) < 0 ? 'text-ledger-up' : 'text-ink'"
@@ -754,12 +774,6 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
                     >{{ flowMoney(periodRemaining(item)) }}</span>
                   </span>
                 </div>
-                <p class="mt-3 text-xs text-ink-soft">{{ periodSpentLabel(item) }}
-                  <span
-                    class="ml-1 text-sm font-semibold text-[#E07A38]"
-                    :data-test="`cashflow-expense-spent-${item.id}`"
-                  >{{ flowMoney(periodSpent(item)) }}</span>
-                </p>
                 <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#EFF1F3]">
                   <div
                     class="h-full rounded-full"
@@ -812,6 +826,30 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
                   </span>
                   房贷
                 </button>
+                <button
+                  type="button"
+                  role="checkbox"
+                  :aria-checked="showPassiveIncome"
+                  class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-all cursor-pointer"
+                  :class="
+                    showPassiveIncome
+                      ? 'border-slate-200 bg-white text-ink-soft shadow-sm'
+                      : 'border-dashed border-slate-200 bg-slate-50 text-ink-faint'
+                  "
+                  data-test="cashflow-trend-toggle-passive-income"
+                  @click="showPassiveIncome = !showPassiveIncome"
+                >
+                  <span
+                    class="flex h-3.5 w-3.5 items-center justify-center rounded"
+                    :style="{
+                      backgroundColor: showPassiveIncome ? '#2F9E7E' : '#FFFFFF',
+                      border: showPassiveIncome ? 'none' : '1px solid #2F9E7E',
+                    }"
+                  >
+                    <Check v-if="showPassiveIncome" class="h-2.5 w-2.5 text-white" :stroke-width="3" />
+                  </span>
+                  被动收入
+                </button>
               </div>
               <div class="flex items-center gap-2">
                 <ChartFullscreenButton
@@ -845,6 +883,7 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
               :points="trendPoints"
               :hidden="hidden"
               :show-mortgage="showMortgage"
+              :show-passive-income="showPassiveIncome"
               :fullscreen="trendFullscreen"
             />
           </section>

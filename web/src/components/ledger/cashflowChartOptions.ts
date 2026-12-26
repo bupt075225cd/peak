@@ -119,11 +119,14 @@ export interface CashflowTrendPoint {
   fixedExpenseCents: number | null
   /** 当月房贷支出（分）；null 表示无数据。 */
   mortgageCents: number | null
+  /** 当月被动收入（分）；null 表示无数据。 */
+  passiveIncomeCents: number | null
 }
 
 const TREND_INCOME = '#4FAFC9'
 const TREND_FIXED_EXPENSE = '#8A7FD1'
 const TREND_MORTGAGE = '#E07A38'
+const TREND_PASSIVE_INCOME = '#2F9E7E'
 
 function monthToX(month: string): number | null {
   if (!/^\d{4}-\d{2}$/.test(month)) return null
@@ -142,15 +145,16 @@ function xToMonthLabel(x: number): string {
 
 /**
  * 构建现金流趋势图：横轴刻度按年份展示，绘图数据点为各月收入、
- * 固定支出与可选房贷（默认不展示房贷）。隐藏金额时保留曲线形状，
+ * 固定支出与可选房贷、被动收入（后两者默认不展示）。隐藏金额时保留曲线形状，
  * 但坐标轴与提示框金额显示占位符。
  */
 export function buildCashflowTrendOption(
   points: CashflowTrendPoint[],
-  options: { hidden?: boolean; showMortgage?: boolean } = {},
+  options: { hidden?: boolean; showMortgage?: boolean; showPassiveIncome?: boolean } = {},
 ): EChartsOption {
   const hidden = options.hidden === true
   const showMortgage = options.showMortgage === true
+  const showPassiveIncome = options.showPassiveIncome === true
   const xs = points.map((point) => monthToX(point.month))
   const validXs = xs.filter((x): x is number => x !== null)
   const firstYear = validXs.length ? Math.floor(Math.min(...validXs) + 1e-6) : 0
@@ -189,6 +193,18 @@ export function buildCashflowTrendOption(
       data: xData(points.map((point) => point.mortgageCents)),
       itemStyle: { color: TREND_MORTGAGE },
       lineStyle: { width: 2, color: TREND_MORTGAGE },
+    })
+  }
+  if (showPassiveIncome) {
+    series.push({
+      name: '被动收入',
+      type: 'line' as const,
+      smooth: true,
+      connectNulls: true,
+      showSymbol: false,
+      data: xData(points.map((point) => point.passiveIncomeCents)),
+      itemStyle: { color: TREND_PASSIVE_INCOME },
+      lineStyle: { width: 2, color: TREND_PASSIVE_INCOME },
     })
   }
   return {

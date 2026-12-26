@@ -422,7 +422,7 @@ func TestCashflowExpenseEntryRecords(t *testing.T) {
 
 	// 校验：金额、月份、备注、缺失项目。
 	badCreate := []CashflowEntryInput{
-		{Month: "2026-03", AmountCents: 0},
+		{Month: "2026-03", AmountCents: -1},
 		{Month: "2026-04", AmountCents: 100},
 		{Month: "2026-03", AmountCents: 100, Note: "联系 13800001234"},
 	}
@@ -464,6 +464,49 @@ func TestCashflowExpenseEntryRecords(t *testing.T) {
 	}
 	if len(summary.Entries) != 0 {
 		t.Fatalf("entries after cascade = %+v", summary.Entries)
+	}
+}
+
+func TestCashflowZeroAmountExpenseEntry(t *testing.T) {
+	svc, _ := newService(t)
+	fixedCashflowNow(svc, "2026-03-15 12:00")
+	ctx, owner := consented(t, svc)
+
+	mortgage := createFlowItem(t, svc, ctx, owner, CashflowItemInput{
+		Direction: domain.CashflowDirectionExpense, Kind: domain.CashflowKindMortgage,
+		Name: "房贷", AmountCents: 500_000, Frequency: domain.CashflowFrequencyMonthly,
+		ExpenseType: domain.CashflowExpenseTypeStable,
+	})
+
+	// 支出记录金额允许为 0（新增与修改）。
+	created, err := svc.CreateCashflowEntry(ctx, owner, "trace", mortgage.ID, CashflowEntryInput{
+		Month: "2026-03", AmountCents: 0, Note: "零支出",
+	})
+	if err != nil {
+		t.Fatalf("create zero entry: %v", err)
+	}
+	if created.AmountCents != 0 || created.Note != "零支出" || created.Version != 1 {
+		t.Fatalf("zero entry = %+v", created)
+	}
+	updated, err := svc.UpdateCashflowEntry(ctx, owner, "trace", created.ID, CashflowEntryInput{
+		Month: "2026-03", AmountCents: 0, Note: "改为零", Version: created.Version,
+	})
+	if err != nil {
+		t.Fatalf("update zero entry: %v", err)
+	}
+	if updated.AmountCents != 0 || updated.Note != "改为零" || updated.Version != created.Version+1 {
+		t.Fatalf("updated zero entry = %+v", updated)
+	}
+	// 负数与超出上限仍拒绝。
+	if _, err := svc.UpdateCashflowEntry(ctx, owner, "trace", created.ID, CashflowEntryInput{
+		Month: "2026-03", AmountCents: -1, Version: updated.Version,
+	}); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+		t.Fatalf("negative update err = %v", err)
+	}
+	if _, err := svc.CreateCashflowEntry(ctx, owner, "trace", mortgage.ID, CashflowEntryInput{
+		Month: "2026-03", AmountCents: MaxAmountCents + 1,
+	}); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+		t.Fatalf("over max create err = %v", err)
 	}
 }
 

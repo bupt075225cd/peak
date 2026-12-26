@@ -601,8 +601,8 @@ func (s *Service) CreateCashflowEntry(ctx context.Context, owner, traceID string
 	if err := validateCashflowMonth(month, s.now()); err != nil {
 		return nil, err
 	}
-	if in.AmountCents <= 0 || in.AmountCents > MaxAmountCents {
-		return nil, bizerr.New(bizerr.CodeInvalidArgument, "金额需大于 0 且不超过 1 亿元")
+	if in.AmountCents < 0 || in.AmountCents > MaxAmountCents {
+		return nil, bizerr.New(bizerr.CodeInvalidArgument, "金额需在 0~1 亿元之间")
 	}
 	note, err := normalizeCashflowNote(in.Note)
 	if err != nil {
@@ -662,8 +662,8 @@ func (s *Service) UpdateCashflowEntry(ctx context.Context, owner, traceID string
 	if err := validateCashflowMonth(month, s.now()); err != nil {
 		return nil, err
 	}
-	if in.AmountCents <= 0 || in.AmountCents > MaxAmountCents {
-		return nil, bizerr.New(bizerr.CodeInvalidArgument, "金额需大于 0 且不超过 1 亿元")
+	if in.AmountCents < 0 || in.AmountCents > MaxAmountCents {
+		return nil, bizerr.New(bizerr.CodeInvalidArgument, "金额需在 0~1 亿元之间")
 	}
 	note, err := normalizeCashflowNote(in.Note)
 	if err != nil {

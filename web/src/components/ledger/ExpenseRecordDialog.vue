@@ -77,7 +77,7 @@
 import { computed, ref, watch } from 'vue'
 import { useModalBehavior } from '../../composables/useModalBehavior'
 import { X } from 'lucide-vue-next'
-import { formatCents, parseAmountToCents } from '../../utils/money'
+import { formatCents, parseNonNegativeAmountToCents } from '../../utils/money'
 import type { CashflowEntry } from '../../api/ledger'
 
 const props = defineProps<{
@@ -135,9 +135,9 @@ watch(
 )
 
 function submit() {
-  const cents = parseAmountToCents(amountInput.value)
+  const cents = parseNonNegativeAmountToCents(amountInput.value)
   if (cents === null) {
-    localError.value = '请输入大于 0 且最多两位小数的金额'
+    localError.value = '请输入不小于 0 且最多两位小数的金额'
     return
   }
   if (note.value.length > 200) {

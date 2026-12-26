@@ -7,12 +7,14 @@ import { ensureLedgerECharts } from './ledgerChartOptions'
 ensureLedgerECharts()
 
 const props = defineProps<{
-  /** 跨年度各月份的收入、固定支出与房贷（null 表示该月无数据）。 */
+  /** 跨年度各月份的收入、固定支出、房贷与被动收入（null 表示该月无数据）。 */
   points: CashflowTrendPoint[]
   /** 隐藏金额时坐标轴与提示框不展示真实金额。 */
   hidden?: boolean
   /** 是否展示可选房贷序列；默认关闭，仅展示收入与固定支出。 */
   showMortgage?: boolean
+  /** 是否展示可选被动收入序列；默认关闭。 */
+  showPassiveIncome?: boolean
   /** 全屏态撑满容器剩余高度，而非固定高度。 */
   fullscreen?: boolean
 }>()
@@ -23,6 +25,7 @@ const option = computed(() =>
   buildCashflowTrendOption(props.points, {
     hidden: props.hidden,
     showMortgage: props.showMortgage === true,
+    showPassiveIncome: props.showPassiveIncome === true,
   }),
 )
 const hasData = computed(() =>
@@ -30,7 +33,8 @@ const hasData = computed(() =>
     (point) =>
       (point.incomeCents ?? 0) > 0 ||
       (point.fixedExpenseCents ?? 0) > 0 ||
-      (point.mortgageCents ?? 0) > 0,
+      (point.mortgageCents ?? 0) > 0 ||
+      (point.passiveIncomeCents ?? 0) > 0,
   ),
 )
 

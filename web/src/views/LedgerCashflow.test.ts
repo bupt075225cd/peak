@@ -300,6 +300,11 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(expenseRow.text()).toContain('4,800.00元')
     expect(expenseRow.text()).toContain('月度剩余')
     expect(expenseRow.text()).toContain('200.00元')
+    // 当前周期支出与周期剩余在同一行展示。
+    const summaryRow = expenseRow.find(`[data-test="cashflow-expense-summary-${mortgageItem.id}"]`)
+    expect(summaryRow.exists()).toBe(true)
+    expect(summaryRow.find(`[data-test="cashflow-expense-spent-${mortgageItem.id}"]`).exists()).toBe(true)
+    expect(summaryRow.find(`[data-test="cashflow-expense-remaining-${mortgageItem.id}"]`).exists()).toBe(true)
     expect(expenseRow.text()).not.toContain('年度预算')
     expect(expenseRow.find(`[data-test="cashflow-expense-percent-${mortgageItem.id}"]`).exists()).toBe(false)
     expect(expenseRow.find('[data-test="budget-donut"]').exists()).toBe(false)
@@ -318,6 +323,15 @@ describe('LedgerCashflow.vue 追踪页', () => {
     await flushPromises()
     expect(mortgageToggle.attributes('aria-checked')).toBe('true')
     expect(wrapper.findComponent(CashflowTrendChart).props('showMortgage')).toBe(true)
+
+    // 被动收入指标同样默认关闭，可按需勾选展示。
+    const passiveToggle = wrapper.find('[data-test="cashflow-trend-toggle-passive-income"]')
+    expect(passiveToggle.attributes('aria-checked')).toBe('false')
+    expect(wrapper.findComponent(CashflowTrendChart).props('showPassiveIncome')).toBe(false)
+    await passiveToggle.trigger('click')
+    await flushPromises()
+    expect(passiveToggle.attributes('aria-checked')).toBe('true')
+    expect(wrapper.findComponent(CashflowTrendChart).props('showPassiveIncome')).toBe(true)
 
     // 桑基图与趋势图均支持全屏查看与再点击退出。
     await wrapper.find('[data-test="cashflow-chart-fullscreen"]').trigger('click')
@@ -567,6 +581,35 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(getCashflow).toHaveBeenCalledTimes(trendYearCount * 2)
   })
 
+  it('修改月度支出记录允许金额为 0 并提交', async () => {
+    const autoEntry = entryFixture({
+      id: 53,
+      item_id: mortgageItem.id,
+      direction: 'expense',
+      amount_cents: 500_000,
+      note: '自动生成',
+      version: 2,
+    })
+    getCashflow.mockResolvedValue(summaryFixture([autoEntry]))
+    const wrapper = await mountView()
+    await wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`).trigger('click')
+    await flushPromises()
+
+    await wrapper.find('[data-test="expense-record-row"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="expense-record-amount"]').setValue('0')
+    await wrapper.find('[data-test="expense-record-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(updateCashflowEntry).toHaveBeenCalledWith(53, {
+      month: currentMonth,
+      amount_cents: 0,
+      note: '',
+      version: 2,
+    })
+    expect(wrapper.find('[data-test="expense-record-error"]').exists()).toBe(false)
+  })
+
   it('仅修改自动生成的支出记录金额后展示修改后的实际记录且不再显示自动生成', async () => {
     const autoEntry = entryFixture({
       id: 53,
@@ -684,6 +727,37 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(byMonth.get(fallbackMonth)?.mortgageCents).toBe(500_000)
   })
 
+  it('趋势图被动收入序列只统计被动收入项，优先使用实际记录，未记录月份按预算回退', async () => {
+    const recordedMonth = `${year}-02`
+    const fallbackMonth = `${year}-03`
+    const passiveRecord = entryFixture({
+      id: 55,
+      item_id: rentItem.id,
+      direction: 'income',
+      month: recordedMonth,
+      amount_cents: 280_000,
+    })
+    const salaryRecord = entryFixture({
+      id: 56,
+      item_id: incomeItem.id,
+      direction: 'income',
+      month: fallbackMonth,
+      amount_cents: 200_000,
+    })
+    getCashflow.mockImplementation(async (requested: string) =>
+      requested === year ? summaryFixture([passiveRecord, salaryRecord]) : summaryFixture([], requested),
+    )
+    const wrapper = await mountView()
+    const points = wrapper.findComponent(CashflowTrendChart).props('points') as {
+      month: string
+      passiveIncomeCents: number | null
+    }[]
+    const byMonth = new Map(points.map((point) => [point.month, point]))
+
+    expect(byMonth.get(recordedMonth)?.passiveIncomeCents).toBe(280_000)
+    expect(byMonth.get(fallbackMonth)?.passiveIncomeCents).toBe(300_000)
+  })
+
   it('手动更新自动生成的月度收入记录后，趋势图收入同步刷新', async () => {
     const salaryEntry = entryFixture({
       id: 51,
@@ -744,7 +818,7 @@ describe('LedgerCashflow.vue 追踪页', () => {
     await wrapper.find('[data-test="expense-record-submit"]').trigger('click')
     await flushPromises()
 
-    expect(wrapper.find('[data-test="expense-record-error"]').text()).toContain('大于 0')
+    expect(wrapper.find('[data-test="expense-record-error"]').text()).toContain('不小于 0')
     expect(createCashflowEntry).not.toHaveBeenCalled()
   })
 

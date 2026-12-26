@@ -206,9 +206,9 @@ describe('buildCashflowDonutOption', () => {
 describe('buildCashflowTrendOption', () => {
   it('横轴刻度按年份、数据点按月份，默认只展示收入与固定支出折线', () => {
     const option = buildCashflowTrendOption([
-      { month: '2026-01', incomeCents: 500_000, fixedExpenseCents: 300_000, mortgageCents: 200_000 },
-      { month: '2026-02', incomeCents: null, fixedExpenseCents: 0, mortgageCents: null },
-      { month: '2026-03', incomeCents: 600_000, fixedExpenseCents: null, mortgageCents: 150_000 },
+      { month: '2026-01', incomeCents: 500_000, fixedExpenseCents: 300_000, mortgageCents: 200_000, passiveIncomeCents: 100_000 },
+      { month: '2026-02', incomeCents: null, fixedExpenseCents: 0, mortgageCents: null, passiveIncomeCents: null },
+      { month: '2026-03', incomeCents: 600_000, fixedExpenseCents: null, mortgageCents: 150_000, passiveIncomeCents: 120_000 },
     ])
     const xAxis = option.xAxis as {
       type: string
@@ -242,8 +242,8 @@ describe('buildCashflowTrendOption', () => {
 
   it('房贷为可选指标，启用后才展示房贷折线', () => {
     const points = [
-      { month: '2026-01', incomeCents: 500_000, fixedExpenseCents: 300_000, mortgageCents: 200_000 },
-      { month: '2026-02', incomeCents: 500_000, fixedExpenseCents: 300_000, mortgageCents: null },
+      { month: '2026-01', incomeCents: 500_000, fixedExpenseCents: 300_000, mortgageCents: 200_000, passiveIncomeCents: 100_000 },
+      { month: '2026-02', incomeCents: 500_000, fixedExpenseCents: 300_000, mortgageCents: null, passiveIncomeCents: null },
     ]
     expect((buildCashflowTrendOption(points).series as { name: string }[]).map((item) => item.name)).toEqual([
       '收入',
@@ -255,19 +255,44 @@ describe('buildCashflowTrendOption', () => {
     expect(series[2].data.map((point) => point[1])).toEqual([200_000, null])
   })
 
+  it('被动收入为可选指标，启用后才展示被动收入折线', () => {
+    const points = [
+      { month: '2026-01', incomeCents: 500_000, fixedExpenseCents: 300_000, mortgageCents: 200_000, passiveIncomeCents: 100_000 },
+      { month: '2026-02', incomeCents: 500_000, fixedExpenseCents: 300_000, mortgageCents: null, passiveIncomeCents: null },
+    ]
+    expect((buildCashflowTrendOption(points).series as { name: string }[]).map((item) => item.name)).toEqual([
+      '收入',
+      '固定支出',
+    ])
+    const option = buildCashflowTrendOption(points, { showPassiveIncome: true })
+    const series = option.series as { name: string; data: [number, number | null][] }[]
+    expect(series.map((item) => item.name)).toEqual(['收入', '固定支出', '被动收入'])
+    expect(series[2].data.map((point) => point[1])).toEqual([100_000, null])
+
+    const both = buildCashflowTrendOption(points, { showMortgage: true, showPassiveIncome: true })
+    expect((both.series as { name: string }[]).map((item) => item.name)).toEqual([
+      '收入',
+      '固定支出',
+      '房贷',
+      '被动收入',
+    ])
+  })
+
   it('隐藏金额时提示框与纵轴显示占位符', () => {
     const option = buildCashflowTrendOption(
-      [{ month: '2026-01', incomeCents: 600_000, fixedExpenseCents: 300_000, mortgageCents: 100_000 }],
-      { hidden: true, showMortgage: true },
+      [{ month: '2026-01', incomeCents: 600_000, fixedExpenseCents: 300_000, mortgageCents: 100_000, passiveIncomeCents: 50_000 }],
+      { hidden: true, showMortgage: true, showPassiveIncome: true },
     )
     const tooltip = option.tooltip as { formatter: (params: unknown) => string }
     const html = tooltip.formatter([
       { value: [2026, 600_000], seriesName: '收入', color: '#4FAFC9' },
       { value: [2026, 300_000], seriesName: '固定支出', color: '#8A7FD1' },
       { value: [2026, 100_000], seriesName: '房贷', color: '#E07A38' },
+      { value: [2026, 50_000], seriesName: '被动收入', color: '#2F9E7E' },
     ])
     expect(html).toContain('2026 年 1 月')
     expect(html).toContain('房贷')
+    expect(html).toContain('被动收入')
     expect(html).toContain('••••••')
     expect(html).not.toContain('6,000.00')
 
