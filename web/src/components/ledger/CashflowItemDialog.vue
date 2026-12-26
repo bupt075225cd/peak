@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useModalBehavior } from '../../composables/useModalBehavior'
 import { X } from 'lucide-vue-next'
-import { formatCashflowAmount, formatCents, parseAmountToCents } from '../../utils/money'
+import { formatCashflowAmount, parseNonNegativeAmountToCents } from '../../utils/money'
 import type {
   CashflowDirection,
   CashflowExpenseType,
@@ -44,7 +44,13 @@ const frequencies = computed(() => {
   return list.filter((item) => item.key !== 'quarterly' || item.key === props.initial?.frequency)
 })
 const expenseTypes = computed(() => props.meta?.expense_types ?? [])
-const amountCents = computed(() => parseAmountToCents(amountInput.value))
+const amountCents = computed(() => parseNonNegativeAmountToCents(amountInput.value))
+/** 支出预算允许为 0，收入金额仍须大于 0。 */
+const amountValid = computed(() => {
+  const cents = amountCents.value
+  if (cents === null) return false
+  return cents > 0 || props.direction === 'expense'
+})
 const title = computed(() => {
   const label = props.kind?.label ?? (props.direction === 'income' ? '收入' : '支出')
   return props.mode === 'edit' ? `编辑${label}` : `添加${label}`
@@ -54,13 +60,13 @@ const showPassive = computed(
 )
 const passiveLocked = computed(() => props.direction === 'income' && props.kind?.default_passive === true)
 const annualCents = computed(() => {
-  if (!amountCents.value) return 0
+  if (amountCents.value === null) return 0
   const months = frequencies.value.find((item) => item.key === frequency.value)?.months ?? 0
   return amountCents.value * months
 })
 const message = computed(() => localError.value || props.error)
 const canSubmit = computed(
-  () => !props.saving && !!props.kind && !!amountCents.value && name.value.trim() !== '',
+  () => !props.saving && !!props.kind && amountValid.value && name.value.trim() !== '',
 )
 
 watch(
@@ -86,7 +92,11 @@ watch(
 function submit() {
   if (!canSubmit.value) {
     if (!name.value.trim()) localError.value = '请填写项目名称'
-    else if (!amountCents.value) localError.value = '请输入大于 0 且最多两位小数的金额'
+    else if (!amountValid.value)
+      localError.value =
+        props.direction === 'expense'
+          ? '请输入不小于 0 且最多两位小数的金额'
+          : '请输入大于 0 且最多两位小数的金额'
     return
   }
   localError.value = ''
@@ -175,7 +185,7 @@ useModalBehavior({
         </div>
         <p class="mt-2 text-xs text-ink-faint" data-test="cashflow-item-annual">
           {{ direction === 'income' ? '年度收入' : '年度支出' }}金额为
-          {{ amountCents ? formatCashflowAmount(annualCents) : '—' }}
+          {{ amountValid ? formatCashflowAmount(annualCents) : '—' }}
         </p>
       </div>
 

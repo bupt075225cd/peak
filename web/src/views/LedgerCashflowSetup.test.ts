@@ -332,6 +332,78 @@ describe('LedgerCashflowSetup.vue 设置页', () => {
     expect(getCashflow).not.toHaveBeenCalled()
   })
 
+  it('编辑月度支出预算允许输入 0 并提交', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="cashflow-setup-tab-expense"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="cashflow-item-3"] button').trigger('click')
+    await flushPromises()
+
+    await wrapper.find('[data-test="cashflow-item-amount"]').setValue('0')
+    await flushPromises()
+    expect(wrapper.find('[data-test="cashflow-item-annual"]').text()).toContain('0.00元')
+    expect(wrapper.find('[data-test="cashflow-item-submit"]').attributes('disabled')).toBeUndefined()
+
+    await wrapper.find('[data-test="cashflow-item-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(updateCashflowItem).toHaveBeenCalledWith(3, {
+      year: String(new Date().getFullYear()),
+      direction: 'expense',
+      kind: 'mortgage',
+      name: '房贷',
+      amount_cents: 0,
+      frequency: 'monthly',
+      expense_type: 'stable',
+      is_passive: false,
+    }, 1)
+  })
+
+  it('编辑年度支出预算允许输入 0 并提交', async () => {
+    const yearlyExpense = {
+      ...mortgage,
+      id: 4,
+      name: '物业费',
+      amount_cents: 120_000,
+      frequency: 'yearly' as const,
+      frequency_label: '每年',
+      annual_cents: 120_000,
+    }
+    getCashflow.mockResolvedValue({ ...summaryFixture(), items: [salary, bonus, mortgage, yearlyExpense] })
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="cashflow-setup-tab-expense"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="cashflow-item-4"] button').trigger('click')
+    await flushPromises()
+
+    const input = wrapper.find('[data-test="cashflow-item-amount"]')
+    expect((input.element as HTMLInputElement).value).toBe('1200.00')
+    await input.setValue('0')
+    await flushPromises()
+    expect(wrapper.find('[data-test="cashflow-item-annual"]').text()).toContain('0.00元')
+
+    await wrapper.find('[data-test="cashflow-item-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(updateCashflowItem).toHaveBeenCalledWith(4, expect.objectContaining({
+      direction: 'expense',
+      frequency: 'yearly',
+      amount_cents: 0,
+    }), 1)
+  })
+
+  it('收入项目金额为 0 时仍阻止提交', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="cashflow-add-salary"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="cashflow-item-name"]').setValue('工资')
+    await wrapper.find('[data-test="cashflow-item-amount"]').setValue('0')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="cashflow-item-submit"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-test="cashflow-item-annual"]').text()).toContain('—')
+  })
+
   it('名称或金额缺失时阻止提交并提示', async () => {
     const wrapper = await mountView()
     await wrapper.find('[data-test="cashflow-add-salary"]').trigger('click')

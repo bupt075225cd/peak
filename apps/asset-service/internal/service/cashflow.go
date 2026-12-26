@@ -995,7 +995,11 @@ func validateCashflowItem(in *CashflowItemInput) error {
 	if hit := containsDirectIdentifier(in.Name); hit != "" {
 		return bizerr.New(bizerr.CodeInvalidArgument, "请勿在名称中填写证件号、银行卡号或手机号（"+hit+"）")
 	}
-	if in.AmountCents <= 0 || in.AmountCents > MaxAmountCents {
+	if in.AmountCents < 0 || in.AmountCents > MaxAmountCents {
+		return bizerr.New(bizerr.CodeInvalidArgument, "金额需在 0~1 亿元之间")
+	}
+	// 支出预算允许为 0（表示该项不预留预算），收入仍须大于 0。
+	if in.Direction == domain.CashflowDirectionIncome && in.AmountCents == 0 {
 		return bizerr.New(bizerr.CodeInvalidArgument, "金额需大于 0 且不超过 1 亿元")
 	}
 	return nil

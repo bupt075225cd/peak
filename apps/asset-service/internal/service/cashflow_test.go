@@ -119,7 +119,8 @@ func TestCashflowItemValidationAndDuplicates(t *testing.T) {
 		{Direction: domain.CashflowDirectionIncome, Kind: "unknown_kind", Name: "x", AmountCents: 100, Frequency: domain.CashflowFrequencyMonthly},
 		{Direction: domain.CashflowDirectionIncome, Kind: domain.CashflowKindSalary, Name: "x", AmountCents: 100, Frequency: "weekly"},
 		{Direction: domain.CashflowDirectionExpense, Kind: domain.CashflowKindMortgage, Name: "x", AmountCents: 100, Frequency: domain.CashflowFrequencyMonthly},
-		{Direction: domain.CashflowDirectionExpense, Kind: domain.CashflowKindMortgage, Name: "x", AmountCents: 0, Frequency: domain.CashflowFrequencyMonthly, ExpenseType: domain.CashflowExpenseTypeStable},
+		{Direction: domain.CashflowDirectionExpense, Kind: domain.CashflowKindMortgage, Name: "x", AmountCents: -1, Frequency: domain.CashflowFrequencyMonthly, ExpenseType: domain.CashflowExpenseTypeStable},
+		{Direction: domain.CashflowDirectionIncome, Kind: domain.CashflowKindSalary, Name: "x", AmountCents: 0, Frequency: domain.CashflowFrequencyMonthly},
 		{Direction: domain.CashflowDirectionIncome, Kind: domain.CashflowKindSalary, Name: "", AmountCents: 100, Frequency: domain.CashflowFrequencyMonthly},
 		{Direction: domain.CashflowDirectionIncome, Kind: domain.CashflowKindSalary, Name: "联系 13800001234", AmountCents: 100, Frequency: domain.CashflowFrequencyMonthly},
 	}
@@ -146,6 +147,30 @@ func TestCashflowItemValidationAndDuplicates(t *testing.T) {
 	}
 	if len(summary.Items) != 2 || summary.Planned.ExpenseCents != 6_000_000 {
 		t.Fatalf("summary = %+v", summary)
+	}
+
+	// 支出预算金额允许为 0（新建与修改），年度金额也为 0。
+	zero := createFlowItem(t, svc, ctx, owner, CashflowItemInput{
+		Direction: domain.CashflowDirectionExpense, Kind: domain.CashflowKindMortgage,
+		Name: "零预算房贷", AmountCents: 0, Frequency: domain.CashflowFrequencyYearly,
+		ExpenseType: domain.CashflowExpenseTypeStable,
+	})
+	if zero.AmountCents != 0 || zero.AnnualCents != 0 {
+		t.Fatalf("zero expense item = %+v", zero)
+	}
+	updated, err := svc.UpdateCashflowItem(ctx, owner, "trace", zero.ID, CashflowItemUpdate{
+		CashflowItemInput: CashflowItemInput{
+			Year: zero.Year, Direction: domain.CashflowDirectionExpense, Kind: domain.CashflowKindMortgage,
+			Name: "零预算房贷", AmountCents: 0, Frequency: domain.CashflowFrequencyMonthly,
+			ExpenseType: domain.CashflowExpenseTypeStable,
+		},
+		Version: zero.Version,
+	})
+	if err != nil {
+		t.Fatalf("update zero expense: %v", err)
+	}
+	if updated.AmountCents != 0 || updated.AnnualCents != 0 {
+		t.Fatalf("updated zero expense = %+v", updated)
 	}
 }
 
