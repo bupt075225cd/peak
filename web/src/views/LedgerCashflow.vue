@@ -56,6 +56,7 @@ const trendLoading = ref(false)
 const trendExporting = ref(false)
 const showMortgage = ref(false)
 const showPassiveIncome = ref(false)
+const excludeMortgageFromFixed = ref(false)
 const trendRef = ref<InstanceType<typeof CashflowTrendChart> | null>(null)
 const { fullscreen: sankeyFullscreen, toggleFullscreen: toggleSankeyFullscreen } = useChartFullscreen()
 const { fullscreen: trendFullscreen, toggleFullscreen: toggleTrendFullscreen } = useChartFullscreen()
@@ -805,6 +806,30 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
                 <button
                   type="button"
                   role="checkbox"
+                  :aria-checked="showPassiveIncome"
+                  class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-all cursor-pointer"
+                  :class="
+                    showPassiveIncome
+                      ? 'border-slate-200 bg-white text-ink-soft shadow-sm'
+                      : 'border-dashed border-slate-200 bg-slate-50 text-ink-faint'
+                  "
+                  data-test="cashflow-trend-toggle-passive-income"
+                  @click="showPassiveIncome = !showPassiveIncome"
+                >
+                  <span
+                    class="flex h-3.5 w-3.5 items-center justify-center rounded"
+                    :style="{
+                      backgroundColor: showPassiveIncome ? '#2F9E7E' : '#FFFFFF',
+                      border: showPassiveIncome ? 'none' : '1px solid #2F9E7E',
+                    }"
+                  >
+                    <Check v-if="showPassiveIncome" class="h-2.5 w-2.5 text-white" :stroke-width="3" />
+                  </span>
+                  被动收入
+                </button>
+                <button
+                  type="button"
+                  role="checkbox"
                   :aria-checked="showMortgage"
                   class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-all cursor-pointer"
                   :class="
@@ -829,26 +854,26 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
                 <button
                   type="button"
                   role="checkbox"
-                  :aria-checked="showPassiveIncome"
+                  :aria-checked="excludeMortgageFromFixed"
                   class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-all cursor-pointer"
                   :class="
-                    showPassiveIncome
+                    excludeMortgageFromFixed
                       ? 'border-slate-200 bg-white text-ink-soft shadow-sm'
                       : 'border-dashed border-slate-200 bg-slate-50 text-ink-faint'
                   "
-                  data-test="cashflow-trend-toggle-passive-income"
-                  @click="showPassiveIncome = !showPassiveIncome"
+                  data-test="cashflow-trend-toggle-exclude-mortgage"
+                  @click="excludeMortgageFromFixed = !excludeMortgageFromFixed"
                 >
                   <span
                     class="flex h-3.5 w-3.5 items-center justify-center rounded"
                     :style="{
-                      backgroundColor: showPassiveIncome ? '#2F9E7E' : '#FFFFFF',
-                      border: showPassiveIncome ? 'none' : '1px solid #2F9E7E',
+                      backgroundColor: excludeMortgageFromFixed ? '#8A7FD1' : '#FFFFFF',
+                      border: excludeMortgageFromFixed ? 'none' : '1px solid #8A7FD1',
                     }"
                   >
-                    <Check v-if="showPassiveIncome" class="h-2.5 w-2.5 text-white" :stroke-width="3" />
+                    <Check v-if="excludeMortgageFromFixed" class="h-2.5 w-2.5 text-white" :stroke-width="3" />
                   </span>
-                  被动收入
+                  固定支出排除房贷
                 </button>
               </div>
               <div class="flex items-center gap-2">
@@ -884,6 +909,7 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
               :hidden="hidden"
               :show-mortgage="showMortgage"
               :show-passive-income="showPassiveIncome"
+              :exclude-mortgage-from-fixed="excludeMortgageFromFixed"
               :fullscreen="trendFullscreen"
             />
           </section>

@@ -135,6 +135,40 @@ describe('buildCashflowSankeyOption', () => {
     expect(data.links.find((link) => link.source === '预估支出' && link.target === '房贷')).toBeTruthy()
   })
 
+  it('自定义支出按项目名独立成组，改名后显示新名称且互不合并', () => {
+    const data = series(
+      buildCashflowSankeyOption(
+        summary(3_000_000, 2_000_000, [
+          item({ id: 1, name: '工资', annual_cents: 3_000_000 }),
+          // 改名后的自定义支出：应显示项目名而不是枚举名「自定义支出」。
+          item({
+            id: 2,
+            direction: 'expense',
+            kind: 'custom_expense',
+            kind_label: '自定义支出',
+            name: '提前还贷',
+            annual_cents: 1_200_000,
+          }),
+          item({
+            id: 3,
+            direction: 'expense',
+            kind: 'custom_expense',
+            kind_label: '自定义支出',
+            name: '旅行',
+            annual_cents: 800_000,
+          }),
+        ]),
+        'amount',
+      ),
+    )
+    const names = data.data.map((node) => node.name)
+    expect(names).toContain('提前还贷')
+    expect(names).toContain('旅行')
+    expect(names).not.toContain('自定义支出')
+    expect(data.links.find((link) => link.source === '预估支出' && link.target === '提前还贷')?.value).toBe(1_200_000)
+    expect(data.links.find((link) => link.source === '预估支出' && link.target === '旅行')?.value).toBe(800_000)
+  })
+
   it('比例模式按流入总额展示百分比，隐藏模式只保留名称', () => {
     const items = [
       item({ id: 1, name: '工资', annual_cents: 3_000_000 }),
@@ -276,6 +310,34 @@ describe('buildCashflowTrendOption', () => {
       '房贷',
       '被动收入',
     ])
+  })
+
+  it('固定支出排除房贷：固定支出曲线扣除当月房贷且下限为 0，无数据仍为 null', () => {
+    const points = [
+      { month: '2026-01', incomeCents: 500_000, fixedExpenseCents: 300_000, mortgageCents: 200_000, passiveIncomeCents: null },
+      { month: '2026-02', incomeCents: 500_000, fixedExpenseCents: 150_000, mortgageCents: 200_000, passiveIncomeCents: null },
+      { month: '2026-03', incomeCents: 500_000, fixedExpenseCents: null, mortgageCents: 100_000, passiveIncomeCents: null },
+    ]
+    const option = buildCashflowTrendOption(points, { excludeMortgageFromFixed: true })
+    const series = option.series as { name: string; data: [number, number | null][] }[]
+    expect(series.map((item) => item.name)).toEqual(['收入', '固定支出'])
+    // 300_000-200_000=100_000；150_000-200_000 下限截为 0；无固定支出仍为 null。
+    expect(series[1].data.map((point) => point[1])).toEqual([100_000, 0, null])
+
+    // 不开启时保持原值，开关不影响房贷曲线本身。
+    const baseline = buildCashflowTrendOption(points, { showMortgage: true })
+    const baseSeries = baseline.series as { name: string; data: [number, number | null][] }[]
+    expect(baseSeries[1].data.map((point) => point[1])).toEqual([300_000, 150_000, null])
+    expect(baseSeries[2].data.map((point) => point[1])).toEqual([200_000, 200_000, 100_000])
+
+    const combined = buildCashflowTrendOption(points, {
+      showMortgage: true,
+      excludeMortgageFromFixed: true,
+    })
+    const combinedSeries = combined.series as { name: string; data: [number, number | null][] }[]
+    expect(combinedSeries.map((item) => item.name)).toEqual(['收入', '固定支出', '房贷'])
+    expect(combinedSeries[1].data.map((point) => point[1])).toEqual([100_000, 0, null])
+    expect(combinedSeries[2].data.map((point) => point[1])).toEqual([200_000, 200_000, 100_000])
   })
 
   it('隐藏金额时提示框与纵轴显示占位符', () => {

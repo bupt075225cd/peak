@@ -85,19 +85,25 @@ interface ExpenseGroup {
   value: number
 }
 
-/** 按支出子类聚合项目的年度金额，金额大的在前。 */
+/** 按支出子类聚合项目的年度金额，金额大的在前。
+ *  自定义支出（custom_expense）不按子类聚合：每个自定义项独立成组，名称取
+ *  用户设置的项目名——kind_label 是服务端枚举通用名（“自定义支出”），
+ *  不随项目改名更新，优先用它会把改名后的自定义项显示回通用名。 */
 function groupExpenses(items: CashflowItem[]): ExpenseGroup[] {
   const map = new Map<string, ExpenseGroup>()
   for (const item of items) {
     if (item.direction !== 'expense' || item.annual_cents <= 0) continue
-    const current = map.get(item.kind)
+    const isCustom = item.kind === 'custom_expense'
+    const key = isCustom ? `custom:${item.id}` : item.kind
+    const label = isCustom ? item.name : item.kind_label || item.name
+    const current = map.get(key)
     if (current) {
       current.value += item.annual_cents
       continue
     }
-    map.set(item.kind, {
-      key: item.kind,
-      label: item.kind_label || item.name,
+    map.set(key, {
+      key,
+      label,
       value: item.annual_cents,
     })
   }
@@ -147,20 +153,36 @@ function xToMonthLabel(x: number): string {
  * 构建现金流趋势图：横轴刻度按年份展示，绘图数据点为各月收入、
  * 固定支出与可选房贷、被动收入（后两者默认不展示）。隐藏金额时保留曲线形状，
  * 但坐标轴与提示框金额显示占位符。
+ *
+ * excludeMortgageFromFixed 为 true 时，「固定支出」曲线扣除当月房贷
+ * （下限 0，当月固定支出无数据仍为 null），便于观察不含房贷的固定支出走势。
  */
 export function buildCashflowTrendOption(
   points: CashflowTrendPoint[],
-  options: { hidden?: boolean; showMortgage?: boolean; showPassiveIncome?: boolean } = {},
+  options: {
+    hidden?: boolean
+    showMortgage?: boolean
+    showPassiveIncome?: boolean
+    excludeMortgageFromFixed?: boolean
+  } = {},
 ): EChartsOption {
   const hidden = options.hidden === true
   const showMortgage = options.showMortgage === true
   const showPassiveIncome = options.showPassiveIncome === true
+  const excludeMortgage = options.excludeMortgageFromFixed === true
   const xs = points.map((point) => monthToX(point.month))
   const validXs = xs.filter((x): x is number => x !== null)
   const firstYear = validXs.length ? Math.floor(Math.min(...validXs) + 1e-6) : 0
   const lastYear = validXs.length ? Math.floor(Math.max(...validXs) + 1e-6) : 1
   const xData = (values: (number | null)[]) =>
     values.map((value, index) => [xs[index] ?? 0, value])
+  const fixedData = excludeMortgage
+    ? points.map((point) =>
+        point.fixedExpenseCents === null
+          ? null
+          : Math.max(0, point.fixedExpenseCents - (point.mortgageCents ?? 0)),
+      )
+    : points.map((point) => point.fixedExpenseCents)
   const series = [
     {
       name: '收入',
@@ -178,7 +200,7 @@ export function buildCashflowTrendOption(
       smooth: true,
       connectNulls: true,
       showSymbol: false,
-      data: xData(points.map((point) => point.fixedExpenseCents)),
+      data: xData(fixedData),
       itemStyle: { color: TREND_FIXED_EXPENSE },
       lineStyle: { width: 2, color: TREND_FIXED_EXPENSE },
     },

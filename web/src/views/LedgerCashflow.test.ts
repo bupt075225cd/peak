@@ -324,7 +324,7 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(mortgageToggle.attributes('aria-checked')).toBe('true')
     expect(wrapper.findComponent(CashflowTrendChart).props('showMortgage')).toBe(true)
 
-    // 被动收入指标同样默认关闭，可按需勾选展示。
+    // 被动收入指标同样默认关闭，可按需勾选展示；且开关排在房贷之前。
     const passiveToggle = wrapper.find('[data-test="cashflow-trend-toggle-passive-income"]')
     expect(passiveToggle.attributes('aria-checked')).toBe('false')
     expect(wrapper.findComponent(CashflowTrendChart).props('showPassiveIncome')).toBe(false)
@@ -332,6 +332,16 @@ describe('LedgerCashflow.vue 追踪页', () => {
     await flushPromises()
     expect(passiveToggle.attributes('aria-checked')).toBe('true')
     expect(wrapper.findComponent(CashflowTrendChart).props('showPassiveIncome')).toBe(true)
+
+    // 「固定支出排除房贷」开关默认关闭，勾选后透传给趋势图。
+    const excludeToggle = wrapper.find('[data-test="cashflow-trend-toggle-exclude-mortgage"]')
+    expect(excludeToggle.exists()).toBe(true)
+    expect(excludeToggle.attributes('aria-checked')).toBe('false')
+    expect(wrapper.findComponent(CashflowTrendChart).props('excludeMortgageFromFixed')).toBe(false)
+    await excludeToggle.trigger('click')
+    await flushPromises()
+    expect(excludeToggle.attributes('aria-checked')).toBe('true')
+    expect(wrapper.findComponent(CashflowTrendChart).props('excludeMortgageFromFixed')).toBe(true)
 
     // 桑基图与趋势图均支持全屏查看与再点击退出。
     await wrapper.find('[data-test="cashflow-chart-fullscreen"]').trigger('click')

@@ -15,6 +15,8 @@ const props = defineProps<{
   showMortgage?: boolean
   /** 是否展示可选被动收入序列；默认关闭。 */
   showPassiveIncome?: boolean
+  /** 「固定支出」曲线是否扣除房贷；默认包含房贷。 */
+  excludeMortgageFromFixed?: boolean
   /** 全屏态撑满容器剩余高度，而非固定高度。 */
   fullscreen?: boolean
 }>()
@@ -26,6 +28,7 @@ const option = computed(() =>
     hidden: props.hidden,
     showMortgage: props.showMortgage === true,
     showPassiveIncome: props.showPassiveIncome === true,
+    excludeMortgageFromFixed: props.excludeMortgageFromFixed === true,
   }),
 )
 const hasData = computed(() =>
