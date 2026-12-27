@@ -278,17 +278,19 @@ func TestCashflowTrackingEntries(t *testing.T) {
 		}
 	}
 
-	// 金额改为 0 删除该项目该月记录。
+	// 金额改为 0 按 0 元保留该项目该月记录，不再回退到预算。
 	w, _ = e.call(t, http.MethodPut, "/api/ledger/cashflow/months/"+month+"/income", 1, "", map[string]any{
 		"items": []map[string]any{{"item_id": income.ID, "amount_cents": 0}},
 	})
 	if w.Code != http.StatusOK {
-		t.Fatalf("clear income = %d %s", w.Code, w.Body.String())
+		t.Fatalf("zero income = %d %s", w.Code, w.Body.String())
 	}
 	summary, _ = e.cashflowSummary(t, 1, year)
 	clearedMonth := findCashflowMonth(t, summary, month)
-	if len(cashflowEntriesOf(summary, income.ID, month)) != 0 || clearedMonth.ActualIncomeCents != 0 {
-		t.Fatalf("after clear = %+v %+v", summary.Entries, clearedMonth)
+	clearedEntries := cashflowEntriesOf(summary, income.ID, month)
+	if len(clearedEntries) != 1 || clearedEntries[0].AmountCents != 0 || clearedEntries[0].Note != "" ||
+		!clearedMonth.Recorded || clearedMonth.ActualIncomeCents != 0 {
+		t.Fatalf("after zero = %+v %+v", clearedEntries, clearedMonth)
 	}
 
 	// 支出追踪：同一项目同月可分多笔记录。

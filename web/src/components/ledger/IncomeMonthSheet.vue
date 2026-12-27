@@ -45,7 +45,7 @@
       </div>
 
       <p class="mt-3 text-[11px] leading-relaxed text-ink-faint">
-        按月修正各收入项目的金额，保存后覆盖该月记录；金额改为 0 会删除该项目当月记录。
+        按月修正各收入项目的金额，保存后覆盖该月记录；金额为 0 也会按 0 元记录。
       </p>
 
       <p v-if="message" class="mt-3 text-xs text-ledger-up" data-test="income-month-error">{{ message }}</p>
@@ -111,12 +111,12 @@ function defaultMonthlyCents(item: CashflowItem): number {
 
 /** 分 → 输入框文本（整数不带小数，避免出现 2000.00）。 */
 function centsToInput(cents: number): string {
-  if (cents <= 0) return ''
+  if (cents < 0) return ''
   const yuan = cents / 100
   return Number.isInteger(yuan) ? String(yuan) : yuan.toFixed(2)
 }
 
-/** 输入框文本 → 分；空或 0 视为 0（删除记录），非法返回 null。 */
+/** 输入框文本 → 分；空或 0 视为 0（按 0 元记录），非法返回 null。 */
 function parseOrZero(raw: string): number | null {
   const text = raw.trim()
   if (!text) return 0

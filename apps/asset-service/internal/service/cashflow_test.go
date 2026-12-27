@@ -230,18 +230,44 @@ func TestCashflowIncomeMonthRecords(t *testing.T) {
 		t.Fatalf("january total = %+v", summary.Months[0])
 	}
 
-	// 金额为 0 删除该项目该月记录。
+	// 金额为 0 按 0 元保留该项目该月记录，不再回退到预算默认值。
 	if _, err = svc.SaveCashflowIncomeMonth(ctx, owner, "trace", "2026-01", CashflowIncomeMonthInput{Items: []CashflowIncomeMonthItem{
 		{ItemID: rent.ID, AmountCents: 0},
 	}}); err != nil {
-		t.Fatalf("clear rent: %v", err)
+		t.Fatalf("zero rent: %v", err)
 	}
 	summary, err = svc.CashflowSummary(ctx, owner, "2026")
 	if err != nil {
-		t.Fatalf("summary after clear: %v", err)
+		t.Fatalf("summary after zero rent: %v", err)
 	}
-	if summary.Months[0].ActualIncomeCents != 250_000 || len(summary.Entries) != 8 {
-		t.Fatalf("after clear = months %+v entries %+v", summary.Months[0], summary.Entries)
+	if summary.Months[0].ActualIncomeCents != 250_000 || len(summary.Entries) != 9 {
+		t.Fatalf("after zero rent = months %+v entries %+v", summary.Months[0], summary.Entries)
+	}
+	foundZeroRent := false
+	for _, entry := range summary.Entries {
+		if entry.ItemID == rent.ID && entry.Month == "2026-01" {
+			foundZeroRent = true
+			if entry.AmountCents != 0 || entry.Note != "" {
+				t.Fatalf("zero rent entry = %+v", entry)
+			}
+		}
+	}
+	if !foundZeroRent {
+		t.Fatalf("zero rent entry missing: %+v", summary.Entries)
+	}
+
+	// 全部收入项改为 0 后，该月仍视为已记录且合计为 0，后续加载不恢复预算金额。
+	if _, err = svc.SaveCashflowIncomeMonth(ctx, owner, "trace", "2026-01", CashflowIncomeMonthInput{Items: []CashflowIncomeMonthItem{
+		{ItemID: salary.ID, AmountCents: 0},
+	}}); err != nil {
+		t.Fatalf("zero salary: %v", err)
+	}
+	summary, err = svc.CashflowSummary(ctx, owner, "2026")
+	if err != nil {
+		t.Fatalf("summary after zero salary: %v", err)
+	}
+	if !summary.Months[0].Recorded || summary.Months[0].ActualIncomeCents != 0 || len(summary.Entries) != 9 {
+		t.Fatalf("after zero salary = months %+v entries %+v", summary.Months[0], summary.Entries)
 	}
 
 	// 未来月份、非法月份、未知/重复/支出项目、负数金额均拒绝。
@@ -311,25 +337,30 @@ func TestCashflowAutoGenerateMonthlyRecords(t *testing.T) {
 		t.Fatalf("duplicated entries = %+v", again.Entries)
 	}
 
-	// 删除自动生成的 4 月收入后，标记保留，后续加载不再重建。
+	// 将自动生成的 4 月收入改为 0 后按 0 元保留，后续加载不恢复预算金额。
 	if _, err := svc.SaveCashflowIncomeMonth(ctx, owner, "trace", "2026-04", CashflowIncomeMonthInput{
 		Items: []CashflowIncomeMonthItem{{ItemID: salary.ID, AmountCents: 0}},
 	}); err != nil {
-		t.Fatalf("clear auto income: %v", err)
+		t.Fatalf("zero auto income: %v", err)
 	}
 	after, err := svc.CashflowSummary(ctx, owner, "2026")
 	if err != nil {
-		t.Fatalf("summary after clear: %v", err)
+		t.Fatalf("summary after zero: %v", err)
 	}
-	if len(after.Entries) != 9 || after.Months[3].ActualIncomeCents != 0 {
-		t.Fatalf("after clear = %+v", after.Months[3])
+	if len(after.Entries) != 10 || after.Months[3].ActualIncomeCents != 0 {
+		t.Fatalf("after zero = %+v entries %+v", after.Months[3], after.Entries)
+	}
+	for _, entry := range after.Entries {
+		if entry.ItemID == salary.ID && entry.Month == "2026-04" && entry.AmountCents != 0 {
+			t.Fatalf("zero auto entry reverted: %+v", entry)
+		}
 	}
 	after, err = svc.CashflowSummary(ctx, owner, "2026")
 	if err != nil {
-		t.Fatalf("summary after clear again: %v", err)
+		t.Fatalf("summary after zero again: %v", err)
 	}
-	if len(after.Entries) != 9 {
-		t.Fatalf("auto entry regenerated = %+v", after.Entries)
+	if len(after.Entries) != 10 {
+		t.Fatalf("zero auto entry regenerated = %+v", after.Entries)
 	}
 
 	// 删除预算项时自动标记同步清理。
@@ -340,7 +371,7 @@ func TestCashflowAutoGenerateMonthlyRecords(t *testing.T) {
 	if err != nil {
 		t.Fatalf("summary after delete: %v", err)
 	}
-	if len(after.Entries) != 4 {
+	if len(after.Entries) != 5 {
 		t.Fatalf("entries after item delete = %+v", after.Entries)
 	}
 }

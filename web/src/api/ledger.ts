@@ -347,7 +347,7 @@ export interface CashflowEntry {
 
 export interface CashflowIncomeMonthItem {
   item_id: number
-  /** 0 表示删除该项目该月记录。 */
+  /** 0 表示按该月 0 元记录，覆盖预算兜底。 */
   amount_cents: number
 }
 

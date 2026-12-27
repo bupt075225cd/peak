@@ -101,7 +101,7 @@ type CashflowSummary struct {
 	Entries []CashflowEntryView `json:"entries"`
 }
 
-// CashflowIncomeMonthItem 修正某月某个收入项目的金额；0 表示删除该月记录。
+// CashflowIncomeMonthItem 修正某月某个收入项目的金额；0 表示按该月 0 元记录。
 type CashflowIncomeMonthItem struct {
 	ItemID      uint64 `json:"item_id"`
 	AmountCents int64  `json:"amount_cents"`
@@ -265,6 +265,8 @@ func (s *Service) CashflowSummary(ctx context.Context, owner, year string) (*Cas
 	expenseByMonth := splitAnnualCents(planned.ExpenseCents)
 	actualIncome := map[string]int64{}
 	actualExpense := map[string]int64{}
+	recordedIncome := map[string]bool{}
+	recordedExpense := map[string]bool{}
 	rows, err := s.repo.ListCashflowEntries(ctx, owner, year)
 	if err != nil {
 		return nil, err
@@ -282,8 +284,10 @@ func (s *Service) CashflowSummary(ctx context.Context, owner, year string) (*Cas
 			}
 			if entry.Direction == domain.CashflowDirectionIncome {
 				actualIncome[entry.Month] += entry.AmountCents
+				recordedIncome[entry.Month] = true
 			} else {
 				actualExpense[entry.Month] += entry.AmountCents
+				recordedExpense[entry.Month] = true
 			}
 			entries = append(entries, *entry)
 		}
@@ -298,7 +302,7 @@ func (s *Service) CashflowSummary(ctx context.Context, owner, year string) (*Cas
 			ActualIncomeCents:   actualIncome[month],
 			ActualExpenseCents:  actualExpense[month],
 		}
-		view.Recorded = actualIncome[month] > 0 || actualExpense[month] > 0
+		view.Recorded = recordedIncome[month] || recordedExpense[month]
 		out.Months = append(out.Months, view)
 	}
 	return out, nil
@@ -497,7 +501,7 @@ func (s *Service) ReorderCashflowItems(ctx context.Context, owner, traceID strin
 	})
 }
 
-// SaveCashflowIncomeMonth 批量修正某月各收入项目的金额；金额为 0 表示删除该项目该月记录。
+// SaveCashflowIncomeMonth 批量修正某月各收入项目的金额；金额可为 0，保存后覆盖该月预算。
 func (s *Service) SaveCashflowIncomeMonth(ctx context.Context, owner, traceID, month string, in CashflowIncomeMonthInput) ([]CashflowEntryView, error) {
 	month = strings.TrimSpace(month)
 	if err := validateCashflowMonth(month, s.now()); err != nil {
@@ -543,14 +547,6 @@ func (s *Service) SaveCashflowIncomeMonth(ctx context.Context, owner, traceID, m
 			row, err := tx.GetCashflowEntryByItemMonth(ctx, owner, item.ItemID, month)
 			if err != nil {
 				return err
-			}
-			if item.AmountCents == 0 {
-				if row != nil {
-					if err := tx.DeleteCashflowEntry(ctx, owner, row.ID); err != nil {
-						return err
-					}
-				}
-				continue
 			}
 			if row == nil {
 				rowUID, err := security.NewRowUID()

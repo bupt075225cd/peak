@@ -437,7 +437,7 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(getCashflow).toHaveBeenCalledTimes(trendYearCount * 2)
   })
 
-  it('收入金额改为 0 时按删除提交，非法金额则拦截', async () => {
+  it('收入金额改为 0 时按 0 元保存，非法金额则拦截', async () => {
     const wrapper = await mountView()
     await wrapper.find(`[data-test="cashflow-income-month-${currentMonth}"]`).trigger('click')
     await flushPromises()
@@ -826,6 +826,38 @@ describe('LedgerCashflow.vue 追踪页', () => {
       ],
     })
     expect(trendPoint()?.incomeCents).toBe(522_222)
+  })
+
+  it('收入记录为 0 时趋势图与弹层均保持 0，不回退预算默认值', async () => {
+    const zeroRent = entryFixture({
+      id: 57,
+      item_id: rentItem.id,
+      direction: 'income',
+      month: currentMonth,
+      amount_cents: 0,
+      version: 3,
+    })
+    getCashflow.mockImplementation(async (requested: string) =>
+      requested === year ? summaryFixture([zeroRent]) : summaryFixture([], requested),
+    )
+    const wrapper = await mountView()
+    const point = (
+      wrapper.findComponent(CashflowTrendChart).props('points') as {
+        month: string
+        incomeCents: number | null
+        passiveIncomeCents: number | null
+      }[]
+    ).find((item) => item.month === currentMonth)
+
+    expect(point?.incomeCents).toBe(0)
+    expect(point?.passiveIncomeCents).toBe(0)
+    expect(wrapper.find('[data-test="cashflow-metric-income"]').text()).toBe('55,000.00元')
+    expect(wrapper.find(`[data-test="cashflow-income-month-${currentMonth}"]`).text()).toContain('0.00元')
+
+    await wrapper.find(`[data-test="cashflow-income-month-${currentMonth}"]`).trigger('click')
+    await flushPromises()
+    expect((wrapper.find('[data-test="income-month-amount-2"]').element as HTMLInputElement).value).toBe('0')
+    expect(wrapper.find('[data-test="income-month-total"]').text()).toBe('2,000.00元')
   })
 
   it('支出记录金额非法时提示且不发请求', async () => {
