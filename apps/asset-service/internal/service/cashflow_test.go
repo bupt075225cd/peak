@@ -591,6 +591,131 @@ func TestCashflowUpdateAutoEntryClearsAutoNote(t *testing.T) {
 	}
 }
 
+func TestCashflowUpdateItemSyncsAutoEntries(t *testing.T) {
+	svc, repo := newService(t)
+	fixedCashflowNow(svc, "2026-03-15 12:00")
+	ctx, owner := consented(t, svc)
+
+	item := createFlowItem(t, svc, ctx, owner, CashflowItemInput{
+		Year: "2025", Direction: domain.CashflowDirectionExpense, Kind: "custom_expense",
+		Name: "提前还贷", AmountCents: 1_200_000, Frequency: domain.CashflowFrequencyYearly,
+		ExpenseType: domain.CashflowExpenseTypeFlexible,
+	})
+	summary, err := svc.CashflowSummary(ctx, owner, "2025")
+	if err != nil {
+		t.Fatalf("summary: %v", err)
+	}
+	if len(summary.Entries) != 12 {
+		t.Fatalf("auto entries = %+v", summary.Entries)
+	}
+	var feb CashflowEntryView
+	for _, entry := range summary.Entries {
+		if entry.ItemID == item.ID && entry.Month == "2025-02" {
+			feb = entry
+		}
+	}
+	if feb.ID == 0 || feb.AmountCents != 100_000 || feb.Note != cashflowAutoNote {
+		t.Fatalf("feb auto entry = %+v", feb)
+	}
+	// 手工修改过的记录保留实际值，预算更新不应覆盖。
+	if _, err := svc.UpdateCashflowEntry(ctx, owner, "trace", feb.ID, CashflowEntryInput{
+		Month: "2025-02", AmountCents: 50_000, Note: "手工调整", Version: feb.Version,
+	}); err != nil {
+		t.Fatalf("manual feb: %v", err)
+	}
+
+	// 年度预算从 12000 元调整为 10000 元（分），未手工修改的自动记录同步新分摊。
+	if _, err := svc.UpdateCashflowItem(ctx, owner, "trace", item.ID, CashflowItemUpdate{
+		CashflowItemInput: CashflowItemInput{
+			Year: "2025", Direction: domain.CashflowDirectionExpense, Kind: "custom_expense",
+			Name: "提前还贷", AmountCents: 1_000_000, Frequency: domain.CashflowFrequencyYearly,
+			ExpenseType: domain.CashflowExpenseTypeFlexible,
+		},
+		Version: item.Version,
+	}); err != nil {
+		t.Fatalf("update item: %v", err)
+	}
+
+	after, err := svc.CashflowSummary(ctx, owner, "2025")
+	if err != nil {
+		t.Fatalf("summary after update: %v", err)
+	}
+	var autoTotal int64
+	for _, entry := range after.Entries {
+		if entry.ItemID != item.ID {
+			continue
+		}
+		switch entry.Month {
+		case "2025-02":
+			if entry.AmountCents != 50_000 || entry.Note != "手工调整" {
+				t.Fatalf("manual feb overwritten: %+v", entry)
+			}
+		case "2025-12":
+			if entry.AmountCents != 83_337 || entry.Note != cashflowAutoNote {
+				t.Fatalf("dec auto entry = %+v", entry)
+			}
+			autoTotal += entry.AmountCents
+		default:
+			if entry.AmountCents != 83_333 || entry.Note != cashflowAutoNote {
+				t.Fatalf("auto entry %s = %+v", entry.Month, entry)
+			}
+			autoTotal += entry.AmountCents
+		}
+	}
+	// 除手工调整的 2 月外，其余 11 个月自动记录合计 = 1,000,000 - 83,333。
+	if autoTotal != 916_667 {
+		t.Fatalf("auto total = %d", autoTotal)
+	}
+
+	// 模拟历史遗留的旧自动记录：读取汇总时应自动校正为当前预算金额。
+	rows, err := repo.ListCashflowEntries(ctx, owner, "2025")
+	if err != nil {
+		t.Fatalf("list rows: %v", err)
+	}
+	var stale *domain.LedgerCashflowEntry
+	for i := range rows {
+		if rows[i].ItemID == item.ID && rows[i].Month == "2025-01" {
+			stale = &rows[i]
+			break
+		}
+	}
+	if stale == nil {
+		t.Fatalf("stale jan entry missing")
+	}
+	dek, keyVersion, err := svc.dekFor(ctx, repo, owner)
+	if err != nil {
+		t.Fatalf("dek: %v", err)
+	}
+	expect := stale.Version
+	stale.Version = expect + 1
+	stale.KeyVersion = keyVersion
+	stale.UpdatedAt = svc.nowUTC()
+	if err := svc.fillCashflowEntryCiphers(stale, dek, 100_000, cashflowAutoNote); err != nil {
+		t.Fatalf("forge stale entry: %v", err)
+	}
+	stale.RowMAC = svc.keys.RowMAC(svc.cashflowEntryRow(stale).Canonical())
+	ok, err := repo.UpdateCashflowEntry(ctx, stale, expect)
+	if err != nil || !ok {
+		t.Fatalf("write stale entry: ok=%v err=%v", ok, err)
+	}
+	repaired, err := svc.CashflowSummary(ctx, owner, "2025")
+	if err != nil {
+		t.Fatalf("summary repair: %v", err)
+	}
+	repairedJan := false
+	for _, entry := range repaired.Entries {
+		if entry.ItemID == item.ID && entry.Month == "2025-01" {
+			repairedJan = true
+			if entry.AmountCents != 83_333 || entry.Note != cashflowAutoNote {
+				t.Fatalf("stale entry not repaired: %+v", entry)
+			}
+		}
+	}
+	if !repairedJan {
+		t.Fatalf("repaired jan entry missing")
+	}
+}
+
 func TestCashflowUpdateDeleteAndReorder(t *testing.T) {
 	svc, _ := newService(t)
 	svc.opts.MaxItems = 200

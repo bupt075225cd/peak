@@ -141,16 +141,32 @@ func cashflowAutoMonths(year string, now time.Time) []string {
 	return months
 }
 
-// cashflowMonthlyAllocation 返回预算项每月应生成的金额：
-// 月度预算直接取每期金额，年度/季度预算按年额平摊到 12 个月。
-func cashflowMonthlyAllocation(item CashflowItemView) int64 {
+// cashflowMonthNumber 从 YYYY-MM 取出月份序号（1~12）。
+func cashflowMonthNumber(month string) int {
+	if len(month) != 7 {
+		return 0
+	}
+	value, err := strconv.Atoi(month[5:7])
+	if err != nil {
+		return 0
+	}
+	return value
+}
+
+// cashflowMonthlyAllocation 返回预算项某月应生成的金额：
+// 月度预算直接取每期金额，年度/季度预算按年额平摊到 12 个月，余数补到 12 月。
+func cashflowMonthlyAllocation(item CashflowItemView, monthNumber int) int64 {
 	if item.Frequency == domain.CashflowFrequencyMonthly {
 		return item.AmountCents
 	}
 	if item.AnnualCents <= 0 {
 		return 0
 	}
-	return (item.AnnualCents + 6) / 12
+	amount := item.AnnualCents / 12
+	if monthNumber == 12 {
+		amount += item.AnnualCents % 12
+	}
+	return amount
 }
 
 func cashflowAutoKey(itemID uint64, month string) string {
@@ -189,13 +205,13 @@ func (s *Service) ensureCashflowAutoEntries(ctx context.Context, owner, year str
 		}
 		now := s.nowUTC()
 		for _, item := range items {
-			amount := cashflowMonthlyAllocation(item)
-			if amount <= 0 {
-				continue
-			}
 			for _, month := range months {
 				key := cashflowAutoKey(item.ID, month)
 				if marked[key] {
+					continue
+				}
+				amount := cashflowMonthlyAllocation(item, cashflowMonthNumber(month))
+				if amount <= 0 {
 					continue
 				}
 				if !existing[key] {
@@ -228,6 +244,74 @@ func (s *Service) ensureCashflowAutoEntries(ctx context.Context, owner, year str
 	})
 }
 
+// syncCashflowAutoEntry 将未被手工修改的自动生成月度记录同步到当前预算分摊金额。
+func (s *Service) syncCashflowAutoEntry(
+	ctx context.Context,
+	repo *repository.Repository,
+	owner string,
+	row *domain.LedgerCashflowEntry,
+	entry *CashflowEntryView,
+	item CashflowItemView,
+	dek []byte,
+	keyVersion int,
+) error {
+	if entry.Note != cashflowAutoNote {
+		return nil
+	}
+	amount := cashflowMonthlyAllocation(item, cashflowMonthNumber(row.Month))
+	if entry.AmountCents == amount {
+		return nil
+	}
+	expect := row.Version
+	row.KeyVersion = keyVersion
+	row.Version = expect + 1
+	row.UpdatedAt = s.nowUTC()
+	if err := s.fillCashflowEntryCiphers(row, dek, amount, cashflowAutoNote); err != nil {
+		return err
+	}
+	row.RowMAC = s.keys.RowMAC(s.cashflowEntryRow(row).Canonical())
+	ok, err := repo.UpdateCashflowEntry(ctx, row, expect)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return bizerr.New(bizerr.CodeConflict, "该预算项已被修改，请刷新后重试")
+	}
+	entry.AmountCents = amount
+	entry.Version = row.Version
+	entry.UpdatedAt = row.UpdatedAt
+	return nil
+}
+
+// syncCashflowAutoEntriesForItem 在预算项更新后立即刷新其仍为自动生成的月度记录。
+func (s *Service) syncCashflowAutoEntriesForItem(
+	ctx context.Context,
+	repo *repository.Repository,
+	owner string,
+	item CashflowItemView,
+	dek []byte,
+	keyVersion int,
+) error {
+	rows, err := repo.ListCashflowEntries(ctx, owner, item.Year)
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		row := &rows[i]
+		if row.ItemID != item.ID {
+			continue
+		}
+		entry, err := s.openCashflowEntry(dek, row)
+		if err != nil {
+			return err
+		}
+		if err := s.syncCashflowAutoEntry(ctx, repo, owner, row, entry, item, dek, keyVersion); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // CashflowSummary 汇总某年度预算、指标与 12 个月的计划/实际。
 func (s *Service) CashflowSummary(ctx context.Context, owner, year string) (*CashflowSummary, error) {
 	if err := s.ensureConsent(ctx, s.repo, owner); err != nil {
@@ -240,6 +324,10 @@ func (s *Service) CashflowSummary(ctx context.Context, owner, year string) (*Cas
 	}
 	if err := s.ensureCashflowAutoEntries(ctx, owner, year, items); err != nil {
 		return nil, err
+	}
+	itemByID := make(map[uint64]CashflowItemView, len(items))
+	for i := range items {
+		itemByID[items[i].ID] = items[i]
 	}
 	out := &CashflowSummary{Year: year, Items: items, Months: make([]CashflowMonthView, 0, 12)}
 	planned := CashflowPlanned{}
@@ -273,7 +361,7 @@ func (s *Service) CashflowSummary(ctx context.Context, owner, year string) (*Cas
 	}
 	entries := make([]CashflowEntryView, 0, len(rows))
 	if len(rows) > 0 {
-		dek, _, err := s.dekFor(ctx, s.repo, owner)
+		dek, keyVersion, err := s.dekFor(ctx, s.repo, owner)
 		if err != nil {
 			return nil, err
 		}
@@ -281,6 +369,11 @@ func (s *Service) CashflowSummary(ctx context.Context, owner, year string) (*Cas
 			entry, err := s.openCashflowEntry(dek, &rows[i])
 			if err != nil {
 				return nil, err
+			}
+			if item, ok := itemByID[entry.ItemID]; ok {
+				if err := s.syncCashflowAutoEntry(ctx, s.repo, owner, &rows[i], entry, item, dek, keyVersion); err != nil {
+					return nil, err
+				}
 			}
 			if entry.Direction == domain.CashflowDirectionIncome {
 				actualIncome[entry.Month] += entry.AmountCents
@@ -419,11 +512,14 @@ func (s *Service) UpdateCashflowItem(ctx context.Context, owner, traceID string,
 		if !ok {
 			return bizerr.New(bizerr.CodeConflict, "该预算项已被修改，请刷新后重试")
 		}
+		view = cashflowItemView(row, in.CashflowItemInput)
+		if err := s.syncCashflowAutoEntriesForItem(ctx, tx, owner, *view, dek, keyVersion); err != nil {
+			return err
+		}
 		if err := tx.AppendAudit(ctx, owner, "cashflow.item.update", "cashflow_item",
 			strconv.FormatUint(row.ID, 10), traceID); err != nil {
 			return err
 		}
-		view = cashflowItemView(row, in.CashflowItemInput)
 		return nil
 	})
 	if err != nil {
