@@ -414,7 +414,7 @@ describe('LedgerCashflow.vue 追踪页', () => {
 
     const sheet = wrapper.find('[data-test="income-month-sheet"]')
     expect(sheet.exists()).toBe(true)
-    expect(sheet.text()).toContain(`${currentMonthNumber} 月收入`)
+    expect(sheet.text()).toContain(`${year} 年 ${currentMonthNumber} 月收入`)
     expect((wrapper.find('[data-test="income-month-amount-1"]').element as HTMLInputElement).value).toBe('2000')
     expect((wrapper.find('[data-test="income-month-amount-2"]').element as HTMLInputElement).value).toBe('3000')
     expect(wrapper.find('[data-test="income-month-total"]').text()).toBe('5,000.00元')
@@ -476,7 +476,7 @@ describe('LedgerCashflow.vue 追踪页', () => {
     // 过去的月份仍可打开弹层。
     await wrapper.find(`[data-test="cashflow-income-month-${year}-05"]`).trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-test="income-month-sheet"]').text()).toContain('5 月收入')
+    expect(wrapper.find('[data-test="income-month-sheet"]').text()).toContain(`${year} 年 5 月收入`)
   })
 
   it('支出项目弹层按年/月切换预算、已支出与结余', async () => {

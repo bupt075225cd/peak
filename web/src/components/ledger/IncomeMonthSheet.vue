@@ -67,7 +67,7 @@
 import { computed, ref, watch } from 'vue'
 import { useModalBehavior } from '../../composables/useModalBehavior'
 import { X } from 'lucide-vue-next'
-import { parseAmountToCents } from '../../utils/money'
+import { formatYuan, MONEY_MASK, parseAmountToCents } from '../../utils/money'
 import { useLedgerPrivacy } from '../../composables/useLedgerPrivacy'
 import type { CashflowEntry, CashflowIncomeMonthItem, CashflowItem } from '../../api/ledger'
 
@@ -88,7 +88,9 @@ const emit = defineEmits<{
   (e: 'submit', payload: { items: CashflowIncomeMonthItem[] }): void
 }>()
 
-const { flowMoney } = useLedgerPrivacy()
+const { hidden } = useLedgerPrivacy()
+// 弹层内金额统一以「元」展示（隐藏态仍显示占位符）。
+const flowMoney = (cents: number): string => (hidden.value ? MONEY_MASK : formatYuan(cents))
 const amounts = ref<Record<number, string>>({})
 const localError = ref('')
 
@@ -97,8 +99,8 @@ const message = computed(() => localError.value || props.error)
 const hasItems = computed(() => incomeItems.value.length > 0)
 
 const monthLabel = computed(() => {
-  const month = props.month.split('-')[1]
-  return `${Number(month)} 月`
+  const [year, month] = props.month.split('-')
+  return `${year} 年 ${Number(month)} 月`
 })
 
 /** 项目默认月度金额：年度金额均摊；无年度金额时退回每期金额。 */
