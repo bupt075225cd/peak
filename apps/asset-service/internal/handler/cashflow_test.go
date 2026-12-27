@@ -399,6 +399,81 @@ func TestCashflowTrackingEntries(t *testing.T) {
 	}
 }
 
+func TestCashflowSaveExpenseMonth(t *testing.T) {
+	e := setup(t)
+	e.consent(t, 1)
+	month := time.Now().Format("2006-01")
+	year := time.Now().Format("2006")
+
+	income := e.createCashflowItem(t, 1, map[string]any{
+		"direction": domain.CashflowDirectionIncome, "kind": domain.CashflowKindSalary,
+		"name": "工资", "amount_cents": 100_000, "frequency": domain.CashflowFrequencyMonthly,
+	})
+	expense := e.createCashflowItem(t, 1, map[string]any{
+		"direction": domain.CashflowDirectionExpense, "kind": domain.CashflowKindMortgage,
+		"name": "房贷", "amount_cents": 50_000, "frequency": domain.CashflowFrequencyMonthly,
+		"expense_type": domain.CashflowExpenseTypeStable,
+	})
+
+	w, resp := e.call(t, http.MethodPut, "/api/ledger/cashflow/months/"+month+"/expense", 1, "", map[string]any{
+		"items": []map[string]any{{"item_id": expense.ID, "amount_cents": 70_000}},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("save expense = %d %s", w.Code, w.Body.String())
+	}
+	var saved struct {
+		Entries []struct {
+			ItemID      uint64 `json:"item_id"`
+			Direction   string `json:"direction"`
+			AmountCents int64  `json:"amount_cents"`
+			Note        string `json:"note"`
+			Version     uint32 `json:"version"`
+		} `json:"entries"`
+	}
+	if err := json.Unmarshal(resp.Data, &saved); err != nil || len(saved.Entries) != 1 ||
+		saved.Entries[0].ItemID != expense.ID || saved.Entries[0].Direction != domain.CashflowDirectionExpense ||
+		saved.Entries[0].AmountCents != 70_000 || saved.Entries[0].Note != "" {
+		t.Fatalf("saved expense = %+v, %v", saved, err)
+	}
+	summary, _ := e.cashflowSummary(t, 1, year)
+	monthView := findCashflowMonth(t, summary, month)
+	if !monthView.Recorded || monthView.ActualExpenseCents != 70_000 {
+		t.Fatalf("month view = %+v", monthView)
+	}
+	entries := cashflowEntriesOf(summary, expense.ID, month)
+	if len(entries) != 1 || entries[0].AmountCents != 70_000 || entries[0].Note != "" {
+		t.Fatalf("expense entries = %+v", entries)
+	}
+
+	// 金额改为 0 按 0 元保留。
+	w, _ = e.call(t, http.MethodPut, "/api/ledger/cashflow/months/"+month+"/expense", 1, "", map[string]any{
+		"items": []map[string]any{{"item_id": expense.ID, "amount_cents": 0}},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("zero expense = %d %s", w.Code, w.Body.String())
+	}
+	summary, _ = e.cashflowSummary(t, 1, year)
+	monthView = findCashflowMonth(t, summary, month)
+	entries = cashflowEntriesOf(summary, expense.ID, month)
+	if len(entries) != 1 || entries[0].AmountCents != 0 || !monthView.Recorded || monthView.ActualExpenseCents != 0 {
+		t.Fatalf("after zero = %+v %+v", entries, monthView)
+	}
+
+	// 收入项目不能通过支出整月保存；非法月份拒绝。
+	w, resp = e.call(t, http.MethodPut, "/api/ledger/cashflow/months/"+month+"/expense", 1, "", map[string]any{
+		"items": []map[string]any{{"item_id": income.ID, "amount_cents": 100}},
+	})
+	if w.Code != http.StatusBadRequest || resp.Code != 1001 {
+		t.Fatalf("income item in expense save = %d/%d", w.Code, resp.Code)
+	}
+	w, _ = e.call(t, http.MethodPut, "/api/ledger/cashflow/months/"+year+"-1/expense", 1, "", map[string]any{
+		"items": []map[string]any{{"item_id": expense.ID, "amount_cents": 100}},
+	})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("bad month = %d", w.Code)
+	}
+}
+
 // findCashflowMonth 取汇总里指定月份的行。
 func findCashflowMonth(t *testing.T, summary *cashflowRespSummary, month string) *cashflowRespMonth {
 	t.Helper()

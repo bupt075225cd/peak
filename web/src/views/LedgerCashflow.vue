@@ -4,8 +4,7 @@ import { RouterLink } from 'vue-router'
 import { Check, Download, Settings } from 'lucide-vue-next'
 import CashflowSankey from '../components/ledger/CashflowSankey.vue'
 import ChartFullscreenButton from '../components/ledger/ChartFullscreenButton.vue'
-import ExpenseItemSheet from '../components/ledger/ExpenseItemSheet.vue'
-import ExpenseRecordDialog from '../components/ledger/ExpenseRecordDialog.vue'
+import ExpenseMonthSheet from '../components/ledger/ExpenseMonthSheet.vue'
 import IncomeMonthSheet from '../components/ledger/IncomeMonthSheet.vue'
 import MetricHelp from '../components/ledger/MetricHelp.vue'
 import PrivacyConsentDialog from '../components/ledger/PrivacyConsentDialog.vue'
@@ -13,12 +12,12 @@ import type { CompositionMode } from '../components/ledger/ledgerChartOptions'
 import type { CashflowTrendPoint } from '../components/ledger/cashflowChartOptions'
 import CashflowTrendChart from '../components/ledger/CashflowTrendChart.vue'
 import {
-  createCashflowEntry,
   errorMessage,
   getCashflow,
+  saveCashflowExpenseMonth,
   saveCashflowIncomeMonth,
-  updateCashflowEntry,
   type CashflowEntry,
+  type CashflowExpenseMonthItem,
   type CashflowIncomeMonthItem,
   type CashflowItem,
   type CashflowPlanned,
@@ -72,15 +71,10 @@ const activeIncomeMonth = ref('')
 const incomeSaving = ref(false)
 const incomeError = ref('')
 
-// ── 支出预算追踪：项目详情 + 逐笔支出记录 ──────────────────
-const activeExpenseId = ref<number | null>(null)
+// ── 支出预算追踪：按月修正各支出项目 ──────────────────────
+const activeExpenseMonth = ref('')
+const expenseSaving = ref(false)
 const expenseError = ref('')
-
-const recordTarget = ref<CashflowItem | null>(null)
-/** 非空表示修改已有记录，空表示新增记录。 */
-const editTarget = ref<CashflowEntry | null>(null)
-const recordSaving = ref(false)
-const recordError = ref('')
 
 const MODES: { key: CompositionMode; label: string }[] = [
   { key: 'ratio', label: '比例' },
@@ -135,6 +129,29 @@ const incomeMonths = computed(() =>
 
 const incomeSheetEntries = computed<CashflowEntry[]>(() =>
   entries.value.filter((entry) => entry.direction === 'income' && entry.month === activeIncomeMonth.value),
+)
+
+/** 支出记录按月份合计。 */
+const expenseByMonth = computed(() => {
+  const map = new Map<string, number>()
+  for (const entry of entries.value) {
+    if (entry.direction !== 'expense') continue
+    map.set(entry.month, (map.get(entry.month) ?? 0) + entry.amount_cents)
+  }
+  return map
+})
+
+/** 12 个月卡片的展示数据：已记录金额 / 未记录。 */
+const expenseMonths = computed(() =>
+  months.value.map((month) => ({
+    ...month,
+    totalCents: expenseByMonth.value.get(month.month) ?? 0,
+    recorded: expenseByMonth.value.has(month.month),
+  })),
+)
+
+const expenseSheetEntries = computed<CashflowEntry[]>(() =>
+  entries.value.filter((entry) => entry.direction === 'expense' && entry.month === activeExpenseMonth.value),
 )
 
 /** 按年额均摊到 12 个月，余数落到 12 月（与服务端预算分摊口径一致）。 */
@@ -340,13 +357,6 @@ const hasTrendData = computed(() =>
   ),
 )
 
-const activeExpenseItem = computed<CashflowItem | null>(
-  () => expenseItems.value.find((item) => item.id === activeExpenseId.value) ?? null,
-)
-const activeExpenseRecords = computed<CashflowEntry[]>(() =>
-  entries.value.filter((entry) => entry.item_id === activeExpenseId.value),
-)
-
 onMounted(bootstrap)
 watch(year, () => {
   if (!consentGate.value) void loadSummary()
@@ -500,136 +510,24 @@ async function submitIncomeMonth(payload: { items: CashflowIncomeMonthItem[] }) 
 
 // ── 支出追踪交互 ─────────────────────────────────────────
 
-/** 全年 12 个月的序号，用于年度口径的支出统计。 */
-const ALL_MONTHS = Array.from({ length: 12 }, (_, index) => index + 1)
-
-/** 支出项目的展示口径：月度项目看当月，季度项目看本季，年度项目看全年。 */
-type ExpensePeriod = 'month' | 'quarter' | 'year'
-
-function expensePeriod(item: CashflowItem): ExpensePeriod {
-  if (item.frequency === 'monthly') return 'month'
-  if (item.frequency === 'quarterly') return 'quarter'
-  return 'year'
-}
-
-/** 项目预算频率的中文标签（不随卡片查看周期变化）。 */
-function periodLabelOf(item: CashflowItem): string {
-  if (item.frequency === 'monthly') return '月度'
-  if (item.frequency === 'quarterly') return '季度'
-  return '年度'
-}
-
-function spentInMonths(item: CashflowItem, monthNumbers: number[]): number {
-  const allowed = new Set(monthNumbers.map((m) => String(m).padStart(2, '0')))
-  let sum = 0
-  for (const entry of entries.value) {
-    if (entry.item_id !== item.id) continue
-    if (allowed.has(entry.month.slice(5, 7))) sum += entry.amount_cents
-  }
-  return sum
-}
-
-/** 当前周期覆盖的月份序号：月度=当月，季度=本季三个月，年度=全年。 */
-function periodMonthNumbers(item: CashflowItem): number[] {
-  const period = expensePeriod(item)
-  if (period === 'month') return [currentMonthNumber]
-  if (period === 'quarter') {
-    const first = Math.floor((currentMonthNumber - 1) / 3) * 3 + 1
-    return [first, first + 1, first + 2]
-  }
-  return ALL_MONTHS
-}
-
-/** 周期支出：只累计该周期内的月度记录。 */
-function periodSpent(item: CashflowItem): number {
-  return spentInMonths(item, periodMonthNumbers(item))
-}
-
-/** 周期预算：每期金额即该周期的预算（月度=当月、季度=本季、年度=全年）。 */
-function periodBudget(item: CashflowItem): number {
-  return item.amount_cents
-}
-
-function periodRemaining(item: CashflowItem): number {
-  return periodBudget(item) - periodSpent(item)
-}
-
-/** 周期进度（0~1，超支按 1 截断）。 */
-function periodProgress(item: CashflowItem): number {
-  const budget = periodBudget(item)
-  if (budget <= 0) return 0
-  return Math.min(Math.max(periodSpent(item) / budget, 0), 1)
-}
-
-function periodProgressWidth(item: CashflowItem): string {
-  return `${(periodProgress(item) * 100).toFixed(1)}%`
-}
-
-function periodSpentLabel(item: CashflowItem): string {
-  const period = expensePeriod(item)
-  // 月度项目显示当前月份的实际支出，如「12月支出」。
-  if (period === 'month') return `${currentMonthNumber}月支出`
-  if (period === 'quarter') return '本季支出'
-  return '年度支出'
-}
-
-function periodRemainingLabel(item: CashflowItem): string {
-  const period = expensePeriod(item)
-  if (period === 'month') return '月度剩余'
-  if (period === 'quarter') return '季度剩余'
-  return '年度剩余'
-}
-
-function openExpenseItem(item: CashflowItem) {
-  activeExpenseId.value = item.id
+function openExpenseMonth(month: string) {
+  if (isFutureMonth(month)) return
+  activeExpenseMonth.value = month
   expenseError.value = ''
 }
 
-function openExpenseRecord(item: CashflowItem) {
-  recordTarget.value = item
-  editTarget.value = null
-  recordError.value = ''
-}
-
-function openExpenseRecordEdit(record: CashflowEntry) {
-  if (!activeExpenseItem.value) return
-  recordTarget.value = activeExpenseItem.value
-  editTarget.value = record
-  recordError.value = ''
-}
-
-function addRecordFromSheet() {
-  const item = activeExpenseItem.value
-  if (item) openExpenseRecord(item)
-}
-
-function closeExpenseRecord() {
-  recordTarget.value = null
-  editTarget.value = null
-  recordError.value = ''
-}
-
-async function submitExpenseRecord(payload: { month: string; amount_cents: number; note: string }) {
-  const target = recordTarget.value
-  if (!target) return
-  recordSaving.value = true
-  recordError.value = ''
+async function submitExpenseMonth(payload: { items: CashflowExpenseMonthItem[] }) {
+  if (!activeExpenseMonth.value) return
+  expenseSaving.value = true
+  expenseError.value = ''
   try {
-    if (editTarget.value) {
-      await updateCashflowEntry(editTarget.value.id, {
-        ...payload,
-        version: editTarget.value.version,
-      })
-    } else {
-      await createCashflowEntry(target.id, payload)
-    }
-    recordTarget.value = null
-    editTarget.value = null
+    await saveCashflowExpenseMonth(activeExpenseMonth.value, { items: payload.items })
+    activeExpenseMonth.value = ''
     await loadSummary()
   } catch (err) {
-    recordError.value = errorMessage(err, '保存支出记录失败，请稍后重试')
+    expenseError.value = errorMessage(err, '保存支出失败，请稍后重试')
   } finally {
-    recordSaving.value = false
+    expenseSaving.value = false
   }
 }
 </script>
@@ -878,47 +776,33 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
               <p class="text-xs text-ink-faint">{{ year }} 年度支出 {{ flowMoney(combined.expense_cents) }}</p>
             </div>
 
-            <div class="mt-3 space-y-3">
+            <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
               <button
-                v-for="item in expenseItems"
-                :key="item.id"
+                v-for="month in expenseMonths"
+                :key="month.month"
                 type="button"
-                class="block w-full rounded-2xl border border-slate-200/70 bg-white px-5 py-4 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:border-ledger-ink/25 cursor-pointer"
-                :data-test="`cashflow-expense-item-${item.id}`"
-                @click="openExpenseItem(item)"
+                class="flex flex-col justify-between rounded-2xl border bg-white px-3.5 py-3.5 text-left transition-colors"
+                :class="[
+                  isCurrentMonth(month.month) && !month.recorded && !isFutureMonth(month.month)
+                    ? 'border-dashed border-slate-300'
+                    : 'border-slate-200/70',
+                  isFutureMonth(month.month) ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:border-ledger-ink/30',
+                ]"
+                :disabled="isFutureMonth(month.month)"
+                :data-test="`cashflow-expense-month-${month.month}`"
+                @click="openExpenseMonth(month.month)"
               >
-                <span class="flex min-w-0 items-center gap-2">
-                  <span class="rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] text-indigo-500">
-                    {{ periodLabelOf(item) }}
-                  </span>
-                  <span class="truncate text-base font-semibold text-ink">{{ item.name }}</span>
-                </span>
-                <div
-                  class="mt-3 flex items-baseline gap-x-3 text-xs text-ink-soft"
-                  :data-test="`cashflow-expense-summary-${item.id}`"
+                <span class="text-xs text-ink-soft">{{ monthLabel(month.month) }}</span>
+                <span v-if="isFutureMonth(month.month)" class="mt-3 text-xs text-ink-faint">未到月份</span>
+                <span
+                  v-else-if="month.recorded"
+                  class="mt-3 text-lg font-semibold text-ink"
+                  :data-test="`cashflow-expense-total-${month.month}`"
                 >
-                  <p class="whitespace-nowrap">{{ periodSpentLabel(item) }}
-                    <span
-                      class="ml-1 text-sm font-semibold text-[#E07A38]"
-                      :data-test="`cashflow-expense-spent-${item.id}`"
-                    >{{ flowMoney(periodSpent(item)) }}</span>
-                  </p>
-                  <span class="whitespace-nowrap">{{ periodRemainingLabel(item) }}
-                    <span
-                      class="ml-1 text-sm font-semibold"
-                      :class="periodRemaining(item) < 0 ? 'text-ledger-up' : 'text-ink'"
-                      :data-test="`cashflow-expense-remaining-${item.id}`"
-                    >{{ flowMoney(periodRemaining(item)) }}</span>
-                  </span>
-                </div>
-                <div class="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#EFF1F3]">
-                  <div
-                    class="h-full rounded-full"
-                    :class="periodProgress(item) >= 1 ? 'bg-[#D9776F]' : 'bg-[#F08A55]'"
-                    :style="{ width: periodProgressWidth(item) }"
-                    :data-test="`cashflow-expense-progress-${item.id}`"
-                  />
-                </div>
+                  {{ flowMoney(month.totalCents) }}
+                </span>
+                <span v-else-if="isCurrentMonth(month.month)" class="mt-3 text-sm text-ink-soft">记录本月支出</span>
+                <span v-else class="mt-3 text-sm text-ink-faint">暂无记录</span>
               </button>
             </div>
           </section>
@@ -1072,28 +956,15 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
       @submit="submitIncomeMonth"
     />
 
-    <ExpenseItemSheet
-      :open="!!activeExpenseItem"
-      :year="year"
-      :item="activeExpenseItem"
-      :records="activeExpenseRecords"
-      :saving="false"
+    <ExpenseMonthSheet
+      :open="!!activeExpenseMonth"
+      :month="activeExpenseMonth"
+      :items="expenseItems"
+      :entries="expenseSheetEntries"
+      :saving="expenseSaving"
       :error="expenseError"
-      @close="activeExpenseId = null"
-      @add-record="addRecordFromSheet"
-      @edit-record="openExpenseRecordEdit"
-    />
-
-    <ExpenseRecordDialog
-      :open="!!recordTarget"
-      :year="year"
-      :item-name="recordTarget?.name ?? ''"
-      :default-month="monthKey"
-      :record="editTarget"
-      :saving="recordSaving"
-      :error="recordError"
-      @close="closeExpenseRecord"
-      @submit="submitExpenseRecord"
+      @close="activeExpenseMonth = ''"
+      @submit="submitExpenseMonth"
     />
   </div>
 </template>

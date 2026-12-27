@@ -112,6 +112,17 @@ type CashflowIncomeMonthInput struct {
 	Items []CashflowIncomeMonthItem `json:"items"`
 }
 
+// CashflowExpenseMonthItem 修正某月某个支出项目的金额；0 表示按该月 0 元记录。
+type CashflowExpenseMonthItem struct {
+	ItemID      uint64 `json:"item_id"`
+	AmountCents int64  `json:"amount_cents"`
+}
+
+// CashflowExpenseMonthInput 批量修正某月支出（支出追踪弹层一次保存整月）。
+type CashflowExpenseMonthInput struct {
+	Items []CashflowExpenseMonthItem `json:"items"`
+}
+
 // CashflowEntryInput 新增/修正一条项目级月度记录。
 type CashflowEntryInput struct {
 	Month       string `json:"month"`
@@ -597,16 +608,41 @@ func (s *Service) ReorderCashflowItems(ctx context.Context, owner, traceID strin
 	})
 }
 
-// SaveCashflowIncomeMonth 批量修正某月各收入项目的金额；金额可为 0，保存后覆盖该月预算。
+// cashflowMonthSaveItem 整月保存时的项目金额（内部统一结构）。
+type cashflowMonthSaveItem struct {
+	itemID      uint64
+	amountCents int64
+}
+
+// SaveCashflowIncomeMonth 批量修正某月各收入项目的金额；金额可为 0，保存后覆盖该月记录。
 func (s *Service) SaveCashflowIncomeMonth(ctx context.Context, owner, traceID, month string, in CashflowIncomeMonthInput) ([]CashflowEntryView, error) {
+	items := make([]cashflowMonthSaveItem, 0, len(in.Items))
+	for _, item := range in.Items {
+		items = append(items, cashflowMonthSaveItem{itemID: item.ItemID, amountCents: item.AmountCents})
+	}
+	return s.saveCashflowMonth(ctx, owner, traceID, month, domain.CashflowDirectionIncome, "收入", "cashflow.income.save", items)
+}
+
+// SaveCashflowExpenseMonth 批量修正某月各支出项目的金额；金额可为 0，保存后覆盖该月记录。
+// 历史同月同项目的多笔支出记录会合并为一条，后续以整月保存结果为准。
+func (s *Service) SaveCashflowExpenseMonth(ctx context.Context, owner, traceID, month string, in CashflowExpenseMonthInput) ([]CashflowEntryView, error) {
+	items := make([]cashflowMonthSaveItem, 0, len(in.Items))
+	for _, item := range in.Items {
+		items = append(items, cashflowMonthSaveItem{itemID: item.ItemID, amountCents: item.AmountCents})
+	}
+	return s.saveCashflowMonth(ctx, owner, traceID, month, domain.CashflowDirectionExpense, "支出", "cashflow.expense.save", items)
+}
+
+// saveCashflowMonth 按收支方向批量覆盖某月各项目的金额（每项目每月至多保留一条记录）。
+func (s *Service) saveCashflowMonth(ctx context.Context, owner, traceID, month, direction, label, auditAction string, items []cashflowMonthSaveItem) ([]CashflowEntryView, error) {
 	month = strings.TrimSpace(month)
 	if err := validateCashflowMonth(month, s.now()); err != nil {
 		return nil, err
 	}
-	if len(in.Items) == 0 || len(in.Items) > MaxCashflowItems {
-		return nil, bizerr.New(bizerr.CodeInvalidArgument, "收入项目列表不合法")
+	if len(items) == 0 || len(items) > MaxCashflowItems {
+		return nil, bizerr.New(bizerr.CodeInvalidArgument, label+"项目列表不合法")
 	}
-	out := make([]CashflowEntryView, 0, len(in.Items))
+	out := make([]CashflowEntryView, 0, len(items))
 	err := s.repo.Transaction(ctx, func(tx *repository.Repository) error {
 		if err := s.ensureConsent(ctx, tx, owner); err != nil {
 			return err
@@ -617,20 +653,20 @@ func (s *Service) SaveCashflowIncomeMonth(ctx context.Context, owner, traceID, m
 		}
 		owned := make(map[uint64]bool, len(rows))
 		for i := range rows {
-			if rows[i].Direction == domain.CashflowDirectionIncome {
+			if rows[i].Direction == direction {
 				owned[rows[i].ID] = true
 			}
 		}
-		seen := make(map[uint64]bool, len(in.Items))
-		for _, item := range in.Items {
-			if !owned[item.ItemID] {
-				return bizerr.New(bizerr.CodeInvalidArgument, "收入项目不存在或不属于该年度")
+		seen := make(map[uint64]bool, len(items))
+		for _, item := range items {
+			if !owned[item.itemID] {
+				return bizerr.New(bizerr.CodeInvalidArgument, label+"项目不存在或不属于该年度")
 			}
-			if seen[item.ItemID] {
-				return bizerr.New(bizerr.CodeInvalidArgument, "收入项目重复")
+			if seen[item.itemID] {
+				return bizerr.New(bizerr.CodeInvalidArgument, label+"项目重复")
 			}
-			seen[item.ItemID] = true
-			if item.AmountCents < 0 || item.AmountCents > MaxAmountCents {
+			seen[item.itemID] = true
+			if item.amountCents < 0 || item.amountCents > MaxAmountCents {
 				return bizerr.New(bizerr.CodeInvalidArgument, "金额需在 0~1 亿元之间")
 			}
 		}
@@ -638,48 +674,63 @@ func (s *Service) SaveCashflowIncomeMonth(ctx context.Context, owner, traceID, m
 		if err != nil {
 			return err
 		}
+		existingRows, err := tx.ListCashflowEntries(ctx, owner, month[:4])
+		if err != nil {
+			return err
+		}
+		grouped := make(map[string][]domain.LedgerCashflowEntry, len(existingRows))
+		for _, row := range existingRows {
+			key := cashflowAutoKey(row.ItemID, row.Month)
+			grouped[key] = append(grouped[key], row)
+		}
 		now := s.nowUTC()
-		for _, item := range in.Items {
-			row, err := tx.GetCashflowEntryByItemMonth(ctx, owner, item.ItemID, month)
-			if err != nil {
-				return err
-			}
-			if row == nil {
+		for _, item := range items {
+			group := grouped[cashflowAutoKey(item.itemID, month)]
+			if len(group) == 0 {
 				rowUID, err := security.NewRowUID()
 				if err != nil {
 					return err
 				}
-				row = &domain.LedgerCashflowEntry{
-					OwnerRef: owner, RowUID: rowUID, ItemID: item.ItemID,
-					Direction: domain.CashflowDirectionIncome, Month: month,
+				row := &domain.LedgerCashflowEntry{
+					OwnerRef: owner, RowUID: rowUID, ItemID: item.itemID,
+					Direction: direction, Month: month,
 					KeyVersion: keyVersion, Version: 1, CreatedAt: now, UpdatedAt: now,
 				}
-				if err := s.fillCashflowEntryCiphers(row, dek, item.AmountCents, ""); err != nil {
+				if err := s.fillCashflowEntryCiphers(row, dek, item.amountCents, ""); err != nil {
 					return err
 				}
 				row.RowMAC = s.keys.RowMAC(s.cashflowEntryRow(row).Canonical())
 				if err := tx.CreateCashflowEntry(ctx, row); err != nil {
 					return err
 				}
-			} else {
-				row.KeyVersion = keyVersion
-				row.Version++
-				row.UpdatedAt = now
-				if err := s.fillCashflowEntryCiphers(row, dek, item.AmountCents, ""); err != nil {
+				out = append(out, *cashflowEntryView(row, item.amountCents, ""))
+				continue
+			}
+			row := group[0]
+			expect := row.Version
+			row.KeyVersion = keyVersion
+			row.Version = expect + 1
+			row.UpdatedAt = now
+			// 手工修改后清除自动生成标记，后续预算变化不再覆盖该记录。
+			if err := s.fillCashflowEntryCiphers(&row, dek, item.amountCents, ""); err != nil {
+				return err
+			}
+			row.RowMAC = s.keys.RowMAC(s.cashflowEntryRow(&row).Canonical())
+			ok, err := tx.UpdateCashflowEntry(ctx, &row, expect)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return bizerr.New(bizerr.CodeConflict, "该月"+label+"已被修改，请刷新后重试")
+			}
+			for i := 1; i < len(group); i++ {
+				if err := tx.DeleteCashflowEntry(ctx, owner, group[i].ID); err != nil {
 					return err
-				}
-				row.RowMAC = s.keys.RowMAC(s.cashflowEntryRow(row).Canonical())
-				ok, err := tx.UpdateCashflowEntry(ctx, row, row.Version-1)
-				if err != nil {
-					return err
-				}
-				if !ok {
-					return bizerr.New(bizerr.CodeConflict, "该月收入已被修改，请刷新后重试")
 				}
 			}
-			out = append(out, *cashflowEntryView(row, item.AmountCents, ""))
+			out = append(out, *cashflowEntryView(&row, item.amountCents, ""))
 		}
-		return tx.AppendAudit(ctx, owner, "cashflow.income.save", "cashflow_month", month, traceID)
+		return tx.AppendAudit(ctx, owner, auditAction, "cashflow_month", month, traceID)
 	})
 	if err != nil {
 		return nil, err

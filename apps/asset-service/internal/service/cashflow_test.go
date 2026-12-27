@@ -291,6 +291,158 @@ func TestCashflowIncomeMonthRecords(t *testing.T) {
 	}
 }
 
+func TestCashflowExpenseMonthRecords(t *testing.T) {
+	svc, _ := newService(t)
+	fixedCashflowNow(svc, "2026-03-15 12:00")
+	ctx, owner := consented(t, svc)
+
+	salary := createFlowItem(t, svc, ctx, owner, CashflowItemInput{
+		Direction: domain.CashflowDirectionIncome, Kind: domain.CashflowKindSalary,
+		Name: "工资", AmountCents: 2_400_000, Frequency: domain.CashflowFrequencyYearly,
+	})
+	mortgage := createFlowItem(t, svc, ctx, owner, CashflowItemInput{
+		Direction: domain.CashflowDirectionExpense, Kind: domain.CashflowKindMortgage,
+		Name: "房贷", AmountCents: 500_000, Frequency: domain.CashflowFrequencyMonthly,
+		ExpenseType: domain.CashflowExpenseTypeStable,
+	})
+	property := createFlowItem(t, svc, ctx, owner, CashflowItemInput{
+		Direction: domain.CashflowDirectionExpense, Kind: domain.CashflowKindCustomExpense,
+		Name: "物业费", AmountCents: 1_200_000, Frequency: domain.CashflowFrequencyYearly,
+		ExpenseType: domain.CashflowExpenseTypeOther,
+	})
+
+	// 一次保存整月支出：按项目各一条记录。
+	entries, err := svc.SaveCashflowExpenseMonth(ctx, owner, "trace", "2026-01", CashflowExpenseMonthInput{Items: []CashflowExpenseMonthItem{
+		{ItemID: mortgage.ID, AmountCents: 450_000},
+		{ItemID: property.ID, AmountCents: 100_000},
+	}})
+	if err != nil {
+		t.Fatalf("save january expense: %v", err)
+	}
+	if len(entries) != 2 || entries[0].Direction != domain.CashflowDirectionExpense ||
+		entries[0].AmountCents != 450_000 || entries[0].Note != "" || entries[0].Version != 1 ||
+		entries[1].ItemID != property.ID || entries[1].AmountCents != 100_000 || entries[1].Note != "" {
+		t.Fatalf("saved entries = %+v", entries)
+	}
+	summary, err := svc.CashflowSummary(ctx, owner, "2026")
+	if err != nil {
+		t.Fatalf("summary: %v", err)
+	}
+	if !summary.Months[0].Recorded || summary.Months[0].ActualExpenseCents != 550_000 {
+		t.Fatalf("january = %+v", summary.Months[0])
+	}
+	if len(cashflowEntriesFor(summary.Entries, mortgage.ID, "2026-01")) != 1 {
+		t.Fatalf("january mortgage entries = %+v", summary.Entries)
+	}
+
+	// 只修正其中一个项目：记录版本递增，月合计随之变化。
+	entries, err = svc.SaveCashflowExpenseMonth(ctx, owner, "trace", "2026-01", CashflowExpenseMonthInput{Items: []CashflowExpenseMonthItem{
+		{ItemID: mortgage.ID, AmountCents: 400_000},
+	}})
+	if err != nil {
+		t.Fatalf("fix mortgage: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Version != 2 || entries[0].ItemID != mortgage.ID {
+		t.Fatalf("fixed entry = %+v", entries)
+	}
+	summary, err = svc.CashflowSummary(ctx, owner, "2026")
+	if err != nil {
+		t.Fatalf("summary again: %v", err)
+	}
+	if summary.Months[0].ActualExpenseCents != 500_000 {
+		t.Fatalf("january total = %+v", summary.Months[0])
+	}
+
+	// 金额改为 0 按 0 元保留，后续加载与预算更新都不再覆盖手动结果。
+	if _, err = svc.SaveCashflowExpenseMonth(ctx, owner, "trace", "2026-01", CashflowExpenseMonthInput{Items: []CashflowExpenseMonthItem{
+		{ItemID: mortgage.ID, AmountCents: 0},
+	}}); err != nil {
+		t.Fatalf("zero mortgage: %v", err)
+	}
+	if _, err = svc.UpdateCashflowItem(ctx, owner, "trace", mortgage.ID, CashflowItemUpdate{
+		CashflowItemInput: CashflowItemInput{
+			Year: "2026", Direction: domain.CashflowDirectionExpense, Kind: domain.CashflowKindMortgage,
+			Name: "房贷", AmountCents: 600_000, Frequency: domain.CashflowFrequencyMonthly,
+			ExpenseType: domain.CashflowExpenseTypeStable,
+		},
+		Version: mortgage.Version,
+	}); err != nil {
+		t.Fatalf("update budget: %v", err)
+	}
+	summary, err = svc.CashflowSummary(ctx, owner, "2026")
+	if err != nil {
+		t.Fatalf("summary after zero: %v", err)
+	}
+	janMortgage := cashflowEntriesFor(summary.Entries, mortgage.ID, "2026-01")
+	if len(janMortgage) != 1 || janMortgage[0].AmountCents != 0 || janMortgage[0].Note != "" {
+		t.Fatalf("zero mortgage entry = %+v", janMortgage)
+	}
+	if summary.Months[0].ActualExpenseCents != 100_000 {
+		t.Fatalf("january after zero = %+v", summary.Months[0])
+	}
+	// 自动生成的 2 月记录随预算更新为 600,000。
+	febMortgage := cashflowEntriesFor(summary.Entries, mortgage.ID, "2026-02")
+	if len(febMortgage) != 1 || febMortgage[0].AmountCents != 600_000 || febMortgage[0].Note != cashflowAutoNote {
+		t.Fatalf("february auto entry = %+v", febMortgage)
+	}
+
+	// 历史上同月同项目的多笔记录（自动 + 手工多笔）在整月保存后合并为一条。
+	if _, err = svc.CreateCashflowEntry(ctx, owner, "trace", mortgage.ID, CashflowEntryInput{
+		Month: "2026-02", AmountCents: 300_000, Note: "首笔",
+	}); err != nil {
+		t.Fatalf("legacy first: %v", err)
+	}
+	if _, err = svc.CreateCashflowEntry(ctx, owner, "trace", mortgage.ID, CashflowEntryInput{
+		Month: "2026-02", AmountCents: 200_000, Note: "第二笔",
+	}); err != nil {
+		t.Fatalf("legacy second: %v", err)
+	}
+	if _, err = svc.SaveCashflowExpenseMonth(ctx, owner, "trace", "2026-02", CashflowExpenseMonthInput{Items: []CashflowExpenseMonthItem{
+		{ItemID: mortgage.ID, AmountCents: 432_100},
+	}}); err != nil {
+		t.Fatalf("merge february expense: %v", err)
+	}
+	summary, err = svc.CashflowSummary(ctx, owner, "2026")
+	if err != nil {
+		t.Fatalf("summary after merge: %v", err)
+	}
+	febMerged := cashflowEntriesFor(summary.Entries, mortgage.ID, "2026-02")
+	if len(febMerged) != 1 || febMerged[0].AmountCents != 432_100 || febMerged[0].Note != "" {
+		t.Fatalf("merged february entry = %+v", febMerged)
+	}
+
+	// 未来月份、非法月份、未知/重复/收入项目、负数金额均拒绝。
+	badCases := []struct {
+		name  string
+		month string
+		items []CashflowExpenseMonthItem
+	}{
+		{"future", "2026-04", []CashflowExpenseMonthItem{{ItemID: mortgage.ID, AmountCents: 100}}},
+		{"bad month", "2026-3", []CashflowExpenseMonthItem{{ItemID: mortgage.ID, AmountCents: 100}}},
+		{"unknown item", "2026-03", []CashflowExpenseMonthItem{{ItemID: 9999, AmountCents: 100}}},
+		{"duplicate item", "2026-03", []CashflowExpenseMonthItem{{ItemID: mortgage.ID, AmountCents: 100}, {ItemID: mortgage.ID, AmountCents: 200}}},
+		{"income item", "2026-03", []CashflowExpenseMonthItem{{ItemID: salary.ID, AmountCents: 100}}},
+		{"negative", "2026-03", []CashflowExpenseMonthItem{{ItemID: mortgage.ID, AmountCents: -1}}},
+		{"empty", "2026-03", nil},
+	}
+	for _, tc := range badCases {
+		if _, err := svc.SaveCashflowExpenseMonth(ctx, owner, "trace", tc.month, CashflowExpenseMonthInput{Items: tc.items}); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+			t.Fatalf("%s err = %v", tc.name, err)
+		}
+	}
+}
+
+// cashflowEntriesFor 过滤指定项目与月份的月度记录视图。
+func cashflowEntriesFor(entries []CashflowEntryView, itemID uint64, month string) []CashflowEntryView {
+	out := make([]CashflowEntryView, 0, 2)
+	for _, entry := range entries {
+		if entry.ItemID == itemID && entry.Month == month {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
 func TestCashflowAutoGenerateMonthlyRecords(t *testing.T) {
 	svc, _ := newService(t)
 	fixedCashflowNow(svc, "2026-05-20 12:00")

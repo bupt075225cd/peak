@@ -14,8 +14,7 @@ const {
   listMembers,
   getCashflow,
   saveCashflowIncomeMonth,
-  createCashflowEntry,
-  updateCashflowEntry,
+  saveCashflowExpenseMonth,
   composeCashflowImage,
   downloadBlob,
   watermarkDataURL,
@@ -26,8 +25,7 @@ const {
   listMembers: vi.fn(),
   getCashflow: vi.fn(),
   saveCashflowIncomeMonth: vi.fn(),
-  createCashflowEntry: vi.fn(),
-  updateCashflowEntry: vi.fn(),
+  saveCashflowExpenseMonth: vi.fn(),
   composeCashflowImage: vi.fn(),
   downloadBlob: vi.fn(),
   watermarkDataURL: vi.fn(),
@@ -43,8 +41,7 @@ vi.mock('../api/ledger', async () => {
     listMembers,
     getCashflow,
     saveCashflowIncomeMonth,
-    createCashflowEntry,
-    updateCashflowEntry,
+    saveCashflowExpenseMonth,
   }
 })
 
@@ -237,8 +234,7 @@ beforeEach(() => {
     listMembers,
     getCashflow,
     saveCashflowIncomeMonth,
-    createCashflowEntry,
-    updateCashflowEntry,
+    saveCashflowExpenseMonth,
     composeCashflowImage,
     downloadBlob,
     watermarkDataURL,
@@ -249,8 +245,7 @@ beforeEach(() => {
   listMembers.mockResolvedValue([])
   getCashflow.mockResolvedValue(summaryFixture())
   saveCashflowIncomeMonth.mockResolvedValue([])
-  createCashflowEntry.mockResolvedValue(entryFixture({ id: 99, direction: 'expense', item_id: mortgageItem.id }))
-  updateCashflowEntry.mockResolvedValue(entryFixture({ id: 99, direction: 'expense', item_id: mortgageItem.id }))
+  saveCashflowExpenseMonth.mockResolvedValue([])
   composeCashflowImage.mockResolvedValue('data:image/png;base64,COMPOSED')
   watermarkDataURL.mockResolvedValue('data:image/png;base64,QQ==')
 })
@@ -260,7 +255,7 @@ afterEach(() => {
 })
 
 describe('LedgerCashflow.vue 追踪页', () => {
-  it('渲染年度指标、桑基图、收入 12 月卡片与支出项目列表', async () => {
+  it('渲染年度指标、桑基图、收入与支出 12 月卡片', async () => {
     getCashflow.mockResolvedValue(summaryFixture([incomeEntry, mortgageEntry]))
     const wrapper = await mountView()
 
@@ -304,22 +299,13 @@ describe('LedgerCashflow.vue 追踪页', () => {
     const currentCard = wrapper.find(`[data-test="cashflow-income-month-${currentMonth}"]`)
     expect(currentCard.text()).toContain('2,000.00')
 
-    const expenseRow = wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`)
-    expect(expenseRow.text()).toContain('房贷')
-    // 月度项目按当月口径：当月支出 4,800、月度剩余 200（月预算 5,000）；不再展示年度预算与百分比。
-    expect(expenseRow.text()).toContain(`${currentMonthNumber}月支出`)
-    expect(expenseRow.text()).toContain('4,800.00元')
-    expect(expenseRow.text()).toContain('月度剩余')
-    expect(expenseRow.text()).toContain('200.00元')
-    // 当前周期支出与周期剩余在同一行展示。
-    const summaryRow = expenseRow.find(`[data-test="cashflow-expense-summary-${mortgageItem.id}"]`)
-    expect(summaryRow.exists()).toBe(true)
-    expect(summaryRow.find(`[data-test="cashflow-expense-spent-${mortgageItem.id}"]`).exists()).toBe(true)
-    expect(summaryRow.find(`[data-test="cashflow-expense-remaining-${mortgageItem.id}"]`).exists()).toBe(true)
-    expect(expenseRow.text()).not.toContain('年度预算')
-    expect(expenseRow.find(`[data-test="cashflow-expense-percent-${mortgageItem.id}"]`).exists()).toBe(false)
-    expect(expenseRow.find('[data-test="budget-donut"]').exists()).toBe(false)
-    expect(expenseRow.find(`[data-test="cashflow-expense-progress-${mortgageItem.id}"]`).exists()).toBe(true)
+    const expenseCards = wrapper.findAll('[data-test^="cashflow-expense-month-"]')
+    expect(expenseCards).toHaveLength(12)
+    const currentExpenseCard = wrapper.find(`[data-test="cashflow-expense-month-${currentMonth}"]`)
+    expect(currentExpenseCard.text()).toContain(`${currentMonthNumber} 月`)
+    expect(
+      currentExpenseCard.find(`[data-test="cashflow-expense-total-${currentMonth}"]`).text(),
+    ).toBe('4,800.00元')
 
     // 支出预算追踪之后展示现金流趋势。
     const trend = wrapper.find('[data-test="cashflow-trend"]')
@@ -372,7 +358,7 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(wrapper.find('[data-test="cashflow-trend"]').attributes('data-fullscreen')).toBe('false')
   })
 
-  it('年度支出项卡片按年度口径展示剩余、支出与进度', async () => {
+  it('点击支出月份打开弹层，按已保存记录或月度预算预填并整月保存', async () => {
     const yearlyItem = {
       ...mortgageItem,
       id: 7,
@@ -386,25 +372,41 @@ describe('LedgerCashflow.vue 追踪页', () => {
       expense_type: 'other' as const,
       expense_type_label: '其他支出',
     }
-    const yearlyEntry = entryFixture({
-      id: 53,
-      item_id: yearlyItem.id,
-      direction: 'expense',
-      month: `${year}-03`,
-      amount_cents: 200_000,
-    })
     getCashflow.mockResolvedValue({
-      ...summaryFixture([yearlyEntry]),
-      items: [incomeItem, rentItem, yearlyItem],
+      ...summaryFixture([mortgageEntry]),
+      items: [incomeItem, rentItem, mortgageItem, yearlyItem],
     })
     const wrapper = await mountView()
+    await wrapper.find(`[data-test="cashflow-expense-month-${currentMonth}"]`).trigger('click')
+    await flushPromises()
 
-    const card = wrapper.find(`[data-test="cashflow-expense-item-${yearlyItem.id}"]`)
-    expect(card.text()).toContain('年度支出')
-    expect(card.text()).toContain('2,000.00元')
-    expect(card.text()).toContain('年度剩余')
-    expect(card.text()).toContain('10,000.00元')
-    expect(card.text()).not.toContain('年度预算')
+    const sheet = wrapper.find('[data-test="expense-month-sheet"]')
+    expect(sheet.exists()).toBe(true)
+    expect(sheet.text()).toContain(`${year} 年 ${currentMonthNumber} 月支出`)
+    expect(
+      (wrapper.find(`[data-test="expense-month-amount-${mortgageItem.id}"]`).element as HTMLInputElement).value,
+    ).toBe('4800')
+    expect(
+      (wrapper.find(`[data-test="expense-month-amount-${yearlyItem.id}"]`).element as HTMLInputElement).value,
+    ).toBe('1000')
+    expect(wrapper.find('[data-test="expense-month-total"]').text()).toBe('5,800.00元')
+
+    await wrapper.find(`[data-test="expense-month-amount-${mortgageItem.id}"]`).setValue('4321.50')
+    await flushPromises()
+    expect(wrapper.find('[data-test="expense-month-total"]').text()).toBe('5,321.50元')
+
+    await wrapper.find('[data-test="expense-month-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(saveCashflowExpenseMonth).toHaveBeenCalledTimes(1)
+    expect(saveCashflowExpenseMonth).toHaveBeenCalledWith(currentMonth, {
+      items: [
+        { item_id: mortgageItem.id, amount_cents: 432_150 },
+        { item_id: yearlyItem.id, amount_cents: 100_000 },
+      ],
+    })
+    expect(wrapper.find('[data-test="expense-month-sheet"]').exists()).toBe(false)
+    expect(getCashflow).toHaveBeenCalledTimes(trendYearCount * 2)
   })
 
   it('点击收入月份打开弹层，按默认均摊金额预填并整月保存', async () => {
@@ -472,102 +474,62 @@ describe('LedgerCashflow.vue 追踪页', () => {
     const future = wrapper.find(`[data-test="cashflow-income-month-${year}-07"]`)
     expect(future.text()).toContain('未到月份')
     expect(future.attributes('disabled')).toBeDefined()
+    const futureExpense = wrapper.find(`[data-test="cashflow-expense-month-${year}-07"]`)
+    expect(futureExpense.text()).toContain('未到月份')
+    expect(futureExpense.attributes('disabled')).toBeDefined()
 
     // 过去的月份仍可打开弹层。
     await wrapper.find(`[data-test="cashflow-income-month-${year}-05"]`).trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test="income-month-sheet"]').text()).toContain(`${year} 年 5 月收入`)
+    await wrapper.find(`[data-test="cashflow-expense-month-${year}-05"]`).trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="expense-month-sheet"]').text()).toContain(`${year} 年 5 月支出`)
   })
 
-  it('支出项目弹层按年/月切换预算、已支出与结余', async () => {
+  it('支出金额改为 0 按 0 元保存，非法金额则拦截且可关闭弹层', async () => {
     getCashflow.mockResolvedValue(summaryFixture([mortgageEntry]))
     const wrapper = await mountView()
-    await wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`).trigger('click')
+    await wrapper.find(`[data-test="cashflow-expense-month-${currentMonth}"]`).trigger('click')
     await flushPromises()
 
-    const sheet = wrapper.find('[data-test="expense-item-sheet"]')
-    expect(sheet.exists()).toBe(true)
-    expect(wrapper.find('[data-test="expense-sheet-name"]').text()).toBe('房贷')
-    // 默认按年度展示。
-    expect(wrapper.find('[data-test="expense-sheet-budget-value"]').text()).toBe('60,000.00元')
-    expect(wrapper.find('[data-test="expense-sheet-spent"]').text()).toBe('4,800.00元')
-    expect(wrapper.find('[data-test="expense-sheet-remaining"]').text()).toBe('55,200.00元')
-    expect(wrapper.findAll('[data-test="expense-record-row"]')).toHaveLength(1)
-    expect(sheet.text()).toContain('本月还款')
-    // 弹层内保留圆环展示。
-    expect(sheet.find('[data-test="budget-donut"]').exists()).toBe(true)
-
-    // 季度维度已移除，只保留月/年。
-    expect(wrapper.find('[data-test="expense-period-quarter"]').exists()).toBe(false)
-
-    await wrapper.find('[data-test="expense-period-month"]').trigger('click')
+    await wrapper.find(`[data-test="expense-month-amount-${mortgageItem.id}"]`).setValue('0')
+    await wrapper.find('[data-test="expense-month-submit"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-test="expense-sheet-month"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="expense-sheet-budget-value"]').text()).toBe('5,000.00元')
-    expect(wrapper.find('[data-test="expense-sheet-remaining"]').text()).toBe('200.00元')
 
-    await wrapper.find('[data-test="expense-period-year"]').trigger('click')
+    expect(saveCashflowExpenseMonth).toHaveBeenCalledWith(currentMonth, {
+      items: [{ item_id: mortgageItem.id, amount_cents: 0 }],
+    })
+    expect(wrapper.find('[data-test="expense-month-sheet"]').exists()).toBe(false)
+
+    saveCashflowExpenseMonth.mockClear()
+    await wrapper.find(`[data-test="cashflow-expense-month-${currentMonth}"]`).trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-test="expense-sheet-budget-value"]').text()).toBe('60,000.00元')
-    expect(wrapper.find('[data-test="expense-sheet-remaining"]').text()).toBe('55,200.00元')
+    await wrapper.find(`[data-test="expense-month-amount-${mortgageItem.id}"]`).setValue('abc')
+    await wrapper.find('[data-test="expense-month-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="expense-month-error"]').text()).toContain('金额')
+    expect(saveCashflowExpenseMonth).not.toHaveBeenCalled()
+
+    await wrapper.find('[data-test="expense-month-close"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="expense-month-sheet"]').exists()).toBe(false)
   })
 
-  it('支出项目弹层月度标签页金额统一按元展示', async () => {
-    const largeItem = { ...mortgageItem, annual_cents: 21_840_000 }
-    const largeEntry = entryFixture({
-      id: 55,
-      item_id: largeItem.id,
-      direction: 'expense',
-      month: currentMonth,
-      amount_cents: 1_720_000,
-    })
-    getCashflow.mockResolvedValue({
-      ...summaryFixture([largeEntry]),
-      items: [incomeItem, rentItem, largeItem],
-    })
+  it('支出整月保存失败时保留弹层并提示错误', async () => {
+    saveCashflowExpenseMonth.mockRejectedValue(new Error('网络异常'))
     const wrapper = await mountView()
-    await wrapper.find(`[data-test="cashflow-expense-item-${largeItem.id}"]`).trigger('click')
+    await wrapper.find(`[data-test="cashflow-expense-month-${currentMonth}"]`).trigger('click')
     await flushPromises()
-    // 年度标签页金额统一以「元」展示。
-    expect(wrapper.find('[data-test="expense-sheet-budget-value"]').text()).toBe('218,400.00元')
+    await wrapper.find('[data-test="expense-month-submit"]').trigger('click')
+    await flushPromises()
 
-    await wrapper.find('[data-test="expense-period-month"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-test="expense-sheet-spent"]').text()).toBe('17,200.00元')
-    expect(wrapper.find('[data-test="expense-sheet-budget-value"]').text()).toBe('18,200.00元')
-    expect(wrapper.find('[data-test="expense-sheet-remaining"]').text()).toBe('1,000.00元')
-    expect(wrapper.find('[data-test="expense-record-row"]').text()).toContain('17,200.00元')
-    expect(wrapper.find('[data-test="expense-item-sheet"]').text()).not.toContain('万')
+    expect(wrapper.find('[data-test="expense-month-error"]').text()).toContain('保存支出失败')
+    expect(wrapper.find('[data-test="expense-month-sheet"]').exists()).toBe(true)
   })
 
-  it('支出弹层内新增一笔记录并刷新', async () => {
-    const wrapper = await mountView()
-    await wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`).trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-test="expense-sheet-empty"]').exists()).toBe(true)
-
-    await wrapper.find('[data-test="expense-add-record"]').trigger('click')
-    await flushPromises()
-    const dialog = wrapper.find('[data-test="expense-record-dialog"]')
-    expect(dialog.exists()).toBe(true)
-    expect(dialog.text()).toContain('房贷')
-
-    await wrapper.find('[data-test="expense-record-amount"]').setValue('123.45')
-    await wrapper.find('[data-test="expense-record-note"]').setValue('超市采购')
-    await wrapper.find('[data-test="expense-record-submit"]').trigger('click')
-    await flushPromises()
-
-    expect(createCashflowEntry).toHaveBeenCalledTimes(1)
-    expect(createCashflowEntry).toHaveBeenCalledWith(mortgageItem.id, {
-      month: currentMonth,
-      amount_cents: 12_345,
-      note: '超市采购',
-    })
-    expect(wrapper.find('[data-test="expense-record-dialog"]').exists()).toBe(false)
-    expect(getCashflow).toHaveBeenCalledTimes(trendYearCount * 2)
-  })
-
-  it('修改自动生成的月度支出记录并刷新', async () => {
+  it('同月多笔历史支出按合计预填，整月保存后刷新卡片与趋势图', async () => {
     const autoEntry = entryFixture({
       id: 53,
       item_id: mortgageItem.id,
@@ -576,125 +538,24 @@ describe('LedgerCashflow.vue 追踪页', () => {
       note: '自动生成',
       version: 2,
     })
-    getCashflow.mockResolvedValue(summaryFixture([autoEntry]))
-    const wrapper = await mountView()
-    await wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`).trigger('click')
-    await flushPromises()
-
-    await wrapper.find('[data-test="expense-record-row"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-test="expense-record-amount"]').element).toHaveProperty('value', '5,000.00')
-    expect(wrapper.find('[data-test="expense-record-note"]').element).toHaveProperty('value', '')
-
-    await wrapper.find('[data-test="expense-record-amount"]').setValue('432.10')
-    await wrapper.find('[data-test="expense-record-note"]').setValue('实际还款')
-    await wrapper.find('[data-test="expense-record-submit"]').trigger('click')
-    await flushPromises()
-
-    expect(updateCashflowEntry).toHaveBeenCalledWith(53, {
-      month: currentMonth,
-      amount_cents: 43_210,
-      note: '实际还款',
-      version: 2,
-    })
-    expect(createCashflowEntry).not.toHaveBeenCalled()
-    expect(wrapper.find('[data-test="expense-record-dialog"]').exists()).toBe(false)
-    expect(getCashflow).toHaveBeenCalledTimes(trendYearCount * 2)
-  })
-
-  it('修改月度支出记录允许金额为 0 并提交', async () => {
-    const autoEntry = entryFixture({
-      id: 53,
+    const extraEntry = entryFixture({
+      id: 54,
       item_id: mortgageItem.id,
       direction: 'expense',
-      amount_cents: 500_000,
-      note: '自动生成',
-      version: 2,
+      amount_cents: 100_000,
+      note: '补记',
     })
-    getCashflow.mockResolvedValue(summaryFixture([autoEntry]))
-    const wrapper = await mountView()
-    await wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`).trigger('click')
-    await flushPromises()
-
-    await wrapper.find('[data-test="expense-record-row"]').trigger('click')
-    await flushPromises()
-    await wrapper.find('[data-test="expense-record-amount"]').setValue('0')
-    await wrapper.find('[data-test="expense-record-submit"]').trigger('click')
-    await flushPromises()
-
-    expect(updateCashflowEntry).toHaveBeenCalledWith(53, {
-      month: currentMonth,
-      amount_cents: 0,
-      note: '',
-      version: 2,
-    })
-    expect(wrapper.find('[data-test="expense-record-error"]').exists()).toBe(false)
-  })
-
-  it('仅修改自动生成的支出记录金额后展示修改后的实际记录且不再显示自动生成', async () => {
-    const autoEntry = entryFixture({
-      id: 53,
-      item_id: mortgageItem.id,
-      direction: 'expense',
-      amount_cents: 500_000,
-      note: '自动生成',
-      version: 2,
-    })
-    let entries = [autoEntry]
+    let entries = [autoEntry, extraEntry]
     getCashflow.mockImplementation(async (requested: string) =>
       requested === year ? summaryFixture(entries) : summaryFixture([], requested),
     )
-    updateCashflowEntry.mockImplementation(
-      async (_id: number, payload: { amount_cents: number; note?: string; version?: number }) => {
-        entries = [{
-          ...autoEntry,
-          amount_cents: payload.amount_cents,
-          note: payload.note ?? '',
-          version: (payload.version ?? autoEntry.version) + 1,
-        }]
-        return entries[0]
+    saveCashflowExpenseMonth.mockImplementation(
+      async (_month: string, payload: { items: { item_id: number; amount_cents: number }[] }) => {
+        const target = payload.items.find((item) => item.item_id === mortgageItem.id)
+        entries = [{ ...autoEntry, amount_cents: target?.amount_cents ?? 0, note: '', version: 3 }]
+        return entries
       },
     )
-    const wrapper = await mountView()
-    await wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`).trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-test="expense-record-row"]').text()).toContain('自动生成')
-
-    await wrapper.find('[data-test="expense-record-row"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-test="expense-record-note"]').element).toHaveProperty('value', '')
-    await wrapper.find('[data-test="expense-record-amount"]').setValue('432.10')
-    await wrapper.find('[data-test="expense-record-submit"]').trigger('click')
-    await flushPromises()
-
-    expect(updateCashflowEntry).toHaveBeenCalledWith(53, {
-      month: currentMonth,
-      amount_cents: 43_210,
-      note: '',
-      version: 2,
-    })
-    const row = wrapper.find('[data-test="expense-record-row"]')
-    expect(row.text()).toContain('432.10')
-    expect(row.text()).not.toContain('自动生成')
-  })
-
-  it('手动更新自动生成的月度支出记录后，趋势图固定支出同步刷新', async () => {
-    const autoEntry = entryFixture({
-      id: 53,
-      item_id: mortgageItem.id,
-      direction: 'expense',
-      amount_cents: 500_000,
-      note: '自动生成',
-      version: 2,
-    })
-    let entries = [autoEntry]
-    getCashflow.mockImplementation(async (requested: string) =>
-      requested === year ? summaryFixture(entries) : summaryFixture([], requested),
-    )
-    updateCashflowEntry.mockImplementation(async () => {
-      entries = [{ ...autoEntry, amount_cents: 43_210, note: '实际还款', version: 3 }]
-      return entries[0]
-    })
     const wrapper = await mountView()
     const trendPoint = () =>
       (wrapper.findComponent(CashflowTrendChart).props('points') as {
@@ -702,25 +563,43 @@ describe('LedgerCashflow.vue 追踪页', () => {
         fixedExpenseCents: number | null
         mortgageCents: number | null
       }[]).find((point) => point.month === currentMonth)
-    expect(trendPoint()?.fixedExpenseCents).toBe(500_000)
-    expect(trendPoint()?.mortgageCents).toBe(500_000)
+    expect(wrapper.find(`[data-test="cashflow-expense-total-${currentMonth}"]`).text()).toBe('6,000.00元')
+    expect(trendPoint()?.fixedExpenseCents).toBe(600_000)
+    expect(trendPoint()?.mortgageCents).toBe(600_000)
 
-    await wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`).trigger('click')
+    await wrapper.find(`[data-test="cashflow-expense-month-${currentMonth}"]`).trigger('click')
     await flushPromises()
-    await wrapper.find('[data-test="expense-record-row"]').trigger('click')
-    await flushPromises()
-    await wrapper.find('[data-test="expense-record-amount"]').setValue('432.10')
-    await wrapper.find('[data-test="expense-record-submit"]').trigger('click')
+    expect(
+      (wrapper.find(`[data-test="expense-month-amount-${mortgageItem.id}"]`).element as HTMLInputElement).value,
+    ).toBe('6000')
+    expect(wrapper.find('[data-test="expense-month-total"]').text()).toBe('6,000.00元')
+
+    await wrapper.find(`[data-test="expense-month-amount-${mortgageItem.id}"]`).setValue('4321.50')
+    await wrapper.find('[data-test="expense-month-submit"]').trigger('click')
     await flushPromises()
 
-    expect(updateCashflowEntry).toHaveBeenCalledWith(53, {
-      month: currentMonth,
-      amount_cents: 43_210,
-      note: '',
-      version: 2,
+    expect(saveCashflowExpenseMonth).toHaveBeenCalledWith(currentMonth, {
+      items: [{ item_id: mortgageItem.id, amount_cents: 432_150 }],
     })
-    expect(trendPoint()?.fixedExpenseCents).toBe(43_210)
-    expect(trendPoint()?.mortgageCents).toBe(43_210)
+    expect(wrapper.find('[data-test="expense-month-sheet"]').exists()).toBe(false)
+    expect(wrapper.find(`[data-test="cashflow-expense-total-${currentMonth}"]`).text()).toBe('4,321.50元')
+    expect(trendPoint()?.fixedExpenseCents).toBe(432_150)
+    expect(trendPoint()?.mortgageCents).toBe(432_150)
+  })
+
+  it('没有支出项目时支出弹层禁用提交', async () => {
+    getCashflow.mockResolvedValue({
+      ...summaryFixture(),
+      items: [incomeItem, rentItem],
+    })
+    const wrapper = await mountView()
+    expect(wrapper.findAll('[data-test^="cashflow-expense-month-"]')).toHaveLength(12)
+    await wrapper.find(`[data-test="cashflow-expense-month-${currentMonth}"]`).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="expense-month-sheet"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="expense-month-submit"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.findAll('[data-test^="expense-month-amount-"]')).toHaveLength(0)
   })
 
   it('趋势图房贷序列优先使用月度房贷记录，未记录月份按预算回退', async () => {
@@ -860,21 +739,6 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(wrapper.find('[data-test="income-month-total"]').text()).toBe('2,000.00元')
   })
 
-  it('支出记录金额非法时提示且不发请求', async () => {
-    const wrapper = await mountView()
-    await wrapper.find(`[data-test="cashflow-expense-item-${mortgageItem.id}"]`).trigger('click')
-    await flushPromises()
-    await wrapper.find('[data-test="expense-add-record"]').trigger('click')
-    await flushPromises()
-
-    await wrapper.find('[data-test="expense-record-amount"]').setValue('abc')
-    await wrapper.find('[data-test="expense-record-submit"]').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.find('[data-test="expense-record-error"]').text()).toContain('不小于 0')
-    expect(createCashflowEntry).not.toHaveBeenCalled()
-  })
-
   it('可切换到下一年度并展示该年度独立的预算数据', async () => {
     const nextYear = String(today.getFullYear() + 1)
     const nextMortgage = { ...mortgageItem, id: 4, year: nextYear, name: '明年房贷' }
@@ -884,25 +748,32 @@ describe('LedgerCashflow.vue 追踪页', () => {
         : summaryFixture(),
     )
     const wrapper = await mountView()
-    expect(wrapper.find('[data-test="cashflow-expense-item-3"]').text()).toContain('房贷')
+    expect(
+      (wrapper.findComponent(CashflowSankey).props('summary').items as { name: string }[]).map((item) => item.name),
+    ).toContain('房贷')
 
     await wrapper.find('[data-test="cashflow-year"]').setValue(nextYear)
     await flushPromises()
 
     expect(getCashflow).toHaveBeenCalledWith(nextYear)
     expect(wrapper.find('[data-test="cashflow-chart-title"]').text()).toBe(`${nextYear} 年度现金流`)
-    expect(wrapper.find('[data-test="cashflow-expense-item-3"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="cashflow-expense-item-4"]').text()).toContain('明年房贷')
+    const sankeyNames = (
+      wrapper.findComponent(CashflowSankey).props('summary').items as { name: string }[]
+    ).map((item) => item.name)
+    expect(sankeyNames).toContain('明年房贷')
+    expect(sankeyNames).not.toContain('房贷')
+    expect(wrapper.find(`[data-test="cashflow-expense-month-${nextYear}-01"]`).text()).toContain('未到月份')
   })
 
   it('切换隐藏金额后指标与追踪区同步脱敏', async () => {
+    getCashflow.mockResolvedValue(summaryFixture([mortgageEntry]))
     const wrapper = await mountView()
     await wrapper.find('[data-test="cashflow-mode-hidden"]').trigger('click')
     await flushPromises()
     expect(useLedgerPrivacy().hidden.value).toBe(true)
     expect(wrapper.find('[data-test="cashflow-metric-income"]').text()).toBe('••••••')
     expect(wrapper.find('[data-test="cashflow-ratio-freedom"]').text()).toBe('••')
-    expect(wrapper.find('[data-test="cashflow-expense-item-3"]').text()).toContain('••••••')
+    expect(wrapper.find(`[data-test="cashflow-expense-month-${currentMonth}"]`).text()).toContain('••••••')
     // 趋势图只有百分比、没有金额，隐藏金额时仍正常展示。
     expect(wrapper.find('[data-test="cashflow-trend-chart"]').exists()).toBe(true)
   })

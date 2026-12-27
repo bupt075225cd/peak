@@ -355,6 +355,16 @@ export interface CashflowIncomeMonthInput {
   items: CashflowIncomeMonthItem[]
 }
 
+export interface CashflowExpenseMonthItem {
+  item_id: number
+  /** 0 表示按该月 0 元记录，覆盖预算兜底。 */
+  amount_cents: number
+}
+
+export interface CashflowExpenseMonthInput {
+  items: CashflowExpenseMonthItem[]
+}
+
 export interface CashflowEntryInput {
   /** YYYY-MM */
   month: string
@@ -539,6 +549,18 @@ export async function saveCashflowIncomeMonth(
 ): Promise<CashflowEntry[]> {
   const { data } = await http.put<ApiResponse<{ entries: CashflowEntry[] }>>(
     `/ledger/cashflow/months/${month}/income`,
+    input,
+  )
+  return data.data?.entries ?? []
+}
+
+/** 一次保存某月各支出项目的金额（支出追踪弹层）。 */
+export async function saveCashflowExpenseMonth(
+  month: string,
+  input: CashflowExpenseMonthInput,
+): Promise<CashflowEntry[]> {
+  const { data } = await http.put<ApiResponse<{ entries: CashflowEntry[] }>>(
+    `/ledger/cashflow/months/${month}/expense`,
     input,
   )
   return data.data?.entries ?? []

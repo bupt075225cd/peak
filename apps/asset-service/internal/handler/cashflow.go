@@ -16,8 +16,9 @@ func (h *Handler) registerCashflowRoutes(api *gin.RouterGroup) {
 	api.PUT("/cashflow/order", h.reorderCashflowItems)
 	api.PUT("/cashflow/items/:id", h.updateCashflowItem)
 	api.DELETE("/cashflow/items/:id", h.deleteCashflowItem)
-	// 收入追踪：一次保存整月各收入项目的金额；支出按项目逐笔记录。
+	// 收入/支出追踪：一次保存整月各项目的金额。
 	api.PUT("/cashflow/months/:month/income", h.saveCashflowIncomeMonth)
+	api.PUT("/cashflow/months/:month/expense", h.saveCashflowExpenseMonth)
 	api.POST("/cashflow/items/:id/entries", h.createCashflowEntry)
 	api.PUT("/cashflow/entries/:id", h.updateCashflowEntry)
 	api.DELETE("/cashflow/entries/:id", h.deleteCashflowEntry)
@@ -126,6 +127,24 @@ func (h *Handler) saveCashflowIncomeMonth(c *gin.Context) {
 		return
 	}
 	entries, err := h.svc.SaveCashflowIncomeMonth(c.Request.Context(), owner, traceID(c), c.Param("month"), in)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"entries": entries})
+}
+
+func (h *Handler) saveCashflowExpenseMonth(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	var in service.CashflowExpenseMonthInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpx.Fail(c, errors.New(errors.CodeInvalidArgument, "请求参数格式错误"))
+		return
+	}
+	entries, err := h.svc.SaveCashflowExpenseMonth(c.Request.Context(), owner, traceID(c), c.Param("month"), in)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

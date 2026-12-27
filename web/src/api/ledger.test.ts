@@ -37,6 +37,7 @@ import {
   renameMember,
   reorderCashflowItems,
   requestDeletion,
+  saveCashflowExpenseMonth,
   saveCashflowIncomeMonth,
   updateCashflowEntry,
   updateCashflowItem,
@@ -426,6 +427,20 @@ describe('年度现金流接口', () => {
     ).resolves.toEqual([incomeEntry])
     expect(httpPut).toHaveBeenCalledWith('/ledger/cashflow/months/2026-03/income', {
       items: [{ item_id: 7, amount_cents: 250_000 }],
+    })
+
+    const expenseMonthEntry = {
+      ...incomeEntry,
+      id: 8,
+      direction: 'expense' as const,
+      amount_cents: 0,
+    }
+    httpPut.mockResolvedValueOnce(ok({ entries: [expenseMonthEntry] }))
+    await expect(
+      saveCashflowExpenseMonth('2026-03', { items: [{ item_id: 7, amount_cents: 0 }] }),
+    ).resolves.toEqual([expenseMonthEntry])
+    expect(httpPut).toHaveBeenCalledWith('/ledger/cashflow/months/2026-03/expense', {
+      items: [{ item_id: 7, amount_cents: 0 }],
     })
 
     const expenseInput = { month: '2026-03', amount_cents: 12_000, note: '首笔' }
