@@ -72,27 +72,27 @@ describe('buildCashflowSankeyOption', () => {
       ),
     )
     const names = data.data.map((node) => node.name)
-    expect(names).toContain('预估收入')
-    expect(names).toContain('预估支出')
+    expect(names).toContain('收入')
+    expect(names).toContain('支出')
     expect(names).not.toContain('总收入')
     expect(names).not.toContain('年度流入')
 
-    // 支出侧两级：预估支出 → 分类。
-    expect(data.links.find((link) => link.source === '预估收入' && link.target === '预估支出')?.value).toBe(1_200_000)
-    expect(data.links.find((link) => link.source === '预估支出' && link.target === '房贷')?.value).toBe(1_200_000)
+    // 支出侧两级：支出 → 分类。
+    expect(data.links.find((link) => link.source === '收入' && link.target === '支出')?.value).toBe(1_200_000)
+    expect(data.links.find((link) => link.source === '支出' && link.target === '房贷')?.value).toBe(1_200_000)
 
-    // 结余由预估收入直接引出，落在最右列（depth 3）并用斜纹填充。
+    // 结余由收入直接引出，落在最右列（depth 3）并用斜纹填充。
     const balance = data.data.find((node) => node.name === '年度结余')
     expect(balance?.value).toBe(800_000)
     expect(balance?.depth).toBe(3)
     expect(balance?.itemStyle.decal).toBeTruthy()
-    expect(data.links.find((link) => link.source === '预估收入' && link.target === '年度结余')?.value).toBe(800_000)
+    expect(data.links.find((link) => link.source === '收入' && link.target === '年度结余')?.value).toBe(800_000)
 
     // 顶部两个总额分别展示名称与金额，不再合并成一个总量。
-    expect(data.data.find((node) => node.name === '预估收入')?.display).toBe('预估收入\n20,000元')
-    expect(data.data.find((node) => node.name === '预估支出')?.display).toBe('预估支出\n12,000元')
-    expect(data.data.find((node) => node.name === '预估收入')?.label.position).toBe('top')
-    expect(data.data.find((node) => node.name === '预估支出')?.label.position).toBe('top')
+    expect(data.data.find((node) => node.name === '收入')?.display).toBe('收入\n20,000元')
+    expect(data.data.find((node) => node.name === '支出')?.display).toBe('支出\n12,000元')
+    expect(data.data.find((node) => node.name === '收入')?.label.position).toBe('top')
+    expect(data.data.find((node) => node.name === '支出')?.label.position).toBe('top')
     expect(data.data.find((node) => node.name === '年度结余')?.display).toBe('年度结余  8,000元')
   })
 
@@ -108,10 +108,10 @@ describe('buildCashflowSankeyOption', () => {
     )
     const names = data.data.map((node) => node.name)
     expect(names).toContain('储蓄补足')
-    expect(names).toContain('预估支出')
+    expect(names).toContain('支出')
     expect(names.some((name) => name.includes('年度结余'))).toBe(false)
-    expect(data.links.find((link) => link.source === '储蓄补足' && link.target === '预估支出')?.value).toBe(1_500_000)
-    expect(data.links.find((link) => link.source === '预估收入' && link.target === '预估支出')?.value).toBe(1_000_000)
+    expect(data.links.find((link) => link.source === '储蓄补足' && link.target === '支出')?.value).toBe(1_500_000)
+    expect(data.links.find((link) => link.source === '收入' && link.target === '支出')?.value).toBe(1_000_000)
   })
 
   it('按子类聚合支出，且同名项目补序号避免节点合并', () => {
@@ -132,7 +132,7 @@ describe('buildCashflowSankeyOption', () => {
     // 同子类两笔房贷合并成一个分类节点。
     const mortgageNode = data.data.find((node) => node.name === '房贷')
     expect(mortgageNode?.value).toBe(1_500_000)
-    expect(data.links.find((link) => link.source === '预估支出' && link.target === '房贷')).toBeTruthy()
+    expect(data.links.find((link) => link.source === '支出' && link.target === '房贷')).toBeTruthy()
   })
 
   it('自定义支出按项目名独立成组，改名后显示新名称且互不合并', () => {
@@ -165,8 +165,8 @@ describe('buildCashflowSankeyOption', () => {
     expect(names).toContain('提前还贷')
     expect(names).toContain('旅行')
     expect(names).not.toContain('自定义支出')
-    expect(data.links.find((link) => link.source === '预估支出' && link.target === '提前还贷')?.value).toBe(1_200_000)
-    expect(data.links.find((link) => link.source === '预估支出' && link.target === '旅行')?.value).toBe(800_000)
+    expect(data.links.find((link) => link.source === '支出' && link.target === '提前还贷')?.value).toBe(1_200_000)
+    expect(data.links.find((link) => link.source === '支出' && link.target === '旅行')?.value).toBe(800_000)
   })
 
   it('比例模式按流入总额展示百分比，隐藏模式只保留名称', () => {
@@ -176,11 +176,11 @@ describe('buildCashflowSankeyOption', () => {
     ]
     const ratio = series(buildCashflowSankeyOption(summary(3_000_000, 1_000_000, items), 'ratio'))
     expect(ratio.data.find((node) => node.name === '工资')?.display).toContain('100.00%')
-    expect(ratio.data.find((node) => node.name === '预估收入')?.display).toBe('预估收入\n100.00%')
+    expect(ratio.data.find((node) => node.name === '收入')?.display).toBe('收入\n100.00%')
 
     const hidden = series(buildCashflowSankeyOption(summary(3_000_000, 1_000_000, items), 'hidden'))
     expect(hidden.data.find((node) => node.name === '工资')?.display).toBe('工资')
-    expect(hidden.data.find((node) => node.name === '预估收入')?.display).toBe('预估收入')
+    expect(hidden.data.find((node) => node.name === '收入')?.display).toBe('收入')
   })
 
   it('只有支出没有收入时，缺口由储蓄补足承接，支出仍分两级展开', () => {
@@ -193,17 +193,17 @@ describe('buildCashflowSankeyOption', () => {
       ),
     )
     const names = data.data.map((node) => node.name)
-    expect(names).toContain('预估支出')
+    expect(names).toContain('支出')
     expect(names).toContain('储蓄补足')
-    expect(data.links.find((link) => link.source === '预估收入')).toBeUndefined()
+    expect(data.links.find((link) => link.source === '收入')).toBeUndefined()
     expect(data.links.find((link) => link.source === '储蓄补足')?.value).toBe(500_000)
-    expect(data.links.find((link) => link.source === '预估支出' && link.target === '保费')?.value).toBe(500_000)
+    expect(data.links.find((link) => link.source === '支出' && link.target === '保费')?.value).toBe(500_000)
   })
 
   it('无数据时只有收入总额节点', () => {
     const data = series(buildCashflowSankeyOption(summary(0, 0, []), 'amount'))
     expect(data.data).toHaveLength(1)
-    expect(data.data[0].name).toBe('预估收入')
+    expect(data.data[0].name).toBe('收入')
     expect(data.links).toHaveLength(0)
   })
 })

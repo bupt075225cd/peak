@@ -6,11 +6,11 @@ import type { CompositionMode } from './ledgerChartOptions'
 // 年度现金流桑基图，版式对齐产品参考图：
 //
 //   收入项 ─┐
-//           ├→ 预估收入 ─┬→ 预估支出 ─→ 支出分类（两级：总额 → 分类）
-//   储蓄补足 ┘            └────────────→ 年度结余（最右侧斜纹条）
+//           ├→ 收入 ─┬→ 支出 ─→ 支出分类（两级：总额 → 分类）
+//   储蓄补足 ┘       └────────────→ 年度结余（最右侧斜纹条）
 //
-// 「预估收入」「预估支出」各自标注在节点上方，不再合并成一个总量；
-// 结余从预估收入直接引到最右侧，用斜纹条收口，与参考图一致。
+// 「收入」「支出」各自标注在节点上方，不再合并成一个总量；
+// 结余从收入直接引到最右侧，用斜纹条收口，与参考图一致。
 // 支出大于收入时不画负值流带（桑基不支持负值），左侧多出「储蓄补足」来源补平缺口。
 
 const INCOME_BAR = '#4FAFC9'
@@ -38,7 +38,7 @@ const BALANCE_DECAL = {
   color: '#3E9E7E',
 }
 
-// 列位固定：收入项 → 预估收入 → 预估支出 → 分类 / 结余。
+// 列位固定：收入项 → 收入 → 支出 → 分类 / 结余。
 const DEPTH_SOURCE = 0
 const DEPTH_INCOME = 1
 const DEPTH_EXPENSE = 2
@@ -119,7 +119,7 @@ function formatFlow(cents: number): string {
 export interface CashflowTrendPoint {
   /** 月份 YYYY-MM */
   month: string
-  /** 当月预估收入（分）；null 表示无数据。 */
+  /** 当月收入（分）；优先实际记录，未记录时按预算兜底；null 表示无数据。 */
   incomeCents: number | null
   /** 当月固定支出项预算总和（分）；null 表示无数据。 */
   fixedExpenseCents: number | null
@@ -377,8 +377,8 @@ export function buildCashflowDonutOption(budgetCents: number, spentCents: number
     return name
   }
 
-  const INCOME_TOTAL = uniqueName('预估收入')
-  const EXPENSE_TOTAL = expenseTotal > 0 ? uniqueName('预估支出') : ''
+  const INCOME_TOTAL = uniqueName('收入')
+  const EXPENSE_TOTAL = expenseTotal > 0 ? uniqueName('支出') : ''
   const BALANCE = balance > 0 ? uniqueName('年度结余') : ''
   const DEFICIT = deficit > 0 ? uniqueName('储蓄补足') : ''
 
@@ -451,7 +451,7 @@ export function buildCashflowDonutOption(budgetCents: number, spentCents: number
     )
   }
 
-  // 第二级：预估收入（顶部单独标注，不再与支出合并成一个总量）。
+  // 第二级：收入（顶部单独标注，不再与支出合并成一个总量）。
   addNode(
     INCOME_TOTAL,
     stacked(INCOME_TOTAL, incomeTotal),
@@ -461,7 +461,7 @@ export function buildCashflowDonutOption(budgetCents: number, spentCents: number
     totalLabel(INCOME_LABEL),
   )
 
-  // 第三级：预估支出（支出侧的第一级）。
+  // 第三级：支出（支出侧的第一级）。
   if (EXPENSE_TOTAL) {
     addNode(
       EXPENSE_TOTAL,
@@ -490,7 +490,7 @@ export function buildCashflowDonutOption(budgetCents: number, spentCents: number
     }
   }
 
-  // 第四级：支出分类（支出侧的第二级），挂在预估支出之后。
+  // 第四级：支出分类（支出侧的第二级），挂在支出之后。
   if (EXPENSE_TOTAL) {
     for (const group of expenseGroups) {
       const name = uniqueName(group.label)
@@ -504,7 +504,7 @@ export function buildCashflowDonutOption(budgetCents: number, spentCents: number
     }
   }
 
-  // 结余直接由预估收入引出，落到最右侧的斜纹条上（参考图样式）。
+  // 结余直接由收入引出，落到最右侧的斜纹条上（参考图样式）。
   if (BALANCE) {
     addNode(
       BALANCE,

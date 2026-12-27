@@ -99,7 +99,10 @@ const EMPTY_PLANNED: CashflowPlanned = {
 }
 
 const consentGate = computed(() => !!meta.value && consentRequired.value)
-const planned = computed(() => summary.value?.planned ?? EMPTY_PLANNED)
+const combinedSummary = computed(() =>
+  summary.value ? combineCashflowSummary(summary.value) : null,
+)
+const combined = computed(() => combinedSummary.value?.planned ?? EMPTY_PLANNED)
 const months = computed(() => summary.value?.months ?? [])
 const entries = computed(() => summary.value?.entries ?? [])
 const items = computed(() => summary.value?.items ?? [])
@@ -141,6 +144,137 @@ function splitAnnualCents(annual: number): number[] {
   const out = Array.from({ length: 12 }, () => base)
   out[11] += annual % 12
   return out
+}
+
+/** 将某月预算按项目年度预算占比分摊到项目，余数按小数部分从大到小补齐。 */
+function allocateMonthlyBudget(items: CashflowItem[], total: number): number[] {
+  const weights = items.map((item) => Math.max(item.annual_cents, 0))
+  const weightSum = weights.reduce((sum, value) => sum + value, 0)
+  if (total <= 0 || weightSum <= 0) return items.map(() => 0)
+  const raw = weights.map((weight) => (total * weight) / weightSum)
+  const result = raw.map((value) => Math.floor(value))
+  let remainder = total - result.reduce((sum, value) => sum + value, 0)
+  if (remainder <= 0) return result
+  const order = raw
+    .map((value, index) => ({ index, fraction: value - Math.floor(value) }))
+    .sort((a, b) => b.fraction - a.fraction || a.index - b.index)
+  let cursor = 0
+  while (remainder > 0 && order.length > 0) {
+    result[order[cursor % order.length].index] += 1
+    remainder -= 1
+    cursor += 1
+  }
+  return result
+}
+
+/** 预算兜底 + 已记录月份实际值：
+ * 每月按收支方向优先采用实际记录合计，未记录月份回退到预算均摊；
+ * 被动收入、固定支出沿用趋势图的分项口径，项目年度金额按同一口径折算，
+ * 确保桑基图来源/分类与总额一致。 */
+function combineCashflowSummary(data: CashflowSummary): CashflowSummary {
+  const incomeItems = data.items.filter((item) => item.direction === 'income')
+  const expenseItems = data.items.filter((item) => item.direction === 'expense')
+  const passiveItems = incomeItems.filter((item) => item.is_passive)
+  const itemById = new Map(data.items.map((item) => [item.id, item]))
+
+  const add = (map: Map<string, number>, key: string, value: number) => {
+    map.set(key, (map.get(key) ?? 0) + value)
+  }
+  const recordedIncome = new Map<string, number>()
+  const recordedExpense = new Map<string, number>()
+  const recordedFixed = new Map<string, number>()
+  const recordedPassive = new Map<string, number>()
+  const recordedByItem = new Map<string, number>()
+  for (const entry of data.entries) {
+    add(recordedByItem, `${entry.item_id}|${entry.month}`, entry.amount_cents)
+    const item = itemById.get(entry.item_id)
+    if (entry.direction === 'income') {
+      add(recordedIncome, entry.month, entry.amount_cents)
+      if (item?.is_passive) add(recordedPassive, entry.month, entry.amount_cents)
+      continue
+    }
+    add(recordedExpense, entry.month, entry.amount_cents)
+    if (item?.expense_type === 'stable') add(recordedFixed, entry.month, entry.amount_cents)
+  }
+
+  const incomeByMonth = splitAnnualCents(data.planned.income_cents)
+  const expenseByMonth = splitAnnualCents(data.planned.expense_cents)
+  const fixedByMonth = splitAnnualCents(data.planned.stable_expense_cents)
+  const passiveByMonth = splitAnnualCents(
+    passiveItems.reduce((sum, item) => sum + item.annual_cents, 0),
+  )
+  const fallbackMonths = Array.from({ length: 12 }, (_, index) => ({
+    month: `${data.year}-${String(index + 1).padStart(2, '0')}`,
+    planned_income_cents: incomeByMonth[index] ?? 0,
+    planned_expense_cents: expenseByMonth[index] ?? 0,
+  }))
+  const monthRows = data.months.length > 0 ? data.months : fallbackMonths
+  const effectiveByItem = new Map<number, number>(data.items.map((item) => [item.id, 0]))
+
+  let income = 0
+  let expense = 0
+  let passive = 0
+  let fixed = 0
+  for (const [index, month] of monthRows.entries()) {
+    const incomeRecorded = recordedIncome.has(month.month)
+    const expenseRecorded = recordedExpense.has(month.month)
+    const monthIncome = incomeRecorded
+      ? (recordedIncome.get(month.month) ?? 0)
+      : incomeItems.length > 0
+        ? (month.planned_income_cents ?? incomeByMonth[index] ?? 0)
+        : 0
+    const monthExpense = expenseRecorded
+      ? (recordedExpense.get(month.month) ?? 0)
+      : expenseItems.length > 0
+        ? (month.planned_expense_cents ?? expenseByMonth[index] ?? 0)
+        : 0
+    income += monthIncome
+    expense += monthExpense
+    passive += recordedPassive.get(month.month) ?? passiveByMonth[index] ?? 0
+    fixed += recordedFixed.get(month.month) ?? fixedByMonth[index] ?? 0
+
+    const addEffectiveItems = (
+      directionItems: CashflowItem[],
+      recorded: boolean,
+      total: number,
+    ) => {
+      if (directionItems.length === 0) return
+      if (recorded) {
+        for (const item of directionItems) {
+          const amount = recordedByItem.get(`${item.id}|${month.month}`) ?? 0
+          effectiveByItem.set(item.id, (effectiveByItem.get(item.id) ?? 0) + amount)
+        }
+        return
+      }
+      const budgets = allocateMonthlyBudget(directionItems, total)
+      directionItems.forEach((item, itemIndex) => {
+        effectiveByItem.set(
+          item.id,
+          (effectiveByItem.get(item.id) ?? 0) + (budgets[itemIndex] ?? 0),
+        )
+      })
+    }
+    addEffectiveItems(incomeItems, incomeRecorded, monthIncome)
+    addEffectiveItems(expenseItems, expenseRecorded, monthExpense)
+  }
+
+  const balance = income - expense
+  return {
+    ...data,
+    items: data.items.map((item) => ({
+      ...item,
+      annual_cents: effectiveByItem.get(item.id) ?? 0,
+    })),
+    planned: {
+      income_cents: income,
+      expense_cents: expense,
+      balance_cents: balance,
+      balance_rate: income > 0 ? balance / income : null,
+      passive_income_cents: passive,
+      stable_expense_cents: fixed,
+      financial_freedom: fixed > 0 ? passive / fixed : null,
+    },
+  }
 }
 
 /** 将某年度的月度汇总展开为趋势点（各月收入、固定支出、房贷与被动收入）。
@@ -292,10 +426,10 @@ async function downloadChart() {
       beforeWatermark: (dataUrl) =>
         composeCashflowImage(dataUrl, {
           year: year.value,
-          incomeCents: planned.value.income_cents,
-          expenseCents: planned.value.expense_cents,
-          balanceRate: planned.value.balance_rate,
-          financialFreedom: planned.value.financial_freedom,
+          incomeCents: combined.value.income_cents,
+          expenseCents: combined.value.expense_cents,
+          balanceRate: combined.value.balance_rate,
+          financialFreedom: combined.value.financial_freedom,
           hidden: hidden.value,
         }),
     })
@@ -558,31 +692,31 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
         <section class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-test="cashflow-metrics">
           <div class="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             <div class="flex items-start justify-between gap-2">
-              <p class="text-xs text-ink-soft">预估收入</p>
+              <p class="text-xs text-ink-soft">收入</p>
               <MetricHelp
                 test-key="cashflow-income"
-                label="预估收入"
+                label="收入"
                 formula=""
-                :desc="`其中被动收入 ${flowMoney(planned.passive_income_cents)}`"
+                :desc="`其中被动收入 ${flowMoney(combined.passive_income_cents)}`"
               />
             </div>
             <p class="mt-2 text-2xl font-semibold tracking-tight text-ledger-down" data-test="cashflow-metric-income">
-              {{ flowMoney(planned.income_cents) }}
+              {{ flowMoney(combined.income_cents) }}
             </p>
           </div>
           <div class="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             <div class="flex items-start justify-between gap-2">
-              <p class="text-xs text-ink-soft">预估支出</p>
+              <p class="text-xs text-ink-soft">支出</p>
               <MetricHelp
                 test-key="cashflow-expense"
-                label="预估支出"
+                label="支出"
                 formula=""
-                :desc="`其中固定支出 ${flowMoney(planned.stable_expense_cents)}`"
+                :desc="`其中固定支出 ${flowMoney(combined.stable_expense_cents)}`"
                 align="right"
               />
             </div>
             <p class="mt-2 text-2xl font-semibold tracking-tight text-ledger-up" data-test="cashflow-metric-expense">
-              {{ flowMoney(planned.expense_cents) }}
+              {{ flowMoney(combined.expense_cents) }}
             </p>
           </div>
           <div class="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
@@ -591,11 +725,11 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
               <MetricHelp
                 test-key="cashflow-balance"
                 label="结余率"
-                formula="（预估收入 − 预估支出）÷ 预估收入"
+                formula="（收入 − 支出）÷ 收入"
                 desc=""
               />
             </div>
-            <p class="mt-2 text-xl font-semibold text-ink" data-test="cashflow-ratio-balance">{{ ratioText(planned.balance_rate) }}</p>
+            <p class="mt-2 text-xl font-semibold text-ink" data-test="cashflow-ratio-balance">{{ ratioText(combined.balance_rate) }}</p>
           </div>
           <div class="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             <div class="flex items-start justify-between gap-2">
@@ -603,12 +737,12 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
               <MetricHelp
                 test-key="cashflow-freedom"
                 label="财务自由度"
-                :formula="`被动收入 ${flowMoney(planned.passive_income_cents)} ÷ 固定支出 ${flowMoney(planned.stable_expense_cents)}`"
+                :formula="`被动收入 ${flowMoney(combined.passive_income_cents)} ÷ 固定支出 ${flowMoney(combined.stable_expense_cents)}`"
                 desc=""
                 align="right"
               />
             </div>
-            <p class="mt-2 text-xl font-semibold text-ink" data-test="cashflow-ratio-freedom">{{ ratioText(planned.financial_freedom) }}</p>
+            <p class="mt-2 text-xl font-semibold text-ink" data-test="cashflow-ratio-freedom">{{ ratioText(combined.financial_freedom) }}</p>
           </div>
         </section>
 
@@ -666,9 +800,9 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
             :class="sankeyFullscreen ? 'flex min-h-0 flex-1 flex-col' : ''"
           >
             <CashflowSankey
-              v-if="summary"
+              v-if="combinedSummary"
               ref="chartRef"
-              :summary="summary"
+              :summary="combinedSummary"
               :mode="mode"
               :loading="loading"
               :fullscreen="sankeyFullscreen"
@@ -704,7 +838,7 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
           <section class="mt-8" data-test="cashflow-income-tracking">
             <div class="flex flex-wrap items-end justify-between gap-2">
               <h2 class="text-lg font-semibold tracking-tight text-ink">收入追踪</h2>
-              <p class="text-xs text-ink-faint">{{ year }} 年度收入 {{ flowMoney(planned.income_cents) }}</p>
+              <p class="text-xs text-ink-faint">{{ year }} 年度收入 {{ flowMoney(combined.income_cents) }}</p>
             </div>
 
             <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
@@ -741,7 +875,7 @@ async function submitExpenseRecord(payload: { month: string; amount_cents: numbe
           <section class="mt-8" data-test="cashflow-expense-tracking">
             <div class="flex flex-wrap items-end justify-between gap-2">
               <h2 class="text-lg font-semibold tracking-tight text-ink">支出预算追踪</h2>
-              <p class="text-xs text-ink-faint">{{ year }} 年度支出 {{ flowMoney(planned.expense_cents) }}</p>
+              <p class="text-xs text-ink-faint">{{ year }} 年度支出 {{ flowMoney(combined.expense_cents) }}</p>
             </div>
 
             <div class="mt-3 space-y-3">

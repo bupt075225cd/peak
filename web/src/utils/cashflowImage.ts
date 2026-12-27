@@ -1,5 +1,5 @@
 // 年度现金流图导出：把顶部四项指标摘要与桑基图合成一张图片，
-// 使下载结果包含页面上的预估收入、预估支出、结余率与财务自由度。
+// 使下载结果包含页面上的收入、支出、结余率与财务自由度。
 import { formatPercent, formatYuan, MONEY_MASK } from './money'
 import { loadImage } from './watermark'
 
@@ -29,12 +29,12 @@ function rateText(value: number | null): string {
 function metricsOf(data: CashflowImageData): Metric[] {
   return [
     {
-      label: '预估收入',
+      label: '收入',
       value: data.hidden ? MONEY_MASK : formatYuan(data.incomeCents),
       color: '#3E9E7E',
     },
     {
-      label: '预估支出',
+      label: '支出',
       value: data.hidden ? MONEY_MASK : formatYuan(data.expenseCents),
       color: '#D95C4A',
     },

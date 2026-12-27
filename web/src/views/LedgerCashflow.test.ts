@@ -273,15 +273,26 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(yearOptions.some((option) => option.text() === '2018 年')).toBe(false)
     expect(wrapper.find('[data-test="metric-help-cashflow-income"]').text()).toContain('其中被动收入')
     expect(wrapper.find('[data-test="metric-help-cashflow-expense"]').text()).toContain('其中固定支出')
-    expect(wrapper.find('[data-test="metric-help-cashflow-balance"]').text()).toContain('（预估收入 − 预估支出）÷ 预估收入')
+    expect(wrapper.find('[data-test="metric-help-cashflow-balance"]').text()).toContain('（收入 − 支出）÷ 收入')
     expect(wrapper.find('[data-test="metric-help-cashflow-freedom"]').text()).toContain('被动收入')
     expect(wrapper.find('[data-test="metric-help-cashflow-freedom"]').text()).toContain('固定支出')
-    expect(wrapper.find('[data-test="cashflow-metric-income"]').text()).toBe('60,000.00元')
-    expect(wrapper.find('[data-test="cashflow-metric-expense"]').text()).toBe('60,000.00元')
+    // 已记录月份采用实际值，其余月份用预算兜底：
+    // 收入 = 200,000 + 11 × 500,000；支出 = 480,000 + 11 × 500,000。
+    expect(wrapper.find('[data-test="cashflow-metric-income"]').text()).toBe('57,000.00元')
+    expect(wrapper.find('[data-test="cashflow-metric-expense"]').text()).toBe('59,800.00元')
     // 顶部不再展示年度结余卡片。
     expect(wrapper.find('[data-test="cashflow-metric-balance"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="cashflow-ratio-balance"]').text()).toBe('0.00%')
-    expect(wrapper.find('[data-test="cashflow-ratio-freedom"]').text()).toBe('60.00%')
+    expect(wrapper.find('[data-test="cashflow-ratio-balance"]').text()).toBe('-4.91%')
+    // 被动收入 3,600,000 ÷ 固定支出 (480,000 + 11 × 500,000)。
+    expect(wrapper.find('[data-test="cashflow-ratio-freedom"]').text()).toBe('60.20%')
+    expect(wrapper.find('[data-test="cashflow-income-tracking"]').text()).toContain('年度收入 57,000.00元')
+    expect(wrapper.find('[data-test="cashflow-expense-tracking"]').text()).toContain('年度支出 59,800.00元')
+    expect(wrapper.findComponent(CashflowSankey).props('summary').planned).toMatchObject({
+      income_cents: 5_700_000,
+      expense_cents: 5_980_000,
+      passive_income_cents: 3_600_000,
+      stable_expense_cents: 5_980_000,
+    })
     expect(wrapper.find('[data-test="cashflow-sankey"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="cashflow-chart-title"]').text()).toBe(`${year} 年度现金流`)
     expect(wrapper.find('[data-test="cashflow-setup-link"]').attributes('href')).toBe(
