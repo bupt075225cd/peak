@@ -8,6 +8,7 @@ import {
   formatMonthLabel,
   formatPercent,
   formatWan,
+  formatYuan,
   maskMoney,
   MONEY_MASK,
   parseAmountToCents,
@@ -33,6 +34,16 @@ describe('formatWan', () => {
   it('以万为单位保留两位', () => {
     expect(formatWan(588_290_000)).toBe('588.29万')
     expect(formatWan(0)).toBe('0.00万')
+  })
+})
+
+describe('formatYuan', () => {
+  it('统一以元为单位，千分位 + 两位小数', () => {
+    expect(formatYuan(0)).toBe('0.00元')
+    expect(formatYuan(800_000)).toBe('8,000.00元')
+    expect(formatYuan(1_200_000)).toBe('12,000.00元')
+    expect(formatYuan(588_290_000)).toBe('5,882,900.00元')
+    expect(formatYuan(-123_456)).toBe('-1,234.56元')
   })
 })
 

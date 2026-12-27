@@ -89,11 +89,11 @@ describe('buildCashflowSankeyOption', () => {
     expect(data.links.find((link) => link.source === '预估收入' && link.target === '年度结余')?.value).toBe(800_000)
 
     // 顶部两个总额分别展示名称与金额，不再合并成一个总量。
-    expect(data.data.find((node) => node.name === '预估收入')?.display).toBe('预估收入\n2.00万')
-    expect(data.data.find((node) => node.name === '预估支出')?.display).toBe('预估支出\n1.20万')
+    expect(data.data.find((node) => node.name === '预估收入')?.display).toBe('预估收入\n20,000元')
+    expect(data.data.find((node) => node.name === '预估支出')?.display).toBe('预估支出\n12,000元')
     expect(data.data.find((node) => node.name === '预估收入')?.label.position).toBe('top')
     expect(data.data.find((node) => node.name === '预估支出')?.label.position).toBe('top')
-    expect(data.data.find((node) => node.name === '年度结余')?.display).toBe('年度结余  8000元')
+    expect(data.data.find((node) => node.name === '年度结余')?.display).toBe('年度结余  8,000元')
   })
 
   it('支出大于收入时以「储蓄补足」补平，避免负值流带', () => {

@@ -35,6 +35,11 @@ export function formatCashflowAmount(cents: number): string {
   return `${formatCents(rounded)}元`
 }
 
+/** 以「元」为单位展示（千分位 + 两位小数）：1200000 → "12,000.00元"。 */
+export function formatYuan(cents: number): string {
+  return `${formatCents(cents)}元`
+}
+
 /** 隐藏态统一占位符。 */
 export const MONEY_MASK = '••••••'
 

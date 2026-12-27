@@ -175,10 +175,10 @@ beforeEach(() => {
 describe('LedgerCashflowSetup.vue 设置页', () => {
   it('默认展示收入预估、合计与项目列表', async () => {
     const wrapper = await mountView()
-    expect(wrapper.find('[data-test="cashflow-setup-total"]').text()).toContain('3.60万')
+    expect(wrapper.find('[data-test="cashflow-setup-total"]').text()).toContain('36,000.00元')
     expect(wrapper.find('[data-test="cashflow-item-1"]').text()).toContain('工资')
     expect(wrapper.find('[data-test="cashflow-item-1"]').text()).toContain('每年')
-    expect(wrapper.find('[data-test="cashflow-item-1"]').text()).toContain('2.40万')
+    expect(wrapper.find('[data-test="cashflow-item-1"]').text()).toContain('24,000.00元')
     expect(wrapper.find('[data-test="cashflow-item-3"]').exists()).toBe(false)
   })
 
@@ -197,7 +197,7 @@ describe('LedgerCashflowSetup.vue 设置页', () => {
     const wrapper = await mountView()
     await wrapper.find('[data-test="cashflow-setup-tab-expense"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-test="cashflow-setup-total"]').text()).toContain('6.00万')
+    expect(wrapper.find('[data-test="cashflow-setup-total"]').text()).toContain('60,000.00元')
     expect(wrapper.find('[data-test="cashflow-item-3"]').text()).toContain('固定支出')
     expect(wrapper.find('[data-test="cashflow-add-mortgage"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="cashflow-add-salary"]').exists()).toBe(false)
@@ -231,7 +231,7 @@ describe('LedgerCashflowSetup.vue 设置页', () => {
     expect((wrapper.find('[data-test="cashflow-item-name"]').element as HTMLInputElement).value).toBe('房贷')
     await wrapper.find('[data-test="cashflow-item-amount"]').setValue('5000')
     await flushPromises()
-    expect(wrapper.find('[data-test="cashflow-item-annual"]').text()).toContain('6.00万')
+    expect(wrapper.find('[data-test="cashflow-item-annual"]').text()).toContain('60,000.00元')
 
     await wrapper.find('[data-test="cashflow-item-submit"]').trigger('click')
     await flushPromises()

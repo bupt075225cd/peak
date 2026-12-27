@@ -170,7 +170,7 @@ const emit = defineEmits<{
   (e: 'edit-record', record: CashflowEntry): void
 }>()
 
-const { flowMoney, mask } = useLedgerPrivacy()
+const { mask } = useLedgerPrivacy()
 
 const PERIODS: { key: Period; label: string }[] = [
   { key: 'month', label: '月' },
@@ -231,10 +231,9 @@ const budgetTitle = computed(() => {
   return `${props.year} 年预算`
 })
 
-/** 月度标签页固定按「元」展示，年度标签页沿用元/万自适应口径。 */
+/** 年度/月度标签页金额统一以「元」展示。 */
 function displayMoney(cents: number): string {
-  if (period.value === 'month') return mask(`${formatCents(cents)}元`)
-  return flowMoney(cents)
+  return mask(`${formatCents(cents)}元`)
 }
 
 interface RecordGroup {

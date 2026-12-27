@@ -276,8 +276,8 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(wrapper.find('[data-test="metric-help-cashflow-balance"]').text()).toContain('（预估收入 − 预估支出）÷ 预估收入')
     expect(wrapper.find('[data-test="metric-help-cashflow-freedom"]').text()).toContain('被动收入')
     expect(wrapper.find('[data-test="metric-help-cashflow-freedom"]').text()).toContain('固定支出')
-    expect(wrapper.find('[data-test="cashflow-metric-income"]').text()).toBe('6.00万')
-    expect(wrapper.find('[data-test="cashflow-metric-expense"]').text()).toBe('6.00万')
+    expect(wrapper.find('[data-test="cashflow-metric-income"]').text()).toBe('60,000.00元')
+    expect(wrapper.find('[data-test="cashflow-metric-expense"]').text()).toBe('60,000.00元')
     // 顶部不再展示年度结余卡片。
     expect(wrapper.find('[data-test="cashflow-metric-balance"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="cashflow-ratio-balance"]').text()).toBe('0.00%')
@@ -392,7 +392,7 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(card.text()).toContain('年度支出')
     expect(card.text()).toContain('2,000.00元')
     expect(card.text()).toContain('年度剩余')
-    expect(card.text()).toContain('1.00万')
+    expect(card.text()).toContain('10,000.00元')
     expect(card.text()).not.toContain('年度预算')
   })
 
@@ -478,9 +478,9 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(sheet.exists()).toBe(true)
     expect(wrapper.find('[data-test="expense-sheet-name"]').text()).toBe('房贷')
     // 默认按年度展示。
-    expect(wrapper.find('[data-test="expense-sheet-budget-value"]').text()).toBe('6.00万')
+    expect(wrapper.find('[data-test="expense-sheet-budget-value"]').text()).toBe('60,000.00元')
     expect(wrapper.find('[data-test="expense-sheet-spent"]').text()).toBe('4,800.00元')
-    expect(wrapper.find('[data-test="expense-sheet-remaining"]').text()).toBe('5.52万')
+    expect(wrapper.find('[data-test="expense-sheet-remaining"]').text()).toBe('55,200.00元')
     expect(wrapper.findAll('[data-test="expense-record-row"]')).toHaveLength(1)
     expect(sheet.text()).toContain('本月还款')
     // 弹层内保留圆环展示。
@@ -497,8 +497,8 @@ describe('LedgerCashflow.vue 追踪页', () => {
 
     await wrapper.find('[data-test="expense-period-year"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-test="expense-sheet-budget-value"]').text()).toBe('6.00万')
-    expect(wrapper.find('[data-test="expense-sheet-remaining"]').text()).toBe('5.52万')
+    expect(wrapper.find('[data-test="expense-sheet-budget-value"]').text()).toBe('60,000.00元')
+    expect(wrapper.find('[data-test="expense-sheet-remaining"]').text()).toBe('55,200.00元')
   })
 
   it('支出项目弹层月度标签页金额统一按元展示', async () => {
@@ -517,8 +517,8 @@ describe('LedgerCashflow.vue 追踪页', () => {
     const wrapper = await mountView()
     await wrapper.find(`[data-test="cashflow-expense-item-${largeItem.id}"]`).trigger('click')
     await flushPromises()
-    // 年度标签页沿用元/万自适应。
-    expect(wrapper.find('[data-test="expense-sheet-budget-value"]').text()).toBe('21.84万')
+    // 年度标签页金额统一以「元」展示。
+    expect(wrapper.find('[data-test="expense-sheet-budget-value"]').text()).toBe('218,400.00元')
 
     await wrapper.find('[data-test="expense-period-month"]').trigger('click')
     await flushPromises()

@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useModalBehavior } from '../../composables/useModalBehavior'
 import { X } from 'lucide-vue-next'
-import { formatCashflowAmount, parseNonNegativeAmountToCents } from '../../utils/money'
+import { formatYuan, parseNonNegativeAmountToCents } from '../../utils/money'
 import type {
   CashflowDirection,
   CashflowExpenseType,
@@ -185,7 +185,7 @@ useModalBehavior({
         </div>
         <p class="mt-2 text-xs text-ink-faint" data-test="cashflow-item-annual">
           {{ direction === 'income' ? '年度收入' : '年度支出' }}金额为
-          {{ amountValid ? formatCashflowAmount(annualCents) : '—' }}
+          {{ amountValid ? formatYuan(annualCents) : '—' }}
         </p>
       </div>
 

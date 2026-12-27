@@ -58,8 +58,8 @@ describe('composeCashflowImage', () => {
     expect(ctx.drawImage).toHaveBeenCalledWith(expect.any(FakeImage), 0, expect.any(Number))
     const texts = ctx.fillText.mock.calls.map((call) => call[0])
     expect(texts).toContain('2026 年度现金流')
-    expect(texts).toContain('6.00万')
-    expect(texts).toContain('5.50万')
+    expect(texts).toContain('60,000.00元')
+    expect(texts).toContain('55,000.00元')
     expect(texts).toContain('8.33%')
     expect(texts).toContain('60.00%')
   })
@@ -73,7 +73,7 @@ describe('composeCashflowImage', () => {
 
     const texts = ctx.fillText.mock.calls.map((call) => call[0])
     expect(texts).toContain('••••••')
-    expect(texts.join(' ')).not.toContain('6.00万')
+    expect(texts.join(' ')).not.toContain('60,000.00元')
     expect(texts.join(' ')).not.toContain('8.33%')
   })
 

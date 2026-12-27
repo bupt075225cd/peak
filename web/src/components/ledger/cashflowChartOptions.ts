@@ -1,7 +1,6 @@
 import type { EChartsOption } from 'echarts'
 import type { CashflowItem, CashflowSummary } from '../../api/ledger'
-import { formatCents, formatPercent, formatWan, MONEY_MASK } from '../../utils/money'
-import { formatWanAxis } from '../../utils/returns'
+import { formatCents, formatPercent, MONEY_MASK } from '../../utils/money'
 import type { CompositionMode } from './ledgerChartOptions'
 
 // 年度现金流桑基图，版式对齐产品参考图：
@@ -110,9 +109,10 @@ function groupExpenses(items: CashflowItem[]): ExpenseGroup[] {
   return [...map.values()].sort((a, b) => b.value - a.value)
 }
 
-/** 不足 1 万元按「元」展示（8000元），达到 1 万元用「万」（1.20万）。 */
+/** 图表内金额统一以「元」展示：整数元省略小数位（1200000 → "12,000元"）。 */
 function formatFlow(cents: number): string {
-  return cents >= 1_000_000 ? formatWan(cents) : `${Math.round(cents / 100)}元`
+  const text = formatCents(cents)
+  return `${text.endsWith('.00') ? text.slice(0, -3) : text}元`
 }
 
 /** 月度趋势点：横轴为月份（YYYY-MM），金额单位为分。 */
@@ -261,7 +261,7 @@ export function buildCashflowTrendOption(
             typeof raw === 'number' && Number.isFinite(raw)
               ? hidden
                 ? MONEY_MASK
-                : `${formatCents(raw)} 元`
+                : formatFlow(raw)
               : '—'
           rows.push(
             `<div><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${item.color ?? '#64748B'};margin-right:6px"></span>${item.seriesName ?? ''} ${text}</div>`,
@@ -296,7 +296,7 @@ export function buildCashflowTrendOption(
     yAxis: {
       type: 'value',
       axisLabel: {
-        formatter: (value: number) => (hidden ? MONEY_MASK : formatWanAxis(value)),
+        formatter: (value: number) => (hidden ? MONEY_MASK : formatFlow(value)),
         color: '#64748B',
       },
       splitLine: { lineStyle: { color: '#EDF0F3' } },
@@ -530,8 +530,8 @@ export function buildCashflowDonutOption(budgetCents: number, spentCents: number
       formatter: (params: unknown) => {
         const data = params as { dataType?: string; name?: string; value?: number }
         if (mode === 'hidden') return data.name ?? ''
-        if (data.dataType === 'edge') return `${formatCents(data.value ?? 0)} 元`
-        return `${data.name ?? ''}  ${formatCents(data.value ?? 0)} 元`
+        if (data.dataType === 'edge') return formatFlow(data.value ?? 0)
+        return `${data.name ?? ''}  ${formatFlow(data.value ?? 0)}`
       },
     },
     series: [

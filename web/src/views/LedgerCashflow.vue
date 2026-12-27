@@ -29,10 +29,12 @@ import { useLedgerMeta } from '../composables/useLedgerMeta'
 import { isLedgerHidden, useLedgerPrivacy } from '../composables/useLedgerPrivacy'
 import { saveChartImage } from '../utils/chartDownload'
 import { composeCashflowImage } from '../utils/cashflowImage'
-import { formatPercent } from '../utils/money'
+import { formatPercent, formatYuan, MONEY_MASK } from '../utils/money'
 
 const { meta, accepting, error: metaError, consentRequired, load, accept } = useLedgerMeta()
-const { hidden, toggle: toggleHidden, flowMoney } = useLedgerPrivacy()
+const { hidden, toggle: toggleHidden } = useLedgerPrivacy()
+// 现金流页面金额统一以「元」展示（隐藏态仍显示占位符）。
+const flowMoney = (cents: number): string => (hidden.value ? MONEY_MASK : formatYuan(cents))
 
 const currentYear = String(new Date().getFullYear())
 const currentMonthNumber = new Date().getMonth() + 1

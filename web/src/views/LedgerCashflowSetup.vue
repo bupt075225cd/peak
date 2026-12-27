@@ -21,9 +21,12 @@ import {
 } from '../api/ledger'
 import { useLedgerMeta } from '../composables/useLedgerMeta'
 import { useLedgerPrivacy } from '../composables/useLedgerPrivacy'
+import { formatYuan, MONEY_MASK } from '../utils/money'
 
 const { meta, accepting, error: metaError, consentRequired, load, accept } = useLedgerMeta()
-const { flowMoney } = useLedgerPrivacy()
+const { hidden } = useLedgerPrivacy()
+// 现金流设置页金额同样统一以「元」展示（隐藏态仍显示占位符）。
+const flowMoney = (cents: number): string => (hidden.value ? MONEY_MASK : formatYuan(cents))
 
 const route = useRoute()
 const router = useRouter()
