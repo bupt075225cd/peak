@@ -182,11 +182,14 @@ describe('LedgerCashflowSetup.vue 设置页', () => {
     expect(wrapper.find('[data-test="cashflow-item-3"]').exists()).toBe(false)
   })
 
-  it('年份下拉包含下一年，切换后按该年度加载', async () => {
+  it('年份下拉包含 2019 年与下一年，切换后按该年度加载', async () => {
     const wrapper = await mountView()
     const nextYear = String(new Date().getFullYear() + 1)
     const options = wrapper.find('[data-test="cashflow-setup-year"]').findAll('option')
     expect(options.some((option) => option.text() === `${nextYear} 年`)).toBe(true)
+    expect(options.some((option) => option.text() === '2020 年')).toBe(true)
+    expect(options.some((option) => option.text() === '2019 年')).toBe(true)
+    expect(options.some((option) => option.text() === '2018 年')).toBe(false)
 
     await wrapper.find('[data-test="cashflow-setup-year"]').setValue(nextYear)
     await flushPromises()

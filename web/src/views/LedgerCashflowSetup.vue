@@ -31,10 +31,13 @@ const flowMoney = (cents: number): string => (hidden.value ? MONEY_MASK : format
 const route = useRoute()
 const router = useRouter()
 const currentYear = String(new Date().getFullYear())
+// 与现金流追踪页保持一致：从 2019 年起，包含下一年度以便提前编排来年预算。
+const FIRST_YEAR = 2019
 const year = ref(resolveYear(route.query.year))
 const years = computed(() => {
   const base = Number(currentYear)
-  const list = Array.from({ length: 7 }, (_, i) => String(base + 1 - i))
+  const list: string[] = []
+  for (let value = base + 1; value >= FIRST_YEAR; value -= 1) list.push(String(value))
   return list.includes(year.value) ? list : [year.value, ...list]
 })
 
