@@ -383,6 +383,10 @@ describe('LedgerCashflow.vue 追踪页', () => {
     const sheet = wrapper.find('[data-test="expense-month-sheet"]')
     expect(sheet.exists()).toBe(true)
     expect(sheet.text()).toContain(`${year} 年 ${currentMonthNumber} 月支出`)
+    // 支出项较多时列表区域单独滚动，提交按钮保持可见。
+    const body = wrapper.find('[data-test="expense-month-body"]')
+    expect(body.classes()).toContain('overflow-y-auto')
+    expect(body.find('[data-test="expense-month-submit"]').exists()).toBe(false)
     expect(
       (wrapper.find(`[data-test="expense-month-amount-${mortgageItem.id}"]`).element as HTMLInputElement).value,
     ).toBe('4800')

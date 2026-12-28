@@ -5,8 +5,8 @@
     data-test="expense-month-sheet"
     @click.self="emit('close')"
   >
-    <div class="w-full max-w-md rounded-t-3xl bg-white px-6 pb-8 pt-6 shadow-2xl sm:rounded-3xl outline-none" ref="panelRef" role="dialog" aria-modal="true" tabindex="-1">
-      <div class="relative flex items-center justify-center">
+    <div class="flex max-h-[92vh] w-full max-w-md flex-col rounded-t-3xl bg-white px-6 pb-6 pt-6 shadow-2xl sm:rounded-3xl outline-none" ref="panelRef" role="dialog" aria-modal="true" tabindex="-1">
+      <div class="relative flex shrink-0 items-center justify-center">
         <button
           type="button"
           class="absolute left-0 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-slate-100 text-ink transition-colors hover:bg-slate-200 cursor-pointer"
@@ -19,40 +19,44 @@
         <h2 class="text-base font-semibold text-ink">{{ monthLabel }}支出</h2>
       </div>
 
-      <p class="mt-6 text-xs text-ink-soft">总计</p>
-      <p class="mt-1 text-3xl font-semibold tracking-tight text-ink" data-test="expense-month-total">
-        {{ flowMoney(totalCents) }}
-      </p>
-
-      <div class="mt-5 space-y-2.5">
-        <label
-          v-for="item in expenseItems"
-          :key="item.id"
-          class="ledger-field flex items-center justify-between"
-        >
-          <span class="min-w-0 flex-1 truncate text-sm text-ink">{{ item.name }}</span>
-          <span class="flex items-center">
-            <input
-              v-model="amounts[item.id]"
-              inputmode="decimal"
-              placeholder="0"
-              class="w-28 bg-transparent text-right text-base text-ink outline-none placeholder:text-ink-faint"
-              :data-test="`expense-month-amount-${item.id}`"
-            />
-            <span class="ml-1 text-xs text-ink-faint">元</span>
-          </span>
-        </label>
+      <div class="mt-6 shrink-0">
+        <p class="text-xs text-ink-soft">总计</p>
+        <p class="mt-1 text-3xl font-semibold tracking-tight text-ink" data-test="expense-month-total">
+          {{ flowMoney(totalCents) }}
+        </p>
       </div>
 
-      <p class="mt-3 text-[11px] leading-relaxed text-ink-faint">
-        按月修正各支出项目的金额，保存后覆盖该月记录；金额为 0 也会按 0 元记录。
-      </p>
+      <div class="mt-5 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1" data-test="expense-month-body">
+        <div class="space-y-2.5">
+          <label
+            v-for="item in expenseItems"
+            :key="item.id"
+            class="ledger-field flex items-center justify-between"
+          >
+            <span class="min-w-0 flex-1 truncate text-sm text-ink">{{ item.name }}</span>
+            <span class="flex items-center">
+              <input
+                v-model="amounts[item.id]"
+                inputmode="decimal"
+                placeholder="0"
+                class="w-28 bg-transparent text-right text-base text-ink outline-none placeholder:text-ink-faint"
+                :data-test="`expense-month-amount-${item.id}`"
+              />
+              <span class="ml-1 text-xs text-ink-faint">元</span>
+            </span>
+          </label>
+        </div>
 
-      <p v-if="message" class="mt-3 text-xs text-ledger-up" data-test="expense-month-error">{{ message }}</p>
+        <p class="mt-3 text-[11px] leading-relaxed text-ink-faint">
+          按月修正各支出项目的金额，保存后覆盖该月记录；金额为 0 也会按 0 元记录。
+        </p>
+      </div>
+
+      <p v-if="message" class="mt-3 shrink-0 text-xs text-ledger-up" data-test="expense-month-error">{{ message }}</p>
 
       <button
         type="button"
-        class="mt-6 w-full rounded-full bg-ledger-ink py-3.5 text-base font-medium text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-ledger-disabled"
+        class="mt-6 w-full shrink-0 rounded-full bg-ledger-ink py-3.5 text-base font-medium text-white transition-colors hover:bg-ledger-ink-dark disabled:cursor-not-allowed disabled:bg-ledger-disabled"
         :disabled="saving || !hasItems"
         data-test="expense-month-submit"
         @click="submit"
