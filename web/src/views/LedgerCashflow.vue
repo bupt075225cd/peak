@@ -71,7 +71,7 @@ const activeIncomeMonth = ref('')
 const incomeSaving = ref(false)
 const incomeError = ref('')
 
-// ── 支出预算追踪：按月修正各支出项目 ──────────────────────
+// ── 支出追踪：按月修正各支出项目 ──────────────────────────
 const activeExpenseMonth = ref('')
 const expenseSaving = ref(false)
 const expenseError = ref('')
@@ -772,7 +772,7 @@ async function submitExpenseMonth(payload: { items: CashflowExpenseMonthItem[] }
 
           <section class="mt-8" data-test="cashflow-expense-tracking">
             <div class="flex flex-wrap items-end justify-between gap-2">
-              <h2 class="text-lg font-semibold tracking-tight text-ink">支出预算追踪</h2>
+              <h2 class="text-lg font-semibold tracking-tight text-ink">支出追踪</h2>
               <p class="text-xs text-ink-faint">{{ year }} 年度支出 {{ flowMoney(combined.expense_cents) }}</p>
             </div>
 

@@ -307,7 +307,7 @@ describe('LedgerCashflow.vue 追踪页', () => {
       currentExpenseCard.find(`[data-test="cashflow-expense-total-${currentMonth}"]`).text(),
     ).toBe('4,800.00元')
 
-    // 支出预算追踪之后展示现金流趋势。
+    // 支出追踪之后展示现金流趋势。
     const trend = wrapper.find('[data-test="cashflow-trend"]')
     expect(trend.exists()).toBe(true)
     expect(trend.text()).toContain('现金流趋势')
