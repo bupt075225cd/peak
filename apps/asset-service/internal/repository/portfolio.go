@@ -294,6 +294,25 @@ func (r *Repository) DeleteCashAdjustment(ctx context.Context, owner string, id 
 		Delete(&domain.LedgerCashAdjustment{}).Error
 }
 
+// ListShareAdjustments 按业务日升序读取份额调整。
+func (r *Repository) ListShareAdjustments(ctx context.Context, owner string) ([]domain.LedgerShareAdjustment, error) {
+	var rows []domain.LedgerShareAdjustment
+	err := r.db.WithContext(ctx).Where("owner_ref = ?", owner).
+		Order("adjust_date ASC, id ASC").Find(&rows).Error
+	return rows, err
+}
+
+// CreateShareAdjustment 新增份额调整。
+func (r *Repository) CreateShareAdjustment(ctx context.Context, row *domain.LedgerShareAdjustment) error {
+	return r.db.WithContext(ctx).Create(row).Error
+}
+
+// DeleteShareAdjustment 软删除份额调整。
+func (r *Repository) DeleteShareAdjustment(ctx context.Context, owner string, id uint64) error {
+	return r.db.WithContext(ctx).Where("owner_ref = ? AND id = ?", owner, id).
+		Delete(&domain.LedgerShareAdjustment{}).Error
+}
+
 // DeleteQuotesBefore 清理过期行情（保留缓存体积可控；公开数据，可随时重抓）。
 func (r *Repository) DeleteQuotesBefore(ctx context.Context, date string) error {
 	return r.db.WithContext(ctx).Where("trade_date < ?", date).Delete(&domain.MarketQuote{}).Error

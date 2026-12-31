@@ -160,6 +160,39 @@ func TestTencentFundFallbackAndPagination(t *testing.T) {
 	}
 }
 
+func TestTencentMoneyFundUsesUnitNAV(t *testing.T) {
+	cases := []struct {
+		name     string
+		fundType string
+		syType   string
+	}{
+		{name: "fund type 005", fundType: "005", syType: "每万份收益"},
+		{name: "sy type fallback", fundType: "", syType: "每万份收益"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/kline" {
+					_, _ = fmt.Fprint(w, `{"code":0,"data":{"sz001821":{"day":[]}}}`)
+					return
+				}
+				_, _ = fmt.Fprintf(w, `{"Data":{"LSJZList":[{"FSRQ":"2026-12-30","DWJZ":"0.3584","LJJZ":"1.2730"}],"FundType":%q,"SYType":%q},"TotalCount":1}`, tc.fundType, tc.syType)
+			}))
+			defer server.Close()
+
+			provider := NewTencent(Config{Endpoint: server.URL + "/kline", FundEndpoint: server.URL + "/fund", Timeout: time.Second})
+			quotes, err := provider.FetchDaily(context.Background(), []string{"001821"},
+				mustDate(t, "2026-12-01"), mustDate(t, "2026-12-31"))
+			if err != nil {
+				t.Fatalf("fetch: %v", err)
+			}
+			if len(quotes) != 1 || quotes[0].PriceScaled != 10_000 || quotes[0].TradeDate != "2026-12-30" {
+				t.Fatalf("quotes = %+v", quotes)
+			}
+		})
+	}
+}
+
 func TestTencentKlineWinsWithoutFundRequest(t *testing.T) {
 	fundCalls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

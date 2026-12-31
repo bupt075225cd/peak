@@ -37,6 +37,7 @@ func Migrate(db *gorm.DB) error {
 		&LedgerTrade{},
 		&LedgerCashAccount{},
 		&LedgerCashAdjustment{},
+		&LedgerShareAdjustment{},
 		&LedgerAuditLog{},
 		&LedgerAuditHead{},
 		&LedgerConsent{},

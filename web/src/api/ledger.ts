@@ -730,6 +730,29 @@ export interface CashAdjustmentInput {
   member_id?: number | null
 }
 
+export type ShareAdjustKind = 'merge' | 'split'
+
+export interface LedgerShareAdjustment {
+  id: number
+  symbol: string
+  kind: ShareAdjustKind
+  adjust_date: string
+  /** 每 ratio_from 份旧份额折算为 ratio_to 份新份额。 */
+  ratio_from: number
+  ratio_to: number
+  note: string
+  created_at: string
+}
+
+export interface ShareAdjustmentInput {
+  symbol: string
+  kind: ShareAdjustKind
+  adjust_date: string
+  ratio_from: number
+  ratio_to: number
+  note?: string
+}
+
 /** 手工校准原因（行情缺失/特殊资产兜底）。 */
 export type AdjustReason = 'missing_quote' | 'pending_nav' | 'special_asset' | 'other'
 
@@ -959,6 +982,54 @@ export async function deleteCashAdjustment(id: number): Promise<void> {
   await http.delete(`/ledger/portfolio/cash-adjustments/${id}`)
 }
 
+// ── 红利再投资 ────────────────────────────────────────────
+
+export interface DividendReinvestmentInput {
+  symbol: string
+  adjust_date: string
+  shares_scaled: number
+  /** 留空或 0 时由后端按确认日（或之前最近可得）单位净值自动解析。 */
+  price_scaled?: number
+  note?: string
+  member_id?: number | null
+}
+
+export interface LedgerDividendReinvestment {
+  adjustment: LedgerCashAdjustment
+  trade: LedgerTrade
+  price_scaled: number
+  price_date: string
+  amount_cents: number
+}
+
+export async function createDividendReinvestment(
+  input: DividendReinvestmentInput,
+): Promise<LedgerDividendReinvestment> {
+  const { data } = await http.post<ApiResponse<LedgerDividendReinvestment>>(
+    '/ledger/portfolio/dividend-reinvestments',
+    input,
+  )
+  return data.data as LedgerDividendReinvestment
+}
+
+// ── 份额调整（基金份额合并/拆分）─────────────────────────
+
+export async function listShareAdjustments(): Promise<LedgerShareAdjustment[]> {
+  const { data } = await http.get<ApiResponse<{ items: LedgerShareAdjustment[] }>>(
+    '/ledger/portfolio/share-adjustments',
+  )
+  return data.data?.items ?? []
+}
+
+export async function createShareAdjustment(input: ShareAdjustmentInput): Promise<LedgerShareAdjustment> {
+  const { data } = await http.post<ApiResponse<LedgerShareAdjustment>>('/ledger/portfolio/share-adjustments', input)
+  return data.data as LedgerShareAdjustment
+}
+
+export async function deleteShareAdjustment(id: number): Promise<void> {
+  await http.delete(`/ledger/portfolio/share-adjustments/${id}`)
+}
+
 // ── 手工校准 ──────────────────────────────────────────────
 
 export async function listValuations(): Promise<LedgerValuation[]> {
@@ -1069,6 +1140,7 @@ export interface LedgerImportResult {
   trades?: number
   cash_accounts?: number
   cash_adjustments?: number
+  share_adjustments?: number
 }
 
 /**

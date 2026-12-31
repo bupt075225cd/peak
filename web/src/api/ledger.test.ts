@@ -8,11 +8,13 @@ import {
   createCashflowEntry,
   createItem,
   createMember,
+  createShareAdjustment,
   deleteCashFlow,
   deleteCashflowEntry,
   deleteCashflowItem,
   deleteItem,
   deleteMember,
+  deleteShareAdjustment,
   deleteValuation,
   errorMessage,
   exportLedger,
@@ -28,6 +30,7 @@ import {
   listCashFlows,
   listItems,
   listMembers,
+  listShareAdjustments,
   listSnapshots,
   listValuations,
   mutationErrorMessage,
@@ -317,6 +320,43 @@ describe('收益接口', () => {
     expect(result.series).toEqual([])
     expect(result.flows).toEqual([])
     expect(result.asset_series).toEqual([])
+  })
+
+  it('份额调整的增删查', async () => {
+    httpGet.mockResolvedValueOnce(
+      ok({
+        items: [
+          {
+            id: 1,
+            symbol: '510300',
+            kind: 'merge',
+            adjust_date: '2026-01-06',
+            ratio_from: 2,
+            ratio_to: 1,
+            note: '',
+            created_at: '',
+          },
+        ],
+      }),
+    )
+    await expect(listShareAdjustments()).resolves.toHaveLength(1)
+    expect(httpGet).toHaveBeenCalledWith('/ledger/portfolio/share-adjustments')
+
+    const input = {
+      symbol: '510300',
+      kind: 'split' as const,
+      adjust_date: '2026-01-07',
+      ratio_from: 1,
+      ratio_to: 2,
+      note: '拆分',
+    }
+    httpPost.mockResolvedValueOnce(ok({ id: 2, ...input, created_at: '' }))
+    await expect(createShareAdjustment(input)).resolves.toMatchObject({ id: 2 })
+    expect(httpPost).toHaveBeenCalledWith('/ledger/portfolio/share-adjustments', input)
+
+    httpDelete.mockResolvedValueOnce({})
+    await deleteShareAdjustment(2)
+    expect(httpDelete).toHaveBeenCalledWith('/ledger/portfolio/share-adjustments/2')
   })
 
   it('市值与流水的增删查', async () => {

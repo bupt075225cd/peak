@@ -174,6 +174,37 @@ func (r CashAdjustRow) canonicalWith(at string, withMember bool) []byte {
 	return Canonical(parts...)
 }
 
+// ShareAdjustRow 份额调整（合并/拆分）参与行 MAC 的字段集合。
+type ShareAdjustRow struct {
+	OwnerRef        string
+	RowUID          string
+	Symbol          string
+	Kind            string
+	AdjustDate      string
+	KeyVersion      int
+	UpdatedAt       time.Time
+	RatioFromCipher []byte
+	RatioToCipher   []byte
+	NoteCipher      []byte
+}
+
+// Canonical 生成份额调整的规范化字节串。
+func (r ShareAdjustRow) Canonical() []byte {
+	return Canonical(
+		"portfolio_share_adjustment",
+		r.OwnerRef,
+		r.RowUID,
+		r.Symbol,
+		r.Kind,
+		r.AdjustDate,
+		strconv.Itoa(r.KeyVersion),
+		strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10),
+		Digest(r.RatioFromCipher),
+		Digest(r.RatioToCipher),
+		Digest(r.NoteCipher),
+	)
+}
+
 // VerifyCashAdjustMAC 校验现金调整行 MAC：无成员归属的旧行回退到旧算法。
 func (k *Keys) VerifyCashAdjustMAC(row CashAdjustRow, mac []byte) bool {
 	if k.VerifyRowMAC(row.Canonical(), mac) {

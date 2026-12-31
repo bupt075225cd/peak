@@ -447,6 +447,15 @@ func TestClearLedgerDataPreservesPrivacyRecords(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("cash adjustment: %v", err)
 	}
+	if err := r.CreateShareAdjustment(ctx, &domain.LedgerShareAdjustment{
+		OwnerRef: owner, RowUID: "share-row", Symbol: "600519",
+		Kind: domain.LedgerShareAdjustMerge, AdjustDate: "2026-01-07",
+		RatioFromCipher: []byte("from"), RatioToCipher: []byte("to"),
+		NoteCipher: []byte("note"), KeyVersion: 1, RowMAC: []byte("mac"),
+		CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("share adjustment: %v", err)
+	}
 	if err := r.AppendAudit(ctx, owner, "item.create", "item", "1", ""); err != nil {
 		t.Fatalf("audit: %v", err)
 	}
@@ -495,6 +504,9 @@ func TestClearLedgerDataPreservesPrivacyRecords(t *testing.T) {
 	}
 	if rows, _ := r.ListCashAdjustments(ctx, owner); len(rows) != 0 {
 		t.Fatalf("cash adjustments left: %d", len(rows))
+	}
+	if rows, _ := r.ListShareAdjustments(ctx, owner); len(rows) != 0 {
+		t.Fatalf("share adjustments left: %d", len(rows))
 	}
 	if other, _ := r.CountItems(ctx, "owner-other"); other != 1 {
 		t.Fatalf("other owner items = %d, want 1", other)

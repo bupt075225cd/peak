@@ -35,6 +35,7 @@ type ImportResult struct {
 	Trades              int    `json:"trades"`
 	CashAccounts        int    `json:"cash_accounts"`
 	CashAdjustments     int    `json:"cash_adjustments"`
+	ShareAdjustments    int    `json:"share_adjustments"`
 }
 
 var snapshotPeriodRe = regexp.MustCompile(`^\d{4}-(0[1-9]|1[0-2])$`)
@@ -173,6 +174,7 @@ type preparedImport struct {
 	trades              []importTrade
 	cashAccounts        []importCashAccount
 	cashAdjustments     []importCashAdjustment
+	shareAdjustments    []importShareAdjustment
 	snapshots           []importSnapshot
 }
 

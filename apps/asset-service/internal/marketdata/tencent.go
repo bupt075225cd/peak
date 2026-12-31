@@ -28,6 +28,9 @@ const (
 	// 基金净值接口单页最多 20 条，需要按页回溯历史区间。
 	fundPageSize = 20
 	fundMaxPages = 40
+	// 货币型基金：单位净值固定 1.0000，DWJZ 返回的是每万份收益而非净值。
+	fundTypeMoney            = "005"
+	moneyFundUnitPriceScaled = 10_000
 )
 
 // TencentProvider 通过腾讯 K 线获取交易所标的行情，场外基金回退东财净值。
@@ -176,6 +179,8 @@ type eastmoneyFundPayload struct {
 			Date string `json:"FSRQ"`
 			NAV  string `json:"DWJZ"`
 		} `json:"LSJZList"`
+		FundType string `json:"FundType"`
+		SYType   string `json:"SYType"`
 	} `json:"Data"`
 	TotalCount int `json:"TotalCount"`
 }
@@ -184,6 +189,7 @@ type eastmoneyFundPayload struct {
 func (p *TencentProvider) fetchFundNAV(ctx context.Context, symbol string, from, to time.Time) ([]Quote, error) {
 	fromStr, toStr := from.Format(DateLayout), to.Format(DateLayout)
 	out := make([]Quote, 0, 32)
+	moneyFund := false
 	for page := 1; page <= fundMaxPages; page++ {
 		query := url.Values{}
 		query.Set("fundCode", symbol)
@@ -215,6 +221,11 @@ func (p *TencentProvider) fetchFundNAV(ctx context.Context, symbol string, from,
 		if payload.Data == nil || len(payload.Data.LSJZList) == 0 {
 			break
 		}
+		// 货币型基金 DWJZ 是每万份收益（如 0.3584），不是单位净值；按固定 1.0000 估值。
+		// 部分分页响应可能不带 FundType/SYType，命中一次后整只基金沿用该口径。
+		if payload.Data.FundType == fundTypeMoney || strings.Contains(payload.Data.SYType, "每万份收益") {
+			moneyFund = true
+		}
 		oldest := ""
 		for _, item := range payload.Data.LSJZList {
 			if item.Date == "" {
@@ -224,9 +235,13 @@ func (p *TencentProvider) fetchFundNAV(ctx context.Context, symbol string, from,
 			if item.Date < fromStr || item.Date > toStr {
 				continue
 			}
-			scaled, ok := parsePriceScaled(item.NAV)
-			if !ok {
-				continue
+			scaled := int64(moneyFundUnitPriceScaled)
+			if !moneyFund {
+				var ok bool
+				scaled, ok = parsePriceScaled(item.NAV)
+				if !ok {
+					continue
+				}
 			}
 			out = append(out, Quote{
 				Symbol: symbol, TradeDate: item.Date, PriceScaled: scaled, Source: "eastmoney-fund",

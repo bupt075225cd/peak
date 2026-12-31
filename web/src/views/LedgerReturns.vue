@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ChevronDown, Download, List, Plus, RefreshCw, TrendingUp } from 'lucide-vue-next'
 import AssetDialog from '../components/ledger/AssetDialog.vue'
 import CashAdjustmentDialog from '../components/ledger/CashAdjustmentDialog.vue'
+import DividendReinvestmentDialog from '../components/ledger/DividendReinvestmentDialog.vue'
 import ChartFullscreenButton from '../components/ledger/ChartFullscreenButton.vue'
 import CashFlowDialog from '../components/ledger/CashFlowDialog.vue'
 import CashOpeningDialog from '../components/ledger/CashOpeningDialog.vue'
@@ -13,16 +14,20 @@ import PrivacyConsentDialog from '../components/ledger/PrivacyConsentDialog.vue'
 import ReturnsChart from '../components/ledger/ReturnsChart.vue'
 import ReturnsRecordList from '../components/ledger/ReturnsRecordList.vue'
 import ReturnsSummary from '../components/ledger/ReturnsSummary.vue'
+import ShareAdjustmentDialog from '../components/ledger/ShareAdjustmentDialog.vue'
 import TradeDialog from '../components/ledger/TradeDialog.vue'
 import ValuationDialog from '../components/ledger/ValuationDialog.vue'
 import {
   createAsset,
   createCashAdjustment,
   createCashFlow,
+  createDividendReinvestment,
   createMember,
+  createShareAdjustment,
   createTrade,
   deleteCashAdjustment,
   deleteCashFlow,
+  deleteShareAdjustment,
   deleteTrade,
   deleteValuation,
   errorMessage,
@@ -32,6 +37,7 @@ import {
   listAssets,
   listCashAdjustments,
   listCashFlows,
+  listShareAdjustments,
   listTrades,
   listValuations,
   refreshMarketQuotes,
@@ -43,11 +49,14 @@ import {
   type CashAccount,
   type CashAdjustmentInput,
   type CashFlowInput,
+  type DividendReinvestmentInput,
   type LedgerCashAdjustment,
   type LedgerCashFlow,
   type LedgerReturns,
+  type LedgerShareAdjustment,
   type LedgerTrade,
   type LedgerValuation,
+  type ShareAdjustmentInput,
   type MarketStatus,
   type PortfolioAsset,
   type PortfolioAssetInput,
@@ -68,6 +77,7 @@ const assets = ref<PortfolioAsset[]>([])
 const trades = ref<LedgerTrade[]>([])
 const flows = ref<LedgerCashFlow[]>([])
 const adjustments = ref<LedgerCashAdjustment[]>([])
+const shareAdjustments = ref<LedgerShareAdjustment[]>([])
 const valuations = ref<LedgerValuation[]>([])
 const cash = ref<CashAccount | null>(null)
 const status = ref<MarketStatus | null>(null)
@@ -82,6 +92,8 @@ const flowOpen = ref(false)
 const assetOpen = ref(false)
 const openingOpen = ref(false)
 const cashAdjustOpen = ref(false)
+const reinvestOpen = ref(false)
+const shareAdjustOpen = ref(false)
 const calibrationOpen = ref(false)
 const listOpen = ref(false)
 const selectedSymbol = ref('')
@@ -90,7 +102,11 @@ const selectedMember = ref('')
 const saving = ref(false)
 const dialogError = ref('')
 
-const removeTarget = ref<{ type: 'trade' | 'flow' | 'adjustment' | 'valuation'; id: number; label: string } | null>(null)
+const removeTarget = ref<{
+  type: 'trade' | 'flow' | 'adjustment' | 'shareAdjustment' | 'valuation'
+  id: number
+  label: string
+} | null>(null)
 const removing = ref(false)
 const removeError = ref('')
 
@@ -130,6 +146,8 @@ const selectedMemberLabel = computed(
 const scopedTrades = computed(() => filterByMember(trades.value))
 const scopedFlows = computed(() => filterByMember(flows.value))
 const scopedAdjustments = computed(() => filterByMember(adjustments.value))
+// 份额合并/拆分作用于该标的全部持有份额，不按成员拆分，因此不受成员筛选影响。
+const scopedShareAdjustments = computed(() => shareAdjustments.value)
 const scopedValuations = computed(() => (selectedMember.value ? [] : valuations.value))
 
 function filterByMember<T extends { member_id: number | null }>(items: T[]): T[] {
@@ -205,13 +223,14 @@ async function loadAll() {
   loading.value = true
   error.value = ''
   try {
-    const [returns, assetList, tradeList, flowList, adjustList, valuationList, cashAccount, marketStatus] =
+    const [returns, assetList, tradeList, flowList, adjustList, shareAdjustList, valuationList, cashAccount, marketStatus] =
       await Promise.all([
         getReturns(memberParams()),
         listAssets(),
         listTrades(),
         listCashFlows(),
         listCashAdjustments(),
+        listShareAdjustments(),
         listValuations(),
         getCashAccount(),
         getMarketStatus(),
@@ -224,6 +243,7 @@ async function loadAll() {
     trades.value = tradeList
     flows.value = flowList
     adjustments.value = adjustList
+    shareAdjustments.value = shareAdjustList
     valuations.value = valuationList
     cash.value = cashAccount
     status.value = marketStatus
@@ -269,7 +289,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', onMenuKeydown)
 })
 
-function openMenu(next: 'trade' | 'flow' | 'asset' | 'opening' | 'cashAdjust' | 'calibration') {
+function openMenu(next: 'trade' | 'flow' | 'asset' | 'opening' | 'cashAdjust' | 'reinvest' | 'shareAdjust' | 'calibration') {
   menuOpen.value = false
   dialogError.value = ''
   if (next === 'trade') tradeOpen.value = true
@@ -277,6 +297,8 @@ function openMenu(next: 'trade' | 'flow' | 'asset' | 'opening' | 'cashAdjust' | 
   if (next === 'asset') assetOpen.value = true
   if (next === 'opening') openingOpen.value = true
   if (next === 'cashAdjust') cashAdjustOpen.value = true
+  if (next === 'reinvest') reinvestOpen.value = true
+  if (next === 'shareAdjust') shareAdjustOpen.value = true
   if (next === 'calibration') calibrationOpen.value = true
 }
 
@@ -335,6 +357,16 @@ async function submitCashAdjustment(input: CashAdjustmentInput) {
   if (ok) cashAdjustOpen.value = false
 }
 
+async function submitDividendReinvestment(input: DividendReinvestmentInput) {
+  const ok = await run(() => createDividendReinvestment(input), '保存红利再投资失败，请稍后重试')
+  if (ok) reinvestOpen.value = false
+}
+
+async function submitShareAdjustment(input: ShareAdjustmentInput) {
+  const ok = await run(() => createShareAdjustment(input), '保存份额调整失败，请稍后重试')
+  if (ok) shareAdjustOpen.value = false
+}
+
 async function submitCalibration(input: { value_date: string; value_cents: number; reason: AdjustReason }) {
   const ok = await run(() => upsertValuation(input), '保存校准失败，请稍后重试')
   if (ok) calibrationOpen.value = false
@@ -369,6 +401,14 @@ function askRemoveAdjustment(id: number) {
   removeTarget.value = { type: 'adjustment', id, label: `${row.adjust_date} 的现金调整` }
 }
 
+function askRemoveShareAdjustment(id: number) {
+  const row = shareAdjustments.value.find((item) => item.id === id)
+  if (!row) return
+  removeError.value = ''
+  const label = row.kind === 'merge' ? '份额合并' : '份额拆分'
+  removeTarget.value = { type: 'shareAdjustment', id, label: `${row.adjust_date} ${row.symbol} 的${label}` }
+}
+
 function askRemoveValuation(id: number) {
   const row = valuations.value.find((item) => item.id === id)
   if (!row) return
@@ -385,6 +425,7 @@ async function confirmRemove() {
     if (target.type === 'trade') await deleteTrade(target.id)
     else if (target.type === 'flow') await deleteCashFlow(target.id)
     else if (target.type === 'adjustment') await deleteCashAdjustment(target.id)
+    else if (target.type === 'shareAdjustment') await deleteShareAdjustment(target.id)
     else await deleteValuation(target.id)
     removeTarget.value = null
     await loadAll()
@@ -488,6 +529,12 @@ async function handleDownload() {
             </button>
             <button type="button" role="menuitem" class="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-ink hover:bg-slate-50 cursor-pointer" data-test="open-cash-adjust" @click="openMenu('cashAdjust')">
               <List class="h-4 w-4 text-ink-faint" /> 分红 / 票息 / 费用
+            </button>
+            <button type="button" role="menuitem" class="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-ink hover:bg-slate-50 cursor-pointer" data-test="open-reinvest" @click="openMenu('reinvest')">
+              <List class="h-4 w-4 text-ink-faint" /> 红利再投资
+            </button>
+            <button type="button" role="menuitem" class="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-ink hover:bg-slate-50 cursor-pointer" data-test="open-share-adjust" @click="openMenu('shareAdjust')">
+              <List class="h-4 w-4 text-ink-faint" /> 份额合并 / 拆分
             </button>
             <button type="button" role="menuitem" class="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-ink hover:bg-slate-50 cursor-pointer" data-test="open-calibration" @click="openMenu('calibration')">
               <List class="h-4 w-4 text-ink-faint" /> 手工校准市值
@@ -737,6 +784,24 @@ async function handleDownload() {
       @submit="submitCashAdjustment"
       @create-member="createEntryMember"
     />
+    <DividendReinvestmentDialog
+      :open="reinvestOpen"
+      :assets="assets"
+      :members="visibleMembers"
+      :saving="saving"
+      :error="dialogError"
+      @close="reinvestOpen = false"
+      @submit="submitDividendReinvestment"
+      @create-member="createEntryMember"
+    />
+    <ShareAdjustmentDialog
+      :open="shareAdjustOpen"
+      :assets="assets"
+      :saving="saving"
+      :error="dialogError"
+      @close="shareAdjustOpen = false"
+      @submit="submitShareAdjustment"
+    />
     <ValuationDialog
       :open="calibrationOpen"
       :saving="saving"
@@ -750,6 +815,7 @@ async function handleDownload() {
       :trades="scopedTrades"
       :flows="scopedFlows"
       :adjustments="scopedAdjustments"
+      :share-adjustments="scopedShareAdjustments"
       :valuations="scopedValuations"
       :hidden="hidden"
       :loading="loading"
@@ -758,6 +824,7 @@ async function handleDownload() {
       @delete-trade="askRemoveTrade"
       @delete-cashflow="askRemoveFlow"
       @delete-adjustment="askRemoveAdjustment"
+      @delete-share-adjustment="askRemoveShareAdjustment"
       @delete-valuation="askRemoveValuation"
     />
     <LedgerConfirmDialog

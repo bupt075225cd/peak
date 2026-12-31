@@ -4,13 +4,20 @@ import { useModalBehavior } from '../../composables/useModalBehavior'
 import { Trash2, X } from 'lucide-vue-next'
 import { formatCents, MONEY_MASK } from '../../utils/money'
 import { formatScaled } from '../../utils/returns'
-import type { LedgerCashAdjustment, LedgerCashFlow, LedgerTrade, LedgerValuation } from '../../api/ledger'
+import type {
+  LedgerCashAdjustment,
+  LedgerCashFlow,
+  LedgerShareAdjustment,
+  LedgerTrade,
+  LedgerValuation,
+} from '../../api/ledger'
 
 const props = defineProps<{
   open: boolean
   trades: LedgerTrade[]
   flows: LedgerCashFlow[]
   adjustments: LedgerCashAdjustment[]
+  shareAdjustments: LedgerShareAdjustment[]
   valuations: LedgerValuation[]
   hidden: boolean
   loading: boolean
@@ -23,6 +30,7 @@ const emit = defineEmits<{
   (e: 'delete-trade', id: number): void
   (e: 'delete-cashflow', id: number): void
   (e: 'delete-adjustment', id: number): void
+  (e: 'delete-share-adjustment', id: number): void
   (e: 'delete-valuation', id: number): void
 }>()
 
@@ -55,8 +63,20 @@ const otherRows = computed(() => {
       date: item.adjust_date,
       label: KIND_LABEL[item.kind] ?? item.kind,
       amount: item.amount_cents,
+      detail: '',
       note: item.note,
       memberName: item.member_name,
+    })),
+    ...props.shareAdjustments.map((item) => ({
+      key: `share-${item.id}`,
+      id: item.id,
+      type: 'shareAdjustment' as const,
+      date: item.adjust_date,
+      label: item.kind === 'merge' ? '份额合并' : '份额拆分',
+      amount: 0,
+      detail: `${item.symbol} · ${item.ratio_from} 份 → ${item.ratio_to} 份`,
+      note: item.note,
+      memberName: '',
     })),
     ...props.valuations.map((item) => ({
       key: `valuation-${item.id}`,
@@ -65,6 +85,7 @@ const otherRows = computed(() => {
       date: item.value_date,
       label: `手工校准 · ${REASON_LABEL[item.reason ?? 'other']}`,
       amount: item.value_cents,
+      detail: '',
       note: '',
       memberName: '',
     })),
@@ -216,7 +237,7 @@ useModalBehavior({
 
       <div v-else class="flex-1 overflow-y-auto px-5 py-4">
         <p v-if="!otherRows.length" class="py-10 text-center text-sm text-ink-faint" data-test="records-empty">
-          还没有分红或校准记录
+          还没有分红、份额调整或校准记录
         </p>
         <ul v-else class="divide-y divide-slate-100">
           <li v-for="row in otherRows" :key="row.key" class="flex items-center justify-between gap-3 py-3">
@@ -229,15 +250,23 @@ useModalBehavior({
                 </span>
               </p>
               <p class="mt-0.5 truncate text-xs text-ink-faint">
-                {{ money(row.amount) }} 元<span v-if="row.note"> · {{ row.note }}</span>
+                <template v-if="row.type === 'shareAdjustment'">{{ row.detail }}</template>
+                <template v-else>{{ money(row.amount) }} 元</template>
+                <span v-if="row.note"> · {{ row.note }}</span>
               </p>
             </div>
             <button
               type="button"
               class="rounded-lg p-2 text-ink-faint transition-colors hover:bg-red-50 hover:text-ledger-up cursor-pointer"
               :aria-label="`删除 ${row.date} 的记录`"
-              :data-test="`delete-other-${row.id}`"
-              @click="row.type === 'adjustment' ? emit('delete-adjustment', row.id) : emit('delete-valuation', row.id)"
+              :data-test="row.type === 'shareAdjustment' ? `delete-share-adjust-${row.id}` : `delete-other-${row.id}`"
+              @click="
+                row.type === 'adjustment'
+                  ? emit('delete-adjustment', row.id)
+                  : row.type === 'shareAdjustment'
+                    ? emit('delete-share-adjustment', row.id)
+                    : emit('delete-valuation', row.id)
+              "
             >
               <Trash2 class="h-4 w-4" />
             </button>

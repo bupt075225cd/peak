@@ -49,6 +49,14 @@ type (
 		oldMemberID *uint64
 		memberName  string
 	}
+	importShareAdjustment struct {
+		symbol     string
+		kind       string
+		adjustDate string
+		ratioFrom  int64
+		ratioTo    int64
+		note       string
+	}
 )
 
 // preparePortfolioImport 校验并归一化投资组合导出数据；不访问数据库。
@@ -242,6 +250,33 @@ func (s *Service) preparePortfolioImport(
 			note: note, oldMemberID: v.MemberID, memberName: memberName,
 		})
 	}
+
+	out.shareAdjustments = make([]importShareAdjustment, 0, len(payload.ShareAdjustments))
+	for _, v := range payload.ShareAdjustments {
+		symbol := strings.ToUpper(strings.TrimSpace(v.Symbol))
+		if symbol == "" {
+			return bizerr.New(bizerr.CodeInvalidArgument, "份额调整缺少资产")
+		}
+		if _, ok := assetKinds[symbol]; !ok {
+			return bizerr.New(bizerr.CodeInvalidArgument, "资产不在库中，请先添加")
+		}
+		kind := strings.TrimSpace(v.Kind)
+		if err := validateShareAdjustRatio(kind, v.RatioFrom, v.RatioTo); err != nil {
+			return err
+		}
+		date, err := prepareBusinessDate(v.AdjustDate, today)
+		if err != nil {
+			return err
+		}
+		note, err := normalizeShareAdjustNote(v.Note)
+		if err != nil {
+			return err
+		}
+		out.shareAdjustments = append(out.shareAdjustments, importShareAdjustment{
+			symbol: symbol, kind: kind, adjustDate: date,
+			ratioFrom: v.RatioFrom, ratioTo: v.RatioTo, note: note,
+		})
+	}
 	return nil
 }
 
@@ -415,6 +450,36 @@ func (s *Service) writeImportedPortfolio(
 			return err
 		}
 		result.CashAdjustments++
+	}
+
+	for _, a := range p.shareAdjustments {
+		rowUID, err := security.NewRowUID()
+		if err != nil {
+			return err
+		}
+		fromCipher, err := s.sealInt(dek, owner, rowUID, "ratio_from", a.ratioFrom)
+		if err != nil {
+			return err
+		}
+		toCipher, err := s.sealInt(dek, owner, rowUID, "ratio_to", a.ratioTo)
+		if err != nil {
+			return err
+		}
+		noteCipher, err := s.sealText(dek, owner, rowUID, "note", a.note)
+		if err != nil {
+			return err
+		}
+		row := &domain.LedgerShareAdjustment{
+			OwnerRef: owner, RowUID: rowUID, Symbol: a.symbol, Kind: a.kind,
+			AdjustDate: a.adjustDate, RatioFromCipher: fromCipher,
+			RatioToCipher: toCipher, NoteCipher: noteCipher,
+			KeyVersion: keyVersion, CreatedAt: now, UpdatedAt: now,
+		}
+		row.RowMAC = s.keys.RowMAC(s.shareAdjustRow(row).Canonical())
+		if err := tx.CreateShareAdjustment(ctx, row); err != nil {
+			return err
+		}
+		result.ShareAdjustments++
 	}
 	return nil
 }

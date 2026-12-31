@@ -53,6 +53,14 @@ func TestLedgerMarketEnums(t *testing.T) {
 	if LedgerCashAdjustKindValid("bonus") || LedgerCashAdjustKindValid("") {
 		t.Fatal("unknown cash adjust kind should be invalid")
 	}
+	for _, kind := range []string{LedgerShareAdjustMerge, LedgerShareAdjustSplit} {
+		if !LedgerShareAdjustKindValid(kind) {
+			t.Fatalf("share adjust kind %q should be valid", kind)
+		}
+	}
+	if LedgerShareAdjustKindValid("convert") || LedgerShareAdjustKindValid("") {
+		t.Fatal("unknown share adjust kind should be invalid")
+	}
 
 	for _, reason := range []string{
 		LedgerAdjustMissingQuote, LedgerAdjustPendingNAV, LedgerAdjustSpecialAsset, LedgerAdjustOtherReason,

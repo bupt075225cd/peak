@@ -492,6 +492,10 @@ func (s *Service) ReturnsRangeForMember(ctx context.Context, owner, from, to str
 	if err != nil {
 		return nil, err
 	}
+	shareAdjusts, err := s.ListShareAdjustments(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
 	opening, err := s.GetCashAccount(ctx, owner)
 	if err != nil {
 		return nil, err
@@ -526,7 +530,7 @@ func (s *Service) ReturnsRangeForMember(ctx context.Context, owner, from, to str
 	}
 	view.FlowCount = len(flows)
 
-	first := earliestDate(trades, flows, adjusts, *opening, overrides)
+	first := earliestDate(trades, flows, adjusts, shareAdjusts, *opening, overrides)
 	if first == "" {
 		return view, nil
 	}
@@ -560,7 +564,7 @@ func (s *Service) ReturnsRangeForMember(ctx context.Context, owner, from, to str
 		}
 	}
 
-	symbols := tradeSymbols(trades)
+	symbols := tradeSymbols(trades, shareAdjusts)
 	// 行情失败不阻塞：降级为最近成交价，MissingDates 会提示缺口。
 	_ = s.EnsureQuotes(ctx, symbols, computeFrom, displayTo)
 	quoteRows, err := s.repo.ListQuotes(ctx, symbols, computeFrom, displayTo)
@@ -580,10 +584,10 @@ func (s *Service) ReturnsRangeForMember(ctx context.Context, owner, from, to str
 		quotes[symbol] = points
 	}
 
-	dates := collectSeriesDates(computeFrom, displayTo, quoteRows, trades, flows, adjusts, *opening, overrides)
+	dates := collectSeriesDates(computeFrom, displayTo, quoteRows, trades, flows, adjusts, shareAdjusts, *opening, overrides)
 	data := portfolioData{
 		assets: assets, trades: trades, flows: flows, adjusts: adjusts,
-		opening: *opening, overrides: overrideMap,
+		shareAdjusts: shareAdjusts, opening: *opening, overrides: overrideMap,
 	}
 	res := computePortfolio(data, quotes, dates)
 	if len(res.points) == 0 {
@@ -680,7 +684,7 @@ func filterAdjustsByMember(items []CashAdjustmentView, filter *uint64) []CashAdj
 }
 
 // earliestDate 返回所有事件的首次发生日；无事件返回空串。
-func earliestDate(trades []TradeView, flows []CashFlowView, adjusts []CashAdjustmentView, opening CashAccountView, overrides []ValuationView) string {
+func earliestDate(trades []TradeView, flows []CashFlowView, adjusts []CashAdjustmentView, shareAdjusts []ShareAdjustmentView, opening CashAccountView, overrides []ValuationView) string {
 	first := ""
 	consider := func(date string) {
 		if date == "" {
@@ -699,6 +703,9 @@ func earliestDate(trades []TradeView, flows []CashFlowView, adjusts []CashAdjust
 	for _, adjust := range adjusts {
 		consider(adjust.AdjustDate)
 	}
+	for _, adjust := range shareAdjusts {
+		consider(adjust.AdjustDate)
+	}
 	for _, item := range overrides {
 		consider(item.ValueDate)
 	}
@@ -706,10 +713,10 @@ func earliestDate(trades []TradeView, flows []CashFlowView, adjusts []CashAdjust
 	return first
 }
 
-// tradeSymbols 返回有交易的标的代码（行情只需覆盖这些标的）。
-func tradeSymbols(trades []TradeView) []string {
+// tradeSymbols 返回有交易或份额调整的标的代码（行情只需覆盖这些标的）。
+func tradeSymbols(trades []TradeView, shareAdjusts []ShareAdjustmentView) []string {
 	seen := map[string]bool{}
-	out := make([]string, 0, len(trades))
+	out := make([]string, 0, len(trades)+len(shareAdjusts))
 	for _, trade := range trades {
 		if trade.Symbol == "" || seen[trade.Symbol] {
 			continue
@@ -717,11 +724,18 @@ func tradeSymbols(trades []TradeView) []string {
 		seen[trade.Symbol] = true
 		out = append(out, trade.Symbol)
 	}
+	for _, adjust := range shareAdjusts {
+		if adjust.Symbol == "" || seen[adjust.Symbol] {
+			continue
+		}
+		seen[adjust.Symbol] = true
+		out = append(out, adjust.Symbol)
+	}
 	return out
 }
 
 // collectSeriesDates 汇总曲线需要的日期：行情日 + 事件日 + 结尾日。
-func collectSeriesDates(from, to string, quotes []domain.MarketQuote, trades []TradeView, flows []CashFlowView, adjusts []CashAdjustmentView, opening CashAccountView, overrides []ValuationView) []string {
+func collectSeriesDates(from, to string, quotes []domain.MarketQuote, trades []TradeView, flows []CashFlowView, adjusts []CashAdjustmentView, shareAdjusts []ShareAdjustmentView, opening CashAccountView, overrides []ValuationView) []string {
 	set := map[string]bool{}
 	add := func(date string) {
 		if date >= from && date <= to {
@@ -738,6 +752,9 @@ func collectSeriesDates(from, to string, quotes []domain.MarketQuote, trades []T
 		add(flow.FlowDate)
 	}
 	for _, adjust := range adjusts {
+		add(adjust.AdjustDate)
+	}
+	for _, adjust := range shareAdjusts {
 		add(adjust.AdjustDate)
 	}
 	for _, item := range overrides {

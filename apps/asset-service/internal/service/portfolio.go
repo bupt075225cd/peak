@@ -125,6 +125,50 @@ type CashAdjustmentView struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
+// DividendReinvestmentInput 红利再投资：用户只需提供确认日期与分红所得份额，
+// 净值优先使用显式传入的 price_scaled，否则按确认日（或之前最近可得）单位净值自动解析。
+type DividendReinvestmentInput struct {
+	Symbol       string  `json:"symbol"`
+	AdjustDate   string  `json:"adjust_date"`
+	SharesScaled int64   `json:"shares_scaled"`
+	PriceScaled  int64   `json:"price_scaled"`
+	Note         string  `json:"note"`
+	MemberID     *uint64 `json:"member_id"`
+}
+
+// DividendReinvestmentView 红利再投资结果：同时生成一条现金分红与一笔买入交易。
+type DividendReinvestmentView struct {
+	Adjustment  CashAdjustmentView `json:"adjustment"`
+	Trade       TradeView          `json:"trade"`
+	PriceScaled int64              `json:"price_scaled"`
+	PriceDate   string             `json:"price_date"`
+	AmountCents int64              `json:"amount_cents"`
+}
+
+// ShareAdjustmentInput 新增份额调整（基金份额合并/拆分）。
+type ShareAdjustmentInput struct {
+	Symbol     string `json:"symbol"`
+	Kind       string `json:"kind"`
+	AdjustDate string `json:"adjust_date"`
+	// RatioFrom/RatioTo 表示每 RatioFrom 份旧份额折算为 RatioTo 份新份额：
+	// 合并时 RatioTo < RatioFrom，拆分时 RatioTo > RatioFrom。
+	RatioFrom int64  `json:"ratio_from"`
+	RatioTo   int64  `json:"ratio_to"`
+	Note      string `json:"note"`
+}
+
+// ShareAdjustmentView 份额调整视图。
+type ShareAdjustmentView struct {
+	ID         uint64    `json:"id"`
+	Symbol     string    `json:"symbol"`
+	Kind       string    `json:"kind"`
+	AdjustDate string    `json:"adjust_date"`
+	RatioFrom  int64     `json:"ratio_from"`
+	RatioTo    int64     `json:"ratio_to"`
+	Note       string    `json:"note"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
 // ── 密封小工具 ────────────────────────────────────────────
 
 func (s *Service) sealInt(dek []byte, owner, rowUID, field string, value int64) ([]byte, error) {
@@ -934,20 +978,49 @@ func (s *Service) resolveAsset(ctx context.Context, owner string, id uint64, sym
 }
 
 // heldShares 计算某资产在指定业务日收盘时的可卖份额（不含待确认交易）。
+//
+// 与估值引擎一致：同一业务日先应用份额合并/拆分，再处理当日买卖。
 func (s *Service) heldShares(ctx context.Context, owner, symbol, date string) (int64, error) {
 	trades, err := s.loadTrades(ctx, owner)
 	if err != nil {
 		return 0, err
 	}
+	adjusts, err := s.ListShareAdjustments(ctx, owner)
+	if err != nil {
+		return 0, err
+	}
 	var held int64
-	for _, trade := range trades {
-		if trade.Symbol != symbol || trade.Status != domain.LedgerTradeConfirmed || trade.TradeDate > date {
-			continue
+	ti, ai := 0, 0
+	for {
+		next := ""
+		if ti < len(trades) && trades[ti].TradeDate <= date &&
+			(next == "" || trades[ti].TradeDate < next) {
+			next = trades[ti].TradeDate
 		}
-		if trade.Direction == domain.LedgerTradeBuy {
-			held += trade.SharesScaled
-		} else {
-			held -= trade.SharesScaled
+		if ai < len(adjusts) && adjusts[ai].AdjustDate <= date &&
+			(next == "" || adjusts[ai].AdjustDate < next) {
+			next = adjusts[ai].AdjustDate
+		}
+		if next == "" {
+			break
+		}
+		for ai < len(adjusts) && adjusts[ai].AdjustDate == next {
+			if adjusts[ai].Symbol == symbol {
+				held = scaleByRatio(held, adjusts[ai].RatioTo, adjusts[ai].RatioFrom)
+			}
+			ai++
+		}
+		for ti < len(trades) && trades[ti].TradeDate == next {
+			trade := trades[ti]
+			ti++
+			if trade.Symbol != symbol || trade.Status != domain.LedgerTradeConfirmed {
+				continue
+			}
+			if trade.Direction == domain.LedgerTradeBuy {
+				held += trade.SharesScaled
+			} else {
+				held -= trade.SharesScaled
+			}
 		}
 	}
 	if held < 0 {
@@ -1233,6 +1306,195 @@ func (s *Service) CreateCashAdjustment(ctx context.Context, owner, traceID strin
 	return view, nil
 }
 
+// CreateDividendReinvestment 一次录入红利再投资：
+// 按确认日净值把分红所得份额折算为金额，在同一事务内写入现金分红与买入交易。
+func (s *Service) CreateDividendReinvestment(ctx context.Context, owner, traceID string, in DividendReinvestmentInput) (*DividendReinvestmentView, error) {
+	if err := s.ensureConsent(ctx, s.repo, owner); err != nil {
+		return nil, err
+	}
+	date, err := normalizeBusinessDate(in.AdjustDate, s.businessToday())
+	if err != nil {
+		return nil, err
+	}
+	if in.SharesScaled <= 0 || in.SharesScaled > MaxSharesScaled {
+		return nil, bizerr.New(bizerr.CodeInvalidArgument, "数量需大于 0 且不超过上限")
+	}
+	note := strings.TrimSpace(in.Note)
+	if len([]rune(note)) > MaxReturnNoteLen {
+		return nil, bizerr.New(bizerr.CodeInvalidArgument, "备注不超过 200 个字符")
+	}
+	if hit := containsDirectIdentifier(note); hit != "" {
+		return nil, bizerr.New(bizerr.CodeInvalidArgument, "请勿填写身份证号、银行卡号或手机号等直接标识信息（"+hit+"）")
+	}
+	symbol := strings.ToUpper(strings.TrimSpace(in.Symbol))
+	asset, err := s.resolveAsset(ctx, owner, 0, symbol)
+	if err != nil {
+		return nil, err
+	}
+	if asset.Kind == domain.LedgerAssetCash {
+		return nil, bizerr.New(bizerr.CodeInvalidArgument, "现金类资产不支持红利再投资")
+	}
+	if step := sharesStep(asset.Kind); in.SharesScaled%step != 0 {
+		return nil, bizerr.New(bizerr.CodeInvalidArgument, "数量精度超出该资产类别的限制")
+	}
+	price := in.PriceScaled
+	priceDate := date
+	if price <= 0 {
+		resolved, resolvedDate, err := s.resolveInvestNAV(ctx, symbol, date)
+		if err != nil {
+			return nil, err
+		}
+		price, priceDate = resolved, resolvedDate
+	}
+	if price <= 0 || price > MaxPriceScaled {
+		return nil, bizerr.New(bizerr.CodeInvalidArgument, "净值需大于 0 且不超过上限")
+	}
+	amount := tradeAmountCents(in.SharesScaled, price)
+	if amount <= 0 || amount > MaxAmountCents {
+		return nil, bizerr.New(bizerr.CodeInvalidArgument, "金额需大于 0 且不超过 1 亿元")
+	}
+
+	var view *DividendReinvestmentView
+	err = s.repo.Transaction(ctx, func(tx *repository.Repository) error {
+		if err := s.ensureConsent(ctx, tx, owner); err != nil {
+			return err
+		}
+		count, err := tx.CountTrades(ctx, owner)
+		if err != nil {
+			return err
+		}
+		if count >= int64(s.opts.MaxReturnRecords) {
+			return bizerr.New(bizerr.CodeInvalidArgument, "交易记录数量已达上限，请先清理历史记录")
+		}
+		dek, keyVersion, err := s.dekFor(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		memberName, err := s.resolveMemberName(ctx, tx, owner, dek, in.MemberID)
+		if err != nil {
+			return err
+		}
+		now := s.nowUTC()
+
+		adjUID, err := security.NewRowUID()
+		if err != nil {
+			return err
+		}
+		adjAmountCipher, err := s.sealInt(dek, owner, adjUID, "amount", amount)
+		if err != nil {
+			return err
+		}
+		adjNoteCipher, err := s.sealText(dek, owner, adjUID, "note", note)
+		if err != nil {
+			return err
+		}
+		adjMemberCipher, err := s.sealText(dek, owner, adjUID, "member_name", memberName)
+		if err != nil {
+			return err
+		}
+		adj := &domain.LedgerCashAdjustment{
+			OwnerRef: owner, RowUID: adjUID, Symbol: symbol, Kind: domain.LedgerCashDividend,
+			AdjustDate: date, AmountCipher: adjAmountCipher, NoteCipher: adjNoteCipher,
+			MemberID: in.MemberID, MemberCipher: adjMemberCipher,
+			KeyVersion: keyVersion, CreatedAt: now, UpdatedAt: now,
+		}
+		adj.RowMAC = s.keys.RowMAC(s.cashAdjustRow(adj).Canonical())
+		if err := tx.CreateCashAdjustment(ctx, adj); err != nil {
+			return err
+		}
+		if err := tx.AppendAudit(ctx, owner, "cash.adjust", "cash_adjustment", strconv.FormatUint(adj.ID, 10), traceID); err != nil {
+			return err
+		}
+
+		tradeUID, err := security.NewRowUID()
+		if err != nil {
+			return err
+		}
+		sharesCipher, err := s.sealInt(dek, owner, tradeUID, "shares", in.SharesScaled)
+		if err != nil {
+			return err
+		}
+		priceCipher, err := s.sealInt(dek, owner, tradeUID, "price", price)
+		if err != nil {
+			return err
+		}
+		feeCipher, err := s.sealInt(dek, owner, tradeUID, "fee", 0)
+		if err != nil {
+			return err
+		}
+		amountCipher, err := s.sealInt(dek, owner, tradeUID, "amount", amount)
+		if err != nil {
+			return err
+		}
+		tradeNoteCipher, err := s.sealText(dek, owner, tradeUID, "note", note)
+		if err != nil {
+			return err
+		}
+		tradeMemberCipher, err := s.sealText(dek, owner, tradeUID, "member_name", memberName)
+		if err != nil {
+			return err
+		}
+		trade := &domain.LedgerTrade{
+			OwnerRef: owner, RowUID: tradeUID, AssetID: asset.ID, Symbol: symbol,
+			TradeDate: date, Direction: domain.LedgerTradeBuy, Status: domain.LedgerTradeConfirmed,
+			SharesCipher: sharesCipher, PriceCipher: priceCipher,
+			FeeCipher: feeCipher, AmountCipher: amountCipher, NoteCipher: tradeNoteCipher,
+			MemberID: in.MemberID, MemberCipher: tradeMemberCipher,
+			KeyVersion: keyVersion, CreatedAt: now, UpdatedAt: now,
+		}
+		trade.RowMAC = s.keys.RowMAC(s.tradeRow(trade).Canonical())
+		if err := tx.CreateTrade(ctx, trade); err != nil {
+			return err
+		}
+		if err := tx.AppendAudit(ctx, owner, "trade.create", "trade", strconv.FormatUint(trade.ID, 10), traceID); err != nil {
+			return err
+		}
+
+		view = &DividendReinvestmentView{
+			Adjustment: CashAdjustmentView{
+				ID: adj.ID, Symbol: symbol, Kind: domain.LedgerCashDividend, AdjustDate: date,
+				AmountCents: amount, Note: note, MemberID: in.MemberID, MemberName: memberName,
+				CreatedAt: adj.CreatedAt,
+			},
+			Trade: TradeView{
+				ID: trade.ID, AssetID: asset.ID, Symbol: symbol, Name: asset.Name,
+				TradeDate: date, Direction: domain.LedgerTradeBuy, Status: domain.LedgerTradeConfirmed,
+				SharesScaled: in.SharesScaled, PriceScaled: price, FeeCents: 0, AmountCents: amount,
+				Note: note, MemberID: in.MemberID, MemberName: memberName, CreatedAt: trade.CreatedAt,
+			},
+			PriceScaled: price, PriceDate: priceDate, AmountCents: amount,
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return view, nil
+}
+
+// resolveInvestNAV 取确认日（或之前最近可得交易日）的单位净值：
+// 优先本地行情缓存，缺失时经 EnsureQuotes 懒加载补齐；上游失败仍回落本地缓存。
+func (s *Service) resolveInvestNAV(ctx context.Context, symbol, date string) (int64, string, error) {
+	at, err := time.ParseInLocation(ledgerDateLayout, date, ledgerZone)
+	if err != nil {
+		return 0, "", bizerr.New(bizerr.CodeInvalidArgument, "日期格式应为 YYYY-MM-DD")
+	}
+	from := at.AddDate(0, 0, -30).Format(ledgerDateLayout)
+	_ = s.EnsureQuotes(ctx, []string{symbol}, from, date)
+	rows, err := s.repo.ListQuotes(ctx, []string{symbol}, from, date)
+	if err != nil {
+		return 0, "", err
+	}
+	if len(rows) == 0 {
+		return 0, "", bizerr.New(bizerr.CodeInvalidArgument, "未取到该基金在确认日及之前的净值，请手动填写净值")
+	}
+	last := rows[len(rows)-1]
+	if last.PriceScaled <= 0 || last.PriceScaled > MaxPriceScaled {
+		return 0, "", bizerr.New(bizerr.CodeInvalidArgument, "未取到该基金在确认日及之前的有效净值，请手动填写净值")
+	}
+	return last.PriceScaled, last.TradeDate, nil
+}
+
 // DeleteCashAdjustment 删除一条现金调整。
 func (s *Service) DeleteCashAdjustment(ctx context.Context, owner, traceID string, id uint64) error {
 	return s.repo.Transaction(ctx, func(tx *repository.Repository) error {
@@ -1257,5 +1519,208 @@ func (s *Service) DeleteCashAdjustment(ctx context.Context, owner, traceID strin
 			return err
 		}
 		return tx.AppendAudit(ctx, owner, "cash.adjust.delete", "cash_adjustment", strconv.FormatUint(id, 10), traceID)
+	})
+}
+
+// validateShareAdjustRatio 校验份额调整类型与比例方向。
+func validateShareAdjustRatio(kind string, from, to int64) error {
+	if !domain.LedgerShareAdjustKindValid(kind) {
+		return bizerr.New(bizerr.CodeInvalidArgument, "份额调整类型不合法")
+	}
+	if from <= 0 || to <= 0 || from > MaxShareAdjustRatio || to > MaxShareAdjustRatio {
+		return bizerr.New(bizerr.CodeInvalidArgument, "折算比例需在 1 ~ 10000 之间")
+	}
+	switch kind {
+	case domain.LedgerShareAdjustMerge:
+		if to >= from {
+			return bizerr.New(bizerr.CodeInvalidArgument, "份额合并时新份额比例需小于旧份额比例")
+		}
+	case domain.LedgerShareAdjustSplit:
+		if to <= from {
+			return bizerr.New(bizerr.CodeInvalidArgument, "份额拆分时新份额比例需大于旧份额比例")
+		}
+	}
+	return nil
+}
+
+// normalizeShareAdjustNote 校验并归一化份额调整备注。
+func normalizeShareAdjustNote(raw string) (string, error) {
+	note := strings.TrimSpace(raw)
+	if len([]rune(note)) > MaxReturnNoteLen {
+		return "", bizerr.New(bizerr.CodeInvalidArgument, "备注不超过 200 个字符")
+	}
+	if hit := containsDirectIdentifier(note); hit != "" {
+		return "", bizerr.New(bizerr.CodeInvalidArgument, "请勿填写身份证号、银行卡号或手机号等直接标识信息（"+hit+"）")
+	}
+	return note, nil
+}
+
+// ListShareAdjustments 返回份额调整列表（按业务日升序）。
+func (s *Service) ListShareAdjustments(ctx context.Context, owner string) ([]ShareAdjustmentView, error) {
+	if err := s.ensureConsent(ctx, s.repo, owner); err != nil {
+		return nil, err
+	}
+	rows, err := s.repo.ListShareAdjustments(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return []ShareAdjustmentView{}, nil
+	}
+	dek, _, err := s.dekFor(ctx, s.repo, owner)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ShareAdjustmentView, 0, len(rows))
+	for i := range rows {
+		view, err := s.openShareAdjustment(dek, &rows[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *view)
+	}
+	return out, nil
+}
+
+func (s *Service) openShareAdjustment(dek []byte, row *domain.LedgerShareAdjustment) (*ShareAdjustmentView, error) {
+	if !s.keys.VerifyRowMAC(s.shareAdjustRow(row).Canonical(), row.RowMAC) {
+		return nil, bizerr.New(bizerr.CodeInternal, "数据完整性校验失败")
+	}
+	from, err := s.openInt(dek, row.OwnerRef, row.RowUID, "ratio_from", row.RatioFromCipher)
+	if err != nil {
+		return nil, err
+	}
+	to, err := s.openInt(dek, row.OwnerRef, row.RowUID, "ratio_to", row.RatioToCipher)
+	if err != nil {
+		return nil, err
+	}
+	note, err := s.openText(dek, row.OwnerRef, row.RowUID, "note", row.NoteCipher)
+	if err != nil {
+		return nil, err
+	}
+	return &ShareAdjustmentView{
+		ID: row.ID, Symbol: row.Symbol, Kind: row.Kind, AdjustDate: row.AdjustDate,
+		RatioFrom: from, RatioTo: to, Note: note, CreatedAt: row.CreatedAt,
+	}, nil
+}
+
+func (s *Service) shareAdjustRow(row *domain.LedgerShareAdjustment) security.ShareAdjustRow {
+	return security.ShareAdjustRow{
+		OwnerRef: row.OwnerRef, RowUID: row.RowUID, Symbol: row.Symbol, Kind: row.Kind,
+		AdjustDate: row.AdjustDate, KeyVersion: row.KeyVersion, UpdatedAt: row.UpdatedAt,
+		RatioFromCipher: row.RatioFromCipher, RatioToCipher: row.RatioToCipher,
+		NoteCipher: row.NoteCipher,
+	}
+}
+
+// CreateShareAdjustment 记录基金份额合并/拆分。
+//
+// 生效日按比例调整持有份额（含各成员归属份额），总成本、现金与净投入不变；
+// 同日（除权日）的后续交易按调整后的份额与价格处理。
+func (s *Service) CreateShareAdjustment(ctx context.Context, owner, traceID string, in ShareAdjustmentInput) (*ShareAdjustmentView, error) {
+	if err := s.ensureConsent(ctx, s.repo, owner); err != nil {
+		return nil, err
+	}
+	date, err := normalizeBusinessDate(in.AdjustDate, s.businessToday())
+	if err != nil {
+		return nil, err
+	}
+	kind := strings.TrimSpace(in.Kind)
+	if err := validateShareAdjustRatio(kind, in.RatioFrom, in.RatioTo); err != nil {
+		return nil, err
+	}
+	note, err := normalizeShareAdjustNote(in.Note)
+	if err != nil {
+		return nil, err
+	}
+	symbol := strings.ToUpper(strings.TrimSpace(in.Symbol))
+	if symbol == "" {
+		return nil, bizerr.New(bizerr.CodeInvalidArgument, "请选择资产")
+	}
+	asset, err := s.repo.GetAssetBySymbol(ctx, owner, symbol)
+	if err != nil {
+		return nil, err
+	}
+	if asset == nil {
+		return nil, bizerr.New(bizerr.CodeInvalidArgument, "资产不在库中，请先添加")
+	}
+	if asset.Kind == domain.LedgerAssetCash {
+		return nil, bizerr.New(bizerr.CodeInvalidArgument, "现金类资产不支持份额调整")
+	}
+
+	var view *ShareAdjustmentView
+	err = s.repo.Transaction(ctx, func(tx *repository.Repository) error {
+		if err := s.ensureConsent(ctx, tx, owner); err != nil {
+			return err
+		}
+		dek, keyVersion, err := s.dekFor(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		rowUID, err := security.NewRowUID()
+		if err != nil {
+			return err
+		}
+		fromCipher, err := s.sealInt(dek, owner, rowUID, "ratio_from", in.RatioFrom)
+		if err != nil {
+			return err
+		}
+		toCipher, err := s.sealInt(dek, owner, rowUID, "ratio_to", in.RatioTo)
+		if err != nil {
+			return err
+		}
+		noteCipher, err := s.sealText(dek, owner, rowUID, "note", note)
+		if err != nil {
+			return err
+		}
+		now := s.nowUTC()
+		row := &domain.LedgerShareAdjustment{
+			OwnerRef: owner, RowUID: rowUID, Symbol: symbol, Kind: kind,
+			AdjustDate: date, RatioFromCipher: fromCipher, RatioToCipher: toCipher,
+			NoteCipher: noteCipher, KeyVersion: keyVersion, CreatedAt: now, UpdatedAt: now,
+		}
+		row.RowMAC = s.keys.RowMAC(s.shareAdjustRow(row).Canonical())
+		if err := tx.CreateShareAdjustment(ctx, row); err != nil {
+			return err
+		}
+		if err := tx.AppendAudit(ctx, owner, "share.adjust", "share_adjustment", strconv.FormatUint(row.ID, 10), traceID); err != nil {
+			return err
+		}
+		view = &ShareAdjustmentView{
+			ID: row.ID, Symbol: symbol, Kind: kind, AdjustDate: date,
+			RatioFrom: in.RatioFrom, RatioTo: in.RatioTo, Note: note, CreatedAt: now,
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return view, nil
+}
+
+// DeleteShareAdjustment 删除一条份额调整。
+func (s *Service) DeleteShareAdjustment(ctx context.Context, owner, traceID string, id uint64) error {
+	return s.repo.Transaction(ctx, func(tx *repository.Repository) error {
+		if err := s.ensureConsent(ctx, tx, owner); err != nil {
+			return err
+		}
+		rows, err := tx.ListShareAdjustments(ctx, owner)
+		if err != nil {
+			return err
+		}
+		found := false
+		for _, row := range rows {
+			if row.ID == id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return notFound()
+		}
+		if err := tx.DeleteShareAdjustment(ctx, owner, id); err != nil {
+			return err
+		}
+		return tx.AppendAudit(ctx, owner, "share.adjust.delete", "share_adjustment", strconv.FormatUint(id, 10), traceID)
 	})
 }

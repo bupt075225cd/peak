@@ -52,6 +52,12 @@ const (
 	LedgerCashOther    = "other"    // 其他（如利息）
 )
 
+// 份额调整类型：基金份额合并（旧份额减少、单价抬升）或拆分（旧份额增加、单价摊薄）。
+const (
+	LedgerShareAdjustMerge = "merge"
+	LedgerShareAdjustSplit = "split"
+)
+
 // 手工校准原因（收益页兜底入口）。
 const (
 	LedgerAdjustMissingQuote = "missing_quote"
@@ -187,6 +193,31 @@ type LedgerCashAdjustment struct {
 	DeletedAt  gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
+// LedgerShareAdjustment 份额调整：基金份额合并/拆分。
+//
+// 按 ratio_to / ratio_from 等比调整持有份额（新份额 = 旧份额 × ratio_to / ratio_from），
+// 总成本不变、现金不变、不计入外部净投入；除权日回退价格按反比同步换算，
+// 保证合并/拆分日的市值与收益曲线连续。比例与备注为密文。
+type LedgerShareAdjustment struct {
+	ID       uint64 `gorm:"primaryKey" json:"id"`
+	OwnerRef string `gorm:"size:64;index:idx_ledger_share_adjust_owner_date,priority:1" json:"-"`
+	RowUID   string `gorm:"size:32" json:"-"`
+	Symbol   string `gorm:"size:32" json:"symbol"`
+	Kind     string `gorm:"size:8" json:"kind"`
+
+	AdjustDate string `gorm:"size:10;index:idx_ledger_share_adjust_owner_date,priority:2" json:"adjust_date"`
+
+	RatioFromCipher []byte `json:"-"`
+	RatioToCipher   []byte `json:"-"`
+	NoteCipher      []byte `json:"-"`
+
+	KeyVersion int            `gorm:"not null;default:1" json:"-"`
+	RowMAC     []byte         `json:"-"`
+	CreatedAt  time.Time      `json:"created_at"`
+	UpdatedAt  time.Time      `json:"updated_at"`
+	DeletedAt  gorm.DeletedAt `gorm:"index" json:"-"`
+}
+
 // LedgerAssetKindValid 判断资产类别枚举是否合法。
 func LedgerAssetKindValid(kind string) bool {
 	switch kind {
@@ -230,6 +261,11 @@ func LedgerCashAdjustKindValid(kind string) bool {
 		return true
 	}
 	return false
+}
+
+// LedgerShareAdjustKindValid 判断份额调整类型枚举是否合法。
+func LedgerShareAdjustKindValid(kind string) bool {
+	return kind == LedgerShareAdjustMerge || kind == LedgerShareAdjustSplit
 }
 
 // LedgerAdjustReasonValid 判断手工校准原因是否合法。

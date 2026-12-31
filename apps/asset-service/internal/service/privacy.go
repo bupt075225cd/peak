@@ -76,12 +76,13 @@ type ExportPayload struct {
 	// InsurancePolicies 家庭保险保单。
 	InsurancePolicies []InsurancePolicyView `json:"insurance_policies"`
 	// PortfolioAssets / Trades / CashAccounts / CashAdjustments 投资组合数据。
-	PortfolioAssets []AssetView           `json:"portfolio_assets"`
-	Trades          []TradeView           `json:"trades"`
-	CashAccounts    []CashAccountView     `json:"cash_accounts"`
-	CashAdjustments []CashAdjustmentView  `json:"cash_adjustments"`
-	Consent         *domain.LedgerConsent `json:"consent,omitempty"`
-	Audit           []ExportAuditEntry    `json:"audit"`
+	PortfolioAssets  []AssetView           `json:"portfolio_assets"`
+	Trades           []TradeView           `json:"trades"`
+	CashAccounts     []CashAccountView     `json:"cash_accounts"`
+	CashAdjustments  []CashAdjustmentView  `json:"cash_adjustments"`
+	ShareAdjustments []ShareAdjustmentView `json:"share_adjustments"`
+	Consent          *domain.LedgerConsent `json:"consent,omitempty"`
+	Audit            []ExportAuditEntry    `json:"audit"`
 }
 
 // ExportAuditEntry 导出时的审计摘要（不含金额）。
@@ -164,6 +165,10 @@ func (s *Service) Export(ctx context.Context, owner, traceID, passphrase string)
 	if err != nil {
 		return nil, "", err
 	}
+	shareAdjustments, err := s.ListShareAdjustments(ctx, owner)
+	if err != nil {
+		return nil, "", err
+	}
 	consent, err := s.repo.GetConsent(ctx, owner, domain.LedgerConsentPolicyVersion)
 	if err != nil {
 		return nil, "", err
@@ -186,7 +191,8 @@ func (s *Service) Export(ctx context.Context, owner, traceID, passphrase string)
 		InsurancePolicies:   insurancePolicies,
 		PortfolioAssets:     portfolioAssets, Trades: trades,
 		CashAccounts: cashAccounts, CashAdjustments: cashAdjustments,
-		Consent: consent, Audit: audit,
+		ShareAdjustments: shareAdjustments,
+		Consent:          consent, Audit: audit,
 	}
 	raw, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {

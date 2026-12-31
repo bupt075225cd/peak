@@ -33,10 +33,10 @@ type ReturnsPosition struct {
 // 自首次交易以来的累计收益（未实现 + 已实现 + 分红/费用），不包含组合层面的
 // 外部出入金与手工校准。
 type AssetReturnsSeries struct {
-	Symbol                string         `json:"symbol"`
-	Name                  string         `json:"name"`
-	Kind                  string         `json:"kind"`
-	CumulativeReturnCents int64          `json:"cumulative_return_cents"`
+	Symbol                string `json:"symbol"`
+	Name                  string `json:"name"`
+	Kind                  string `json:"kind"`
+	CumulativeReturnCents int64  `json:"cumulative_return_cents"`
 	// ValueCents 为期末持仓市值；MWR/TWR/Annualized 为该资产自身口径，
 	// 数据不足时为 null。
 	ValueCents int64          `json:"value_cents"`
@@ -49,12 +49,13 @@ type AssetReturnsSeries struct {
 
 // portfolioData 估值引擎的输入（全部为解密后的视图）。
 type portfolioData struct {
-	assets    []AssetView
-	trades    []TradeView
-	flows     []CashFlowView
-	adjusts   []CashAdjustmentView
-	opening   CashAccountView
-	overrides map[string]ValuationView
+	assets       []AssetView
+	trades       []TradeView
+	flows        []CashFlowView
+	adjusts      []CashAdjustmentView
+	shareAdjusts []ShareAdjustmentView
+	opening      CashAccountView
+	overrides    map[string]ValuationView
 }
 
 // quotePoint 行情点（价格 1e-4 元）。
@@ -128,7 +129,7 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 		netInvested = data.opening.OpeningCents
 	}
 
-	tradeIdx, flowIdx, adjustIdx := 0, 0, 0
+	tradeIdx, flowIdx, adjustIdx, shareAdjustIdx := 0, 0, 0, 0
 	quoteIdx := make(map[string]int, len(quotes))
 
 	for _, date := range dates {
@@ -161,6 +162,20 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 				}
 			}
 			adjustIdx++
+		}
+		// 份额合并/拆分：除权日先于当日交易调整份额，成本与现金不变。
+		for shareAdjustIdx < len(data.shareAdjusts) && data.shareAdjusts[shareAdjustIdx].AdjustDate == date {
+			adjust := data.shareAdjusts[shareAdjustIdx]
+			shareAdjustIdx++
+			st := state[adjust.Symbol]
+			if st == nil {
+				st = &positionState{lastEvent: -1}
+				state[adjust.Symbol] = st
+			}
+			applyShareAdjustment(st, adjust)
+			if st.traded && st.shares > 0 {
+				touched[adjust.Symbol] = true
+			}
 		}
 		for tradeIdx < len(data.trades) && data.trades[tradeIdx].TradeDate == date {
 			trade := data.trades[tradeIdx]
@@ -344,6 +359,70 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 		result.twr = &twr
 	}
 	return result
+}
+
+// applyShareAdjustment 按比例调整持仓份额与成员归属，成本与现金不变；
+// 最近可用价按反比换算，保证当日行情缺失时市值不因合并/拆分跳变。
+func applyShareAdjustment(st *positionState, adjust ShareAdjustmentView) {
+	if adjust.RatioFrom <= 0 || adjust.RatioTo <= 0 {
+		return
+	}
+	if st.shares > 0 {
+		st.shares = scaleByRatio(st.shares, adjust.RatioTo, adjust.RatioFrom)
+	}
+	if st.lastPrice > 0 {
+		st.lastPrice = scaleByRatio(st.lastPrice, adjust.RatioFrom, adjust.RatioTo)
+	}
+	scaleMemberShares(st, adjust.RatioTo, adjust.RatioFrom)
+	if st.shares <= 0 {
+		st.shares, st.costCents = 0, 0
+	}
+}
+
+// scaleByRatio 计算 value × numerator / denominator（正整数，四舍五入）。
+func scaleByRatio(value, numerator, denominator int64) int64 {
+	if value <= 0 || numerator <= 0 || denominator <= 0 {
+		return 0
+	}
+	return (value*numerator + denominator/2) / denominator
+}
+
+// scaleMemberShares 按比例折算各成员份额，并把舍入尾差并入份额最大者，
+// 保证各成员份额之和与聚合持仓一致。
+func scaleMemberShares(st *positionState, numerator, denominator int64) {
+	if len(st.members) == 0 || numerator <= 0 || denominator <= 0 {
+		return
+	}
+	keys := make([]string, 0, len(st.members))
+	for key := range st.members {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	var sum, anchorOld int64
+	anchor := ""
+	for _, key := range keys {
+		holding := st.members[key]
+		if holding.shares <= 0 {
+			continue
+		}
+		if holding.shares > anchorOld {
+			anchorOld, anchor = holding.shares, key
+		}
+		holding.shares = scaleByRatio(holding.shares, numerator, denominator)
+		sum += holding.shares
+	}
+	if diff := st.shares - sum; diff != 0 && anchor != "" {
+		holding := st.members[anchor]
+		holding.shares += diff
+		if holding.shares < 0 {
+			holding.shares = 0
+		}
+	}
+	for key, holding := range st.members {
+		if holding.shares <= 0 {
+			delete(st.members, key)
+		}
+	}
 }
 
 // signedFlow 外部流水的净投入方向：投入为正、转出为负。

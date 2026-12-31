@@ -40,6 +40,8 @@ const (
 	MaxSharesScaled int64 = 1_000_000_000 * 1_0000
 	// MaxPriceScaled 单笔价格上限（1e4 定点，即 100 万元）。
 	MaxPriceScaled int64 = 100_0000 * 1_0000
+	// MaxShareAdjustRatio 份额合并/拆分比例上限（每 from 份最多折算为 to 份）。
+	MaxShareAdjustRatio int64 = 10_000
 	// sharesScale 数量定点倍数：1e4，支持场外基金 0.0001 份。
 	sharesScale int64 = 1_0000
 	// priceScale 价格定点倍数：1e4，支持 0.0001 元。

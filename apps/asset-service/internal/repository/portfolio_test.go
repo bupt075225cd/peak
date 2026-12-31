@@ -358,3 +358,54 @@ func TestCashAccountAndAdjustmentRepository(t *testing.T) {
 		t.Fatalf("adjustments after delete = %+v", list)
 	}
 }
+
+func TestShareAdjustmentRepository(t *testing.T) {
+	r := newRepo(t)
+	ctx := context.Background()
+
+	rows := []*domain.LedgerShareAdjustment{
+		{
+			OwnerRef: "owner-a", RowUID: "share-2", Symbol: "510300",
+			Kind: domain.LedgerShareAdjustMerge, AdjustDate: "2026-03-01",
+			RatioFromCipher: []byte("f2"), RatioToCipher: []byte("t2"),
+			NoteCipher: []byte("n2"), KeyVersion: 1, RowMAC: []byte("mac"),
+		},
+		{
+			OwnerRef: "owner-a", RowUID: "share-1", Symbol: "510300",
+			Kind: domain.LedgerShareAdjustSplit, AdjustDate: "2026-01-10",
+			RatioFromCipher: []byte("f1"), RatioToCipher: []byte("t1"),
+			NoteCipher: []byte("n1"), KeyVersion: 1, RowMAC: []byte("mac"),
+		},
+	}
+	for _, row := range rows {
+		if err := r.CreateShareAdjustment(ctx, row); err != nil {
+			t.Fatalf("create share adjustment: %v", err)
+		}
+	}
+	if err := r.CreateShareAdjustment(ctx, &domain.LedgerShareAdjustment{
+		OwnerRef: "owner-b", RowUID: "share-other", Symbol: "510300",
+		Kind: domain.LedgerShareAdjustSplit, AdjustDate: "2026-01-01",
+		RatioFromCipher: []byte("x"), RatioToCipher: []byte("x"), NoteCipher: []byte("x"),
+		KeyVersion: 1, RowMAC: []byte("mac"),
+	}); err != nil {
+		t.Fatalf("create other share adjustment: %v", err)
+	}
+
+	list, err := r.ListShareAdjustments(ctx, "owner-a")
+	if err != nil || len(list) != 2 || list[0].RowUID != "share-1" || list[1].RowUID != "share-2" {
+		t.Fatalf("list share adjustments = %+v, %v", list, err)
+	}
+	if err := r.DeleteShareAdjustment(ctx, "owner-a", rows[0].ID); err != nil {
+		t.Fatalf("delete share adjustment: %v", err)
+	}
+	if list, _ = r.ListShareAdjustments(ctx, "owner-a"); len(list) != 1 || list[0].RowUID != "share-1" {
+		t.Fatalf("share adjustments after delete = %+v", list)
+	}
+	// 跨主人删除不影响他人数据。
+	if err := r.DeleteShareAdjustment(ctx, "owner-b", rows[1].ID); err != nil {
+		t.Fatalf("cross-owner delete: %v", err)
+	}
+	if list, _ = r.ListShareAdjustments(ctx, "owner-a"); len(list) != 1 || list[0].RowUID != "share-1" {
+		t.Fatalf("cross-owner delete changed owner-a = %+v", list)
+	}
+}

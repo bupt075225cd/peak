@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   listTrades: vi.fn(),
   listCashFlows: vi.fn(),
   listCashAdjustments: vi.fn(),
+  listShareAdjustments: vi.fn(),
   listValuations: vi.fn(),
   getCashAccount: vi.fn(),
   getMarketStatus: vi.fn(),
@@ -27,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   updateAsset: vi.fn(),
   setCashAccount: vi.fn(),
   createCashAdjustment: vi.fn(),
+  createDividendReinvestment: vi.fn(),
+  createShareAdjustment: vi.fn(),
   upsertValuation: vi.fn(),
   searchMarketSymbols: vi.fn(),
   refreshMarketQuotes: vi.fn(),
@@ -34,6 +37,7 @@ const mocks = vi.hoisted(() => ({
   deleteCashFlow: vi.fn(),
   deleteValuation: vi.fn(),
   deleteCashAdjustment: vi.fn(),
+  deleteShareAdjustment: vi.fn(),
   downloadBlob: vi.fn(),
   watermarkDataURL: vi.fn(),
   composeReturnsImage: vi.fn(),
@@ -229,6 +233,7 @@ beforeEach(() => {
   mocks.listTrades.mockResolvedValue([tradeFixture])
   mocks.listCashFlows.mockResolvedValue([flowFixture])
   mocks.listCashAdjustments.mockResolvedValue([])
+  mocks.listShareAdjustments.mockResolvedValue([])
   mocks.listValuations.mockResolvedValue([])
   mocks.getCashAccount.mockResolvedValue({ currency: 'CNY', opening_date: '2026-01-01', opening_cents: 0 })
   mocks.getMarketStatus.mockResolvedValue({
@@ -245,11 +250,14 @@ beforeEach(() => {
   mocks.updateAsset.mockResolvedValue({ ...assetFixture, archived: true })
   mocks.setCashAccount.mockResolvedValue({ currency: 'CNY', opening_date: '2026-01-01', opening_cents: 0 })
   mocks.createCashAdjustment.mockResolvedValue({})
+  mocks.createDividendReinvestment.mockResolvedValue({ price_scaled: 500000, amount_cents: 500000 })
+  mocks.createShareAdjustment.mockResolvedValue({ id: 1 })
   mocks.upsertValuation.mockResolvedValue({ id: 1, value_date: '2026-11-01', value_cents: 100_00, updated_at: '' })
   mocks.deleteTrade.mockResolvedValue(undefined)
   mocks.deleteCashFlow.mockResolvedValue(undefined)
   mocks.deleteValuation.mockResolvedValue(undefined)
   mocks.deleteCashAdjustment.mockResolvedValue(undefined)
+  mocks.deleteShareAdjustment.mockResolvedValue(undefined)
   mocks.refreshMarketQuotes.mockResolvedValue({
     refreshed: 1,
     status: { provider: 'mock', last_quote_date: '2026-11-23', tracked_symbols: 1, coverage_percent: 100, missing_dates: [] },
@@ -678,6 +686,128 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(wrapper.find('[data-test="position-shares"]').text()).toContain('••••••')
     expect(wrapper.find('[data-test="position-shares"]').text()).not.toContain('60 股')
     expect(wrapper.find('[data-test="position-price"]').text()).toContain('••••••')
+  })
+
+  it('份额合并/拆分：校验比例方向并提交', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="open-entry-menu"]').trigger('click')
+    await wrapper.find('[data-test="open-share-adjust"]').trigger('click')
+    expect(wrapper.find('[data-test="share-adjust-dialog"]').exists()).toBe(true)
+
+    await wrapper.find('[data-test="share-adjust-submit"]').trigger('click')
+    expect(wrapper.find('[data-test="share-adjust-error"]').text()).toContain('请选择资产')
+
+    await wrapper.find('[data-test="share-adjust-symbol"]').setValue('600519')
+    await wrapper.find('[data-test="share-adjust-from"]').setValue('0')
+    await wrapper.find('[data-test="share-adjust-submit"]').trigger('click')
+    expect(wrapper.find('[data-test="share-adjust-error"]').text()).toContain('折算比例')
+
+    await wrapper.find('[data-test="share-adjust-from"]').setValue('1')
+    await wrapper.find('[data-test="share-adjust-to"]').setValue('2')
+    await wrapper.find('[data-test="share-adjust-submit"]').trigger('click')
+    expect(wrapper.find('[data-test="share-adjust-error"]').text()).toContain('少于旧份额')
+
+    await wrapper.find('[data-test="share-adjust-kind"]').setValue('split')
+    await wrapper.find('[data-test="share-adjust-note"]').setValue('份额拆分')
+    await wrapper.find('[data-test="share-adjust-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.createShareAdjustment).toHaveBeenCalledWith({
+      symbol: '600519',
+      kind: 'split',
+      adjust_date: todayISODate(),
+      ratio_from: 1,
+      ratio_to: 2,
+      note: '份额拆分',
+    })
+    expect(wrapper.find('[data-test="share-adjust-dialog"]').exists()).toBe(false)
+    expect(mocks.getReturns).toHaveBeenCalledTimes(2)
+  })
+
+  it('管理记录展示份额调整并可删除', async () => {
+    mocks.listShareAdjustments.mockResolvedValue([
+      {
+        id: 7,
+        symbol: '510300',
+        kind: 'split',
+        adjust_date: '2026-01-06',
+        ratio_from: 1,
+        ratio_to: 2,
+        note: '份额拆分',
+        created_at: '',
+      },
+    ])
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="open-records"]').trigger('click')
+    await wrapper.find('[data-test="records-tab-others"]').trigger('click')
+    const records = wrapper.find('[data-test="returns-record-list"]')
+    expect(records.text()).toContain('份额拆分')
+    expect(records.text()).toContain('510300 · 1 份 → 2 份')
+    expect(records.text()).toContain('份额拆分')
+
+    await wrapper.find('[data-test="delete-share-adjust-7"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="confirm-action"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.deleteShareAdjustment).toHaveBeenCalledWith(7)
+    expect(mocks.getReturns).toHaveBeenCalledTimes(2)
+  })
+
+  it('红利再投资：只填确认日期与分红份额即可提交', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="open-entry-menu"]').trigger('click')
+    await wrapper.find('[data-test="open-reinvest"]').trigger('click')
+    expect(wrapper.find('[data-test="reinvest-dialog"]').exists()).toBe(true)
+
+    await wrapper.find('[data-test="reinvest-submit"]').trigger('click')
+    expect(wrapper.find('[data-test="reinvest-error"]').text()).toContain('份额')
+
+    await wrapper.find('[data-test="reinvest-shares"]').setValue('80.5')
+    await wrapper.find('[data-test="reinvest-submit"]').trigger('click')
+    expect(wrapper.find('[data-test="reinvest-error"]').text()).toContain('整数')
+
+    await wrapper.find('[data-test="reinvest-shares"]').setValue('80')
+    await wrapper.find('[data-test="reinvest-date"]').setValue('2999-01-01')
+    await wrapper.find('[data-test="reinvest-submit"]').trigger('click')
+    expect(wrapper.find('[data-test="reinvest-error"]').text()).toContain('晚于今天')
+
+    await wrapper.find('[data-test="reinvest-date"]').setValue(todayISODate())
+    await wrapper.find('[data-test="reinvest-price"]').setValue('1.23456')
+    await wrapper.find('[data-test="reinvest-submit"]').trigger('click')
+    expect(wrapper.find('[data-test="reinvest-error"]').text()).toContain('净值格式')
+
+    await wrapper.find('[data-test="reinvest-price"]').setValue('')
+    await wrapper.find('[data-test="reinvest-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.createDividendReinvestment).toHaveBeenCalledWith({
+      symbol: '600519',
+      adjust_date: todayISODate(),
+      shares_scaled: 800_000,
+      price_scaled: 0,
+      note: '红利再投资',
+      member_id: null,
+    })
+    expect(wrapper.find('[data-test="reinvest-dialog"]').exists()).toBe(false)
+    expect(mocks.getReturns).toHaveBeenCalledTimes(2)
+  })
+
+  it('红利再投资：展示预计金额并在无可用资产时提示', async () => {
+    mocks.listAssets.mockResolvedValue([])
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="open-entry-menu"]').trigger('click')
+    await wrapper.find('[data-test="open-reinvest"]').trigger('click')
+    expect(wrapper.find('[data-test="reinvest-dialog"]').text()).toContain('还没有可用')
+  })
+
+  it('红利再投资：手填净值时展示预计金额', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="open-entry-menu"]').trigger('click')
+    await wrapper.find('[data-test="open-reinvest"]').trigger('click')
+    await wrapper.find('[data-test="reinvest-shares"]').setValue('80')
+    await wrapper.find('[data-test="reinvest-price"]').setValue('50')
+    expect(wrapper.find('[data-test="reinvest-estimate"]').text()).toContain('4,000.00')
   })
 
   it('加载失败展示错误提示', async () => {

@@ -44,6 +44,13 @@ func (h *Handler) registerReturnsRoutes(api *gin.RouterGroup) {
 	api.GET("/portfolio/cash-adjustments", h.listCashAdjustments)
 	api.POST("/portfolio/cash-adjustments", h.createCashAdjustment)
 	api.DELETE("/portfolio/cash-adjustments/:id", h.deleteCashAdjustment)
+	// 红利再投资（一次录入同时生成现金分红与买入交易）
+	api.POST("/portfolio/dividend-reinvestments", h.createDividendReinvestment)
+
+	// 份额调整（基金份额合并/拆分）
+	api.GET("/portfolio/share-adjustments", h.listShareAdjustments)
+	api.POST("/portfolio/share-adjustments", h.createShareAdjustment)
+	api.DELETE("/portfolio/share-adjustments/:id", h.deleteShareAdjustment)
 
 	// 手工校准（行情缺失/特殊资产的兜底）
 	api.GET("/portfolio/adjustments", h.listValuations)
@@ -380,6 +387,74 @@ func (h *Handler) deleteCashAdjustment(c *gin.Context) {
 		return
 	}
 	if err := h.svc.DeleteCashAdjustment(c.Request.Context(), owner, traceID(c), id); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"deleted": true})
+}
+
+func (h *Handler) createDividendReinvestment(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	var in service.DividendReinvestmentInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpx.Fail(c, errors.New(errors.CodeInvalidArgument, "请求参数格式错误"))
+		return
+	}
+	view, err := h.svc.CreateDividendReinvestment(c.Request.Context(), owner, traceID(c), in)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, view)
+}
+
+// ── 份额调整 ──────────────────────────────────────────────
+
+func (h *Handler) listShareAdjustments(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	items, err := h.svc.ListShareAdjustments(c.Request.Context(), owner)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"items": items})
+}
+
+func (h *Handler) createShareAdjustment(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	var in service.ShareAdjustmentInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpx.Fail(c, errors.New(errors.CodeInvalidArgument, "请求参数格式错误"))
+		return
+	}
+	view, err := h.svc.CreateShareAdjustment(c.Request.Context(), owner, traceID(c), in)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, view)
+}
+
+func (h *Handler) deleteShareAdjustment(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	id, err := parseID(c)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if err := h.svc.DeleteShareAdjustment(c.Request.Context(), owner, traceID(c), id); err != nil {
 		httpx.Fail(c, err)
 		return
 	}

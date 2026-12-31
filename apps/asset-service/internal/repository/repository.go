@@ -639,6 +639,9 @@ func (r *Repository) PurgeOwner(ctx context.Context, owner string) error {
 				return tx.Unscoped().Where("owner_ref = ?", owner).Delete(&domain.LedgerCashAdjustment{}).Error
 			},
 			func() error {
+				return tx.Unscoped().Where("owner_ref = ?", owner).Delete(&domain.LedgerShareAdjustment{}).Error
+			},
+			func() error {
 				return tx.Unscoped().Where("owner_ref = ?", owner).Delete(&domain.LedgerAuditLog{}).Error
 			},
 			func() error {
@@ -682,6 +685,7 @@ func (r *Repository) ClearLedgerData(ctx context.Context, owner string) error {
 		&domain.LedgerTrade{},
 		&domain.LedgerCashAccount{},
 		&domain.LedgerCashAdjustment{},
+		&domain.LedgerShareAdjustment{},
 	}
 	for _, model := range models {
 		if err := r.db.WithContext(ctx).Unscoped().

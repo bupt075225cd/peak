@@ -214,4 +214,60 @@ func TestPortfolioListingEndpoints(t *testing.T) {
 	if w, _ := e.call(t, http.MethodDelete, "/api/ledger/portfolio/cash-adjustments/abc", uid, "", nil); w.Code != http.StatusBadRequest {
 		t.Fatalf("delete adjustment bad id = %d", w.Code)
 	}
+
+	// 份额调整：列表 → 新增 → 列表 → 删除。
+	_, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/share-adjustments", uid, "", nil)
+	var shareAdjustments struct {
+		Items []struct {
+			ID         uint64 `json:"id"`
+			Kind       string `json:"kind"`
+			RatioFrom  int64  `json:"ratio_from"`
+			RatioTo    int64  `json:"ratio_to"`
+			AdjustDate string `json:"adjust_date"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(resp.Data, &shareAdjustments); err != nil || len(shareAdjustments.Items) != 0 {
+		t.Fatalf("empty share adjustments = %+v, %v", shareAdjustments, err)
+	}
+	w, resp = e.call(t, http.MethodPost, "/api/ledger/portfolio/share-adjustments", uid, "", map[string]any{
+		"symbol": "600519", "kind": "merge", "adjust_date": "2026-01-07",
+		"ratio_from": 2, "ratio_to": 1, "note": "份额合并",
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("create share adjustment: %d %s", w.Code, w.Body.String())
+	}
+	var shareAdjustment struct {
+		ID        uint64 `json:"id"`
+		Kind      string `json:"kind"`
+		RatioFrom int64  `json:"ratio_from"`
+		RatioTo   int64  `json:"ratio_to"`
+	}
+	if err := json.Unmarshal(resp.Data, &shareAdjustment); err != nil || shareAdjustment.ID == 0 ||
+		shareAdjustment.Kind != "merge" || shareAdjustment.RatioFrom != 2 || shareAdjustment.RatioTo != 1 {
+		t.Fatalf("share adjustment = %+v, %v", shareAdjustment, err)
+	}
+	if w, _ := e.call(t, http.MethodPost, "/api/ledger/portfolio/share-adjustments", uid, "", "not-an-object"); w.Code != http.StatusBadRequest {
+		t.Fatalf("create share adjustment bad json = %d", w.Code)
+	}
+	if w, _ := e.call(t, http.MethodPost, "/api/ledger/portfolio/share-adjustments", uid, "", map[string]any{
+		"symbol": "600519", "kind": "merge", "adjust_date": "2026-01-07",
+		"ratio_from": 1, "ratio_to": 2,
+	}); w.Code != http.StatusBadRequest {
+		t.Fatalf("create share adjustment bad ratio = %d", w.Code)
+	}
+	_, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/share-adjustments", uid, "", nil)
+	if err := json.Unmarshal(resp.Data, &shareAdjustments); err != nil || len(shareAdjustments.Items) != 1 ||
+		shareAdjustments.Items[0].Kind != "merge" || shareAdjustments.Items[0].AdjustDate != "2026-01-07" {
+		t.Fatalf("share adjustments = %+v, %v", shareAdjustments, err)
+	}
+	shareAdjustPath := "/api/ledger/portfolio/share-adjustments/" + strconv.FormatUint(shareAdjustment.ID, 10)
+	if w, _ := e.call(t, http.MethodDelete, shareAdjustPath, uid, "", nil); w.Code != http.StatusOK {
+		t.Fatalf("delete share adjustment = %d", w.Code)
+	}
+	if w, _ := e.call(t, http.MethodDelete, shareAdjustPath, uid, "", nil); w.Code != http.StatusNotFound {
+		t.Fatalf("delete share adjustment twice = %d", w.Code)
+	}
+	if w, _ := e.call(t, http.MethodDelete, "/api/ledger/portfolio/share-adjustments/abc", uid, "", nil); w.Code != http.StatusBadRequest {
+		t.Fatalf("delete share adjustment bad id = %d", w.Code)
+	}
 }
