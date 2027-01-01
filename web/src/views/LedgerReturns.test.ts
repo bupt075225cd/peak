@@ -419,6 +419,136 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(wrapper.findAll('[data-test="position-member"]')).toHaveLength(2)
   })
 
+  it('点击持仓行查看该标的与归属成员的交易明细', async () => {
+    mocks.listTrades.mockResolvedValue([
+      { ...tradeFixture, id: 1, asset_id: 1, member_id: 1, member_name: '张三', trade_date: '2026-01-05' },
+      { ...tradeFixture, id: 2, asset_id: 1, member_id: 2, member_name: '李四', trade_date: '2026-02-06' },
+      { ...tradeFixture, id: 3, asset_id: 2, symbol: '000001', name: '平安银行', member_id: 1, member_name: '张三' },
+    ])
+    const wrapper = await mountView()
+
+    await wrapper.findAll('[data-test="position-row"]')[0].trigger('click')
+    const drawer = wrapper.find('[data-test="position-trades"]')
+    expect(drawer.exists()).toBe(true)
+    expect(wrapper.find('[data-test="position-trades-scope"]').text()).toContain('张三')
+    expect(wrapper.findAll('[data-test="position-timeline-row"]')).toHaveLength(1)
+    expect(wrapper.find('[data-test="position-timeline-row"]').text()).toContain('2026-01-05')
+
+    await wrapper.find('[data-test="position-trades-close"]').trigger('click')
+    expect(wrapper.find('[data-test="position-trades"]').exists()).toBe(false)
+
+    await wrapper.findAll('[data-test="position-row"]')[1].trigger('click')
+    expect(wrapper.find('[data-test="position-trades-scope"]').text()).toContain('李四')
+    expect(wrapper.find('[data-test="position-timeline-row"]').text()).toContain('2026-02-06')
+  })
+
+  it('持仓交易明细合并分红与份额调整，费用只显示合计并隔离其他成员与标的', async () => {
+    mocks.listTrades.mockResolvedValue([
+      { ...tradeFixture, id: 1, asset_id: 1, member_id: 1, member_name: '张三' },
+    ])
+    mocks.listCashAdjustments.mockResolvedValue([
+      {
+        id: 51,
+        symbol: '600519',
+        kind: 'dividend',
+        adjust_date: '2026-01-10',
+        amount_cents: 10_000,
+        note: '年度分红',
+        member_id: 1,
+        member_name: '张三',
+        created_at: '',
+      },
+      {
+        id: 52,
+        symbol: '600519',
+        kind: 'fee',
+        adjust_date: '2026-01-11',
+        amount_cents: 300,
+        note: '账户管理费',
+        member_id: 1,
+        member_name: '张三',
+        created_at: '',
+      },
+      {
+        id: 53,
+        symbol: '600519',
+        kind: 'dividend',
+        adjust_date: '2026-01-12',
+        amount_cents: 5_000,
+        note: '李四分红',
+        member_id: 2,
+        member_name: '李四',
+        created_at: '',
+      },
+      {
+        id: 54,
+        symbol: '000001',
+        kind: 'dividend',
+        adjust_date: '2026-01-13',
+        amount_cents: 2_000,
+        note: '其他标的分红',
+        member_id: 1,
+        member_name: '张三',
+        created_at: '',
+      },
+    ])
+    mocks.listShareAdjustments.mockResolvedValue([
+      {
+        id: 61,
+        symbol: '600519',
+        kind: 'split',
+        adjust_date: '2026-01-15',
+        ratio_from: 1,
+        ratio_to: 2,
+        note: '份额拆分',
+        created_at: '',
+      },
+      {
+        id: 62,
+        symbol: '000001',
+        kind: 'merge',
+        adjust_date: '2026-01-16',
+        ratio_from: 2,
+        ratio_to: 1,
+        note: '其他标的合并',
+        created_at: '',
+      },
+    ])
+    const wrapper = await mountView()
+
+    await wrapper.findAll('[data-test="position-row"]')[0].trigger('click')
+    const text = wrapper.find('[data-test="position-trades"]').text()
+    expect(text).toContain('年度分红')
+    expect(text).toContain('份额拆分')
+    expect(text).toContain('1 份 → 2 份')
+    expect(text).not.toContain('账户管理费')
+    expect(text).not.toContain('李四分红')
+    expect(text).not.toContain('其他标的分红')
+    expect(text).not.toContain('其他标的合并')
+    expect(wrapper.find('[data-test="position-fees-total"]').text()).toContain('3.00 元')
+    expect(wrapper.findAll('[data-test="position-timeline-row"]')).toHaveLength(3)
+
+    await wrapper.find('[data-test="position-trades-close"]').trigger('click')
+    await wrapper.findAll('[data-test="position-row"]')[1].trigger('click')
+    const otherText = wrapper.find('[data-test="position-trades"]').text()
+    expect(otherText).toContain('李四分红')
+    expect(otherText).not.toContain('年度分红')
+    expect(otherText).toContain('份额拆分')
+  })
+
+  it('切换归属成员时关闭已打开的交易明细抽屉', async () => {
+    mocks.listTrades.mockResolvedValue([
+      { ...tradeFixture, id: 1, member_id: 1, member_name: '张三' },
+    ])
+    const wrapper = await mountView()
+    await wrapper.findAll('[data-test="position-row"]')[0].trigger('click')
+    expect(wrapper.find('[data-test="position-trades"]').exists()).toBe(true)
+
+    await wrapper.find('[data-test="returns-member-1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="position-trades"]').exists()).toBe(false)
+  })
+
   it('单资产导出图带资产范围标签', async () => {
     const wrapper = await mountView()
     await wrapper.find('[data-test="returns-asset-filter"]').setValue('600519')

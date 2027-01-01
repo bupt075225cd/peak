@@ -9,6 +9,7 @@ import CashFlowDialog from '../components/ledger/CashFlowDialog.vue'
 import CashOpeningDialog from '../components/ledger/CashOpeningDialog.vue'
 import LedgerConfirmDialog from '../components/ledger/LedgerConfirmDialog.vue'
 import MemberScopePills from '../components/ledger/MemberScopePills.vue'
+import PositionTradesDrawer from '../components/ledger/PositionTradesDrawer.vue'
 import PositionsTable from '../components/ledger/PositionsTable.vue'
 import PrivacyConsentDialog from '../components/ledger/PrivacyConsentDialog.vue'
 import ReturnsChart from '../components/ledger/ReturnsChart.vue'
@@ -60,6 +61,7 @@ import {
   type MarketStatus,
   type PortfolioAsset,
   type PortfolioAssetInput,
+  type ReturnsPosition,
   type TradeInput,
 } from '../api/ledger'
 import { useChartFullscreen } from '../composables/useChartFullscreen'
@@ -98,6 +100,7 @@ const calibrationOpen = ref(false)
 const listOpen = ref(false)
 const selectedSymbol = ref('')
 const selectedMember = ref('')
+const selectedPosition = ref<ReturnsPosition | null>(null)
 
 const saving = ref(false)
 const dialogError = ref('')
@@ -165,6 +168,33 @@ const visiblePositions = computed(() => {
 const positionsEmptyText = computed(() =>
   selectedSymbol.value || selectedMember.value ? '当前筛选范围内没有持仓。' : '',
 )
+// 持仓行按「标的 × 归属成员」聚合，交易明细同样按这两个维度过滤。
+const selectedPositionTrades = computed(() => {
+  const position = selectedPosition.value
+  if (!position) return []
+  return scopedTrades.value.filter(
+    (trade) =>
+      trade.asset_id === position.asset_id &&
+      (trade.member_id ?? null) === (position.member_id ?? null),
+  )
+})
+// 现金调整按资产代码（无 asset_id）与归属成员匹配；份额调整作用于整个标的、不区分成员。
+const selectedPositionAdjustments = computed(() => {
+  const position = selectedPosition.value
+  if (!position) return []
+  const symbol = position.symbol.toUpperCase()
+  return scopedAdjustments.value.filter(
+    (item) =>
+      item.symbol.toUpperCase() === symbol &&
+      (item.member_id ?? null) === (position.member_id ?? null),
+  )
+})
+const selectedPositionShareAdjustments = computed(() => {
+  const position = selectedPosition.value
+  if (!position) return []
+  const symbol = position.symbol.toUpperCase()
+  return shareAdjustments.value.filter((item) => item.symbol.toUpperCase() === symbol)
+})
 const selectedAsset = computed(
   () => assetOptions.value.find((item) => item.symbol === selectedSymbol.value) ?? null,
 )
@@ -269,7 +299,10 @@ async function reloadReturns() {
   }
 }
 
-watch(selectedMember, reloadReturns)
+watch(selectedMember, () => {
+  selectedPosition.value = null
+  void reloadReturns()
+})
 
 async function handleAccept() {
   const ok = await accept()
@@ -723,6 +756,7 @@ async function handleDownload() {
           :cash-cents="view.cash_cents"
           :hidden="hidden"
           :empty-text="positionsEmptyText"
+          @select="selectedPosition = $event"
         />
 
         <footer class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/70 bg-white px-5 py-3.5">
@@ -826,6 +860,15 @@ async function handleDownload() {
       @delete-adjustment="askRemoveAdjustment"
       @delete-share-adjustment="askRemoveShareAdjustment"
       @delete-valuation="askRemoveValuation"
+    />
+    <PositionTradesDrawer
+      :open="!!selectedPosition"
+      :position="selectedPosition"
+      :trades="selectedPositionTrades"
+      :adjustments="selectedPositionAdjustments"
+      :share-adjustments="selectedPositionShareAdjustments"
+      :hidden="hidden"
+      @close="selectedPosition = null"
     />
     <LedgerConfirmDialog
       v-if="removeTarget"

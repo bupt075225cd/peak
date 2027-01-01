@@ -51,4 +51,22 @@ describe('PositionsTable.vue 持仓明细', () => {
     const wrapper = mountTable({ positions: [], emptyText: '当前筛选范围内没有持仓。' })
     expect(wrapper.find('[data-test="positions-empty"]').text()).toBe('当前筛选范围内没有持仓。')
   })
+
+  it('点击持仓行触发 select，携带标的与归属成员', async () => {
+    const wrapper = mountTable()
+    const rows = wrapper.findAll('[data-test="position-row"]')
+    expect(rows).toHaveLength(2)
+
+    await rows[1].trigger('click')
+    expect(wrapper.emitted('select')).toEqual([[positions[1]]])
+  })
+
+  it('持仓行支持键盘回车与空格查看交易明细', async () => {
+    const wrapper = mountTable()
+    const row = wrapper.findAll('[data-test="position-row"]')[0]
+
+    await row.trigger('keydown.enter')
+    await row.trigger('keydown.space')
+    expect(wrapper.emitted('select')).toEqual([[base], [base]])
+  })
 })

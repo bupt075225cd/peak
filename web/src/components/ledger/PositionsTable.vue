@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { ChevronRight } from 'lucide-vue-next'
 import { formatCents, MONEY_MASK } from '../../utils/money'
 import { formatScaled } from '../../utils/returns'
 import { formatSignedCents, toneOf } from '../../utils/returns'
@@ -11,6 +12,10 @@ const props = defineProps<{
   hidden: boolean
   /** 无持仓时的提示；由页面按当前筛选范围传入。 */
   emptyText?: string
+}>()
+
+const emit = defineEmits<{
+  (e: 'select', position: ReturnsPosition): void
 }>()
 
 const TONE_CLASS: Record<'up' | 'down' | 'flat', string> = {
@@ -56,9 +61,23 @@ const scaled = (value: number) => (props.hidden ? MONEY_MASK : formatScaled(valu
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-100">
-          <tr v-for="row in positions" :key="rowKey(row)">
+          <tr
+            v-for="row in positions"
+            :key="rowKey(row)"
+            class="cursor-pointer transition-colors hover:bg-slate-50/70 focus:bg-slate-50 focus:outline-none"
+            tabindex="0"
+            role="button"
+            :aria-label="`查看 ${row.name || row.symbol} ${row.member_name || '我'} 的交易明细`"
+            data-test="position-row"
+            @click="emit('select', row)"
+            @keydown.enter="emit('select', row)"
+            @keydown.space.prevent="emit('select', row)"
+          >
             <td class="py-2.5">
-              <p class="text-ink">{{ row.name || row.symbol }}</p>
+              <p class="flex items-center gap-1 text-ink">
+                {{ row.name || row.symbol }}
+                <ChevronRight class="h-3.5 w-3.5 shrink-0 text-ink-faint" aria-hidden="true" />
+              </p>
               <p class="text-[11px] text-ink-faint">
                 {{ row.symbol }}
                 <span v-if="row.price_date" :class="row.stale_days > 2 ? 'text-amber-600' : ''">
