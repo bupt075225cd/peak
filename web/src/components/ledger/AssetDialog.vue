@@ -16,6 +16,7 @@ const emit = defineEmits<{
   (e: 'close'): void
   (e: 'submit', input: PortfolioAssetInput): void
   (e: 'archive', id: number): void
+  (e: 'update-kind', id: number, kind: AssetKind): void
 }>()
 
 type Tab = 'list' | 'create'
@@ -96,6 +97,11 @@ function pick(hit: MarketSymbolHit) {
   customKind.value = hit.kind
 }
 
+function changeKind(id: number, event: Event) {
+  const kind = (event.target as HTMLSelectElement).value as AssetKind
+  emit('update-kind', id, kind)
+}
+
 function submit() {
   const symbol = (picked.value?.symbol ?? keyword.value).trim().toUpperCase()
   if (!/^[0-9A-Za-z.\-]{2,16}$/.test(symbol)) {
@@ -110,7 +116,7 @@ function submit() {
   emit('submit', {
     symbol,
     alias: alias.value.trim() || undefined,
-    kind: picked.value ? undefined : customKind.value,
+    kind: customKind.value,
   })
 }
 
@@ -171,7 +177,22 @@ useModalBehavior({
           <li v-for="item in active" :key="item.id" class="flex items-center justify-between gap-3 py-3">
             <div class="min-w-0">
               <p class="truncate text-sm text-ink">{{ item.alias }} <span class="text-xs text-ink-faint">{{ item.symbol }}</span></p>
-              <p class="mt-0.5 text-xs text-ink-faint">{{ item.kind_label }} · {{ item.currency }}</p>
+              <p class="mt-0.5 flex items-center gap-1 text-xs text-ink-faint">
+                <select
+                  :value="item.kind"
+                  class="cursor-pointer rounded bg-transparent text-xs text-ink-soft outline-none"
+                  :aria-label="`修改 ${item.alias} 的资产类别`"
+                  :data-test="`asset-kind-${item.id}`"
+                  @change="changeKind(item.id, $event)"
+                >
+                  <option value="stock">股票</option>
+                  <option value="etf">场内基金</option>
+                  <option value="fund_otc">场外基金</option>
+                  <option value="bond">债券</option>
+                  <option value="cash">现金</option>
+                </select>
+                <span>· {{ item.currency }}</span>
+              </p>
             </div>
             <button
               type="button"
@@ -231,7 +252,7 @@ useModalBehavior({
           />
         </label>
 
-        <label v-if="!picked" class="mt-4 block">
+        <label class="mt-4 block">
           <span class="text-sm text-ink-soft">资产类别</span>
           <select
             v-model="customKind"
@@ -244,8 +265,8 @@ useModalBehavior({
             <option value="bond">债券</option>
           </select>
         </label>
-        <p v-else class="mt-3 text-xs text-ink-faint">
-          已匹配：{{ picked.name }} · {{ picked.kind }} · {{ picked.market }} · {{ picked.currency }}
+        <p v-if="picked" class="mt-3 text-xs text-ink-faint">
+          已匹配：{{ picked.name }}。同一代码同时在场内/场外挂牌时（如 LOF 基金），请按实际份额选择类别。
         </p>
 
         <p v-if="localError || error" class="mt-3 text-xs text-ledger-up" data-test="asset-error">

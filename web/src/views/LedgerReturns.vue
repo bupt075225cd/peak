@@ -380,6 +380,10 @@ async function archiveAsset(id: number) {
   await run(() => updateAsset(id, { archived: true }), '归档资产失败，请稍后重试')
 }
 
+async function updateAssetKind(id: number, kind: AssetKind) {
+  await run(() => updateAsset(id, { kind }), '修改资产类别失败，请稍后重试')
+}
+
 async function submitOpening(input: CashAccount) {
   const ok = await run(() => setCashAccount(input), '保存期初现金失败，请稍后重试')
   if (ok) openingOpen.value = false
@@ -799,6 +803,7 @@ async function handleDownload() {
       @close="assetOpen = false"
       @submit="submitAsset"
       @archive="archiveAsset"
+      @update-kind="updateAssetKind"
     />
     <CashOpeningDialog
       :open="openingOpen"

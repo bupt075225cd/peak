@@ -145,13 +145,14 @@ func (r *Repository) CreateAsset(ctx context.Context, row *domain.LedgerPortfoli
 	return r.db.WithContext(ctx).Create(row).Error
 }
 
-// UpdateAsset 更新别名/归档状态（密文与行 MAC 一并刷新）。
+// UpdateAsset 更新类别/别名/归档状态（密文与行 MAC 一并刷新）。
 func (r *Repository) UpdateAsset(ctx context.Context, row *domain.LedgerPortfolioAsset) error {
 	return r.db.WithContext(ctx).Model(&domain.LedgerPortfolioAsset{}).
 		Where("id = ? AND owner_ref = ?", row.ID, row.OwnerRef).
 		Updates(map[string]any{
 			"row_uid":      row.RowUID,
 			"alias_cipher": row.AliasCipher,
+			"kind":         row.Kind,
 			"archived":     row.Archived,
 			"key_version":  row.KeyVersion,
 			"row_mac":      row.RowMAC,
@@ -183,6 +184,14 @@ func (r *Repository) ListPortfolioSymbols(ctx context.Context) ([]string, error)
 func (r *Repository) ListTrades(ctx context.Context, owner string) ([]domain.LedgerTrade, error) {
 	var rows []domain.LedgerTrade
 	err := r.db.WithContext(ctx).Where("owner_ref = ?", owner).
+		Order("trade_date ASC, id ASC").Find(&rows).Error
+	return rows, err
+}
+
+// ListTradesByAsset 读取某资产的全部交易（用于类别变更时的兼容性校验）。
+func (r *Repository) ListTradesByAsset(ctx context.Context, owner string, assetID uint64) ([]domain.LedgerTrade, error) {
+	var rows []domain.LedgerTrade
+	err := r.db.WithContext(ctx).Where("owner_ref = ? AND asset_id = ?", owner, assetID).
 		Order("trade_date ASC, id ASC").Find(&rows).Error
 	return rows, err
 }

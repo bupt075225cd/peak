@@ -126,6 +126,90 @@ func TestAssetAndTradeValidationBranches(t *testing.T) {
 	}
 }
 
+func TestAssetKindOverrideAndChange(t *testing.T) {
+	svc, owner := seedService(t)
+	ctx := t.Context()
+
+	// 字典中 510300 为场内基金；LOF 等场内/场外双挂牌代码允许用户显式指定场外基金。
+	otc, err := svc.CreateAsset(ctx, owner, "t", AssetInput{
+		Symbol: "510300", Kind: domain.LedgerAssetFundOTC,
+	})
+	if err != nil || otc.Kind != domain.LedgerAssetFundOTC || otc.KindLabel != "场外基金" {
+		t.Fatalf("explicit kind asset = %+v, %v", otc, err)
+	}
+	// 显式传入非法类别时不再被字典静默覆盖。
+	if _, err := svc.CreateAsset(ctx, owner, "t", AssetInput{
+		Symbol: "000001", Kind: "crypto",
+	}); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+		t.Fatalf("invalid explicit kind err = %v", err)
+	}
+	// 未传类别时沿用字典类别。
+	defaulted, err := svc.CreateAsset(ctx, owner, "t", AssetInput{Symbol: "000001"})
+	if err != nil || defaulted.Kind != domain.LedgerAssetStock {
+		t.Fatalf("default kind asset = %+v, %v", defaulted, err)
+	}
+
+	// 已有小数份额交易的场外基金不能改为场内基金；改为现金或非法类别同样拒绝。
+	if _, err := svc.CreateTrade(ctx, owner, "t", TradeInput{
+		AssetID: otc.ID, TradeDate: "2026-01-05", Direction: domain.LedgerTradeBuy,
+		SharesScaled: 12_738_200, PriceScaled: 15_682,
+	}); err != nil {
+		t.Fatalf("fractional otc trade: %v", err)
+	}
+	etf := domain.LedgerAssetETF
+	if _, err := svc.UpdateAsset(ctx, owner, "t", otc.ID, AssetPatchInput{Kind: &etf}); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+		t.Fatalf("change kind with fractional trades err = %v", err)
+	}
+	cash := domain.LedgerAssetCash
+	if _, err := svc.UpdateAsset(ctx, owner, "t", otc.ID, AssetPatchInput{Kind: &cash}); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+		t.Fatalf("change kind to cash with trades err = %v", err)
+	}
+	invalid := "crypto"
+	if _, err := svc.UpdateAsset(ctx, owner, "t", otc.ID, AssetPatchInput{Kind: &invalid}); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+		t.Fatalf("change kind invalid err = %v", err)
+	}
+
+	// 整数份额的交易可改为场内基金。
+	bond, err := svc.CreateAsset(ctx, owner, "t", AssetInput{Symbol: "019547"})
+	if err != nil || bond.Kind != domain.LedgerAssetBond {
+		t.Fatalf("bond asset = %+v, %v", bond, err)
+	}
+	if _, err := svc.CreateTrade(ctx, owner, "t", TradeInput{
+		AssetID: bond.ID, TradeDate: "2026-01-05", Direction: domain.LedgerTradeBuy,
+		SharesScaled: 1_000_000, PriceScaled: 100_000,
+	}); err != nil {
+		t.Fatalf("bond trade: %v", err)
+	}
+	updated, err := svc.UpdateAsset(ctx, owner, "t", bond.ID, AssetPatchInput{Kind: &etf})
+	if err != nil || updated.Kind != domain.LedgerAssetETF {
+		t.Fatalf("change kind to etf = %+v, %v", updated, err)
+	}
+
+	// 待确认净值的场外申购不能改为非场外基金。
+	pendingAsset, err := svc.CreateAsset(ctx, owner, "t", AssetInput{Symbol: "110011"})
+	if err != nil {
+		t.Fatalf("pending asset: %v", err)
+	}
+	if _, err := svc.CreateTrade(ctx, owner, "t", TradeInput{
+		AssetID: pendingAsset.ID, TradeDate: "2026-01-06", Direction: domain.LedgerTradeBuy,
+		SharesScaled: 1_234_500, UnknownPrice: true,
+	}); err != nil {
+		t.Fatalf("pending nav trade: %v", err)
+	}
+	if _, err := svc.UpdateAsset(ctx, owner, "t", pendingAsset.ID, AssetPatchInput{Kind: &etf}); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
+		t.Fatalf("change kind with pending nav err = %v", err)
+	}
+	// 无交易的资产可直接改类别。
+	untraded, err := svc.CreateAsset(ctx, owner, "t", AssetInput{Symbol: "CUSTOM-FUND", Kind: domain.LedgerAssetETF})
+	if err != nil {
+		t.Fatalf("untraded asset: %v", err)
+	}
+	otcKind := domain.LedgerAssetFundOTC
+	if changed, err := svc.UpdateAsset(ctx, owner, "t", untraded.ID, AssetPatchInput{Kind: &otcKind}); err != nil || changed.Kind != domain.LedgerAssetFundOTC {
+		t.Fatalf("change untraded kind = %+v, %v", changed, err)
+	}
+}
+
 func TestSeriesTrimAndDownsample(t *testing.T) {
 	points := []ReturnsPoint{
 		{Date: "2026-01-01", ValueCents: 1},

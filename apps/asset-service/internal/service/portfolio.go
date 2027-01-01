@@ -39,8 +39,9 @@ type AssetInput struct {
 	Currency string `json:"currency"`
 }
 
-// AssetPatchInput 修改别名或归档状态。
+// AssetPatchInput 修改类别、别名或归档状态。
 type AssetPatchInput struct {
+	Kind     *string `json:"kind"`
 	Alias    *string `json:"alias"`
 	Archived *bool   `json:"archived"`
 }
@@ -375,8 +376,10 @@ func (s *Service) CreateAsset(ctx context.Context, owner, traceID string, in Ass
 		return nil, err
 	}
 
+	// 用户显式选择的类别优先：LOF 等同一代码兼具场内/场外份额的基金，
+	// 字典只能缓存一种类别，需允许用户按实际份额类型覆盖。
 	kind := strings.TrimSpace(in.Kind)
-	if dict != nil && dict.Kind != "" {
+	if kind == "" && dict != nil {
 		kind = dict.Kind
 	}
 	if !domain.LedgerAssetKindValid(kind) {
@@ -483,7 +486,7 @@ func aliasOf(dict *domain.MarketSymbol) string {
 	return dict.Name
 }
 
-// UpdateAsset 修改别名或归档状态。
+// UpdateAsset 修改类别、别名或归档状态。
 func (s *Service) UpdateAsset(ctx context.Context, owner, traceID string, id uint64, in AssetPatchInput) (*AssetView, error) {
 	var view *AssetView
 	err := s.repo.Transaction(ctx, func(tx *repository.Repository) error {
@@ -519,6 +522,19 @@ func (s *Service) UpdateAsset(ctx context.Context, owner, traceID string, id uin
 		if in.Archived != nil {
 			archived = *in.Archived
 		}
+		kind := row.Kind
+		if in.Kind != nil {
+			next := strings.TrimSpace(*in.Kind)
+			if !domain.LedgerAssetKindValid(next) {
+				return bizerr.New(bizerr.CodeInvalidArgument, "资产类别不合法")
+			}
+			if next != kind {
+				if err := s.ensureKindCompatible(ctx, tx, owner, row.ID, next, dek); err != nil {
+					return err
+				}
+				kind = next
+			}
+		}
 		rowUID, err := security.NewRowUID()
 		if err != nil {
 			return err
@@ -528,7 +544,7 @@ func (s *Service) UpdateAsset(ctx context.Context, owner, traceID string, id uin
 		if err != nil {
 			return err
 		}
-		row.RowUID, row.AliasCipher, row.Archived = rowUID, aliasCipher, archived
+		row.RowUID, row.AliasCipher, row.Archived, row.Kind = rowUID, aliasCipher, archived, kind
 		row.KeyVersion, row.UpdatedAt = keyVersion, now
 		row.RowMAC = s.keys.RowMAC(s.assetRow(row).Canonical())
 		if err := tx.UpdateAsset(ctx, row); err != nil {
@@ -548,6 +564,36 @@ func (s *Service) UpdateAsset(ctx context.Context, owner, traceID string, id uin
 		return nil, err
 	}
 	return view, nil
+}
+
+// ensureKindCompatible 校验已有交易是否兼容目标资产类别：
+// 按净值待确认的交易仅场外基金支持；数量需满足目标类别的精度步长；
+// 现金类别不参与行情与持仓核算，不允许已有交易的资产改入。
+func (s *Service) ensureKindCompatible(ctx context.Context, tx *repository.Repository, owner string, assetID uint64, kind string, dek []byte) error {
+	rows, err := tx.ListTradesByAsset(ctx, owner, assetID)
+	if err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	if kind == domain.LedgerAssetCash {
+		return bizerr.New(bizerr.CodeInvalidArgument, "已有交易记录的资产不能改为现金类别")
+	}
+	step := sharesStep(kind)
+	for i := range rows {
+		if kind != domain.LedgerAssetFundOTC && rows[i].Status == domain.LedgerTradePendingNAV {
+			return bizerr.New(bizerr.CodeInvalidArgument, "已有待确认净值的交易，仅场外基金支持")
+		}
+		shares, err := s.openInt(dek, rows[i].OwnerRef, rows[i].RowUID, "shares", rows[i].SharesCipher)
+		if err != nil {
+			return err
+		}
+		if shares%step != 0 {
+			return bizerr.New(bizerr.CodeInvalidArgument, "已有交易的数量精度与新类别不符，无法修改类别")
+		}
+	}
+	return nil
 }
 
 func (s *Service) assetRow(row *domain.LedgerPortfolioAsset) security.AssetRow {

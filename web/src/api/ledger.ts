@@ -924,7 +924,7 @@ export async function createAsset(input: PortfolioAssetInput): Promise<Portfolio
 
 export async function updateAsset(
   id: number,
-  input: { alias?: string; archived?: boolean },
+  input: { kind?: AssetKind; alias?: string; archived?: boolean },
 ): Promise<PortfolioAsset> {
   const { data } = await http.patch<ApiResponse<PortfolioAsset>>(`/ledger/portfolio/assets/${id}`, input)
   return data.data as PortfolioAsset

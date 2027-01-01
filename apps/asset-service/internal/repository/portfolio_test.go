@@ -165,8 +165,9 @@ func TestPortfolioAssetRepository(t *testing.T) {
 		t.Fatal("missing symbol asset must be nil")
 	}
 
-	// 归档后默认列表隐藏，includeArchived 时仍可见。
+	// 归档后默认列表隐藏，includeArchived 时仍可见；类别变更同样落库。
 	asset.Archived = true
+	asset.Kind = domain.LedgerAssetFundOTC
 	asset.AliasCipher = []byte("new-alias")
 	asset.RowUID = "asset-row-2"
 	asset.UpdatedAt = time.Now().UTC().Truncate(time.Second)
@@ -174,7 +175,8 @@ func TestPortfolioAssetRepository(t *testing.T) {
 		t.Fatalf("update asset: %v", err)
 	}
 	updated, _ := r.GetAsset(ctx, "owner-a", asset.ID)
-	if updated == nil || !updated.Archived || string(updated.AliasCipher) != "new-alias" || updated.RowUID != "asset-row-2" {
+	if updated == nil || !updated.Archived || updated.Kind != domain.LedgerAssetFundOTC ||
+		string(updated.AliasCipher) != "new-alias" || updated.RowUID != "asset-row-2" {
 		t.Fatalf("updated asset = %+v", updated)
 	}
 	if list, err := r.ListAssets(ctx, "owner-a", false); err != nil || len(list) != 0 {

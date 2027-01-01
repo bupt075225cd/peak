@@ -725,7 +725,36 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     await wrapper.find('[data-test="asset-submit"]').trigger('click')
     await flushPromises()
 
-    expect(mocks.createAsset).toHaveBeenCalledWith({ symbol: '600519', alias: '贵州茅台', kind: undefined })
+    expect(mocks.createAsset).toHaveBeenCalledWith({ symbol: '600519', alias: '贵州茅台', kind: 'stock' })
+  })
+
+  it('资产库：代码命中后仍可改类别（LOF 场外份额）', async () => {
+    mocks.searchMarketSymbols.mockResolvedValue([
+      { symbol: '160119', name: '500ETF联接LOF', kind: 'etf', market: 'SZ', currency: 'CNY' },
+    ])
+    mocks.listAssets.mockResolvedValue([])
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="open-entry-menu"]').trigger('click')
+    await wrapper.find('[data-test="open-asset"]').trigger('click')
+    await wrapper.find('[data-test="asset-symbol"]').setValue('160119')
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    await flushPromises()
+
+    await wrapper.find('[data-test="asset-kind"]').setValue('fund_otc')
+    await wrapper.find('[data-test="asset-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.createAsset).toHaveBeenCalledWith({ symbol: '160119', alias: '500ETF联接LOF', kind: 'fund_otc' })
+  })
+
+  it('资产库：已添加资产可切换类别', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="open-entry-menu"]').trigger('click')
+    await wrapper.find('[data-test="open-asset"]').trigger('click')
+    await wrapper.find('[data-test="asset-kind-1"]').setValue('fund_otc')
+    await flushPromises()
+
+    expect(mocks.updateAsset).toHaveBeenCalledWith(1, { kind: 'fund_otc' })
   })
 
   it('资产库：修改代码后清除自动匹配', async () => {
