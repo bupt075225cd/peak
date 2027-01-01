@@ -822,6 +822,12 @@ export interface AssetReturnsSeries {
   series: ReturnsPoint[]
 }
 
+export interface MissingRange {
+  start: string
+  end: string
+  count: number
+}
+
 export interface LedgerReturns {
   scope: 'investment'
   asset_cents: number
@@ -846,6 +852,8 @@ export interface LedgerReturns {
   asset_series: AssetReturnsSeries[]
   last_quote_date: string
   missing_dates: string[]
+  missing_ranges: MissingRange[]
+  missing_date_count: number
   override_dates: string[]
   quote_provider: string
 }
@@ -899,6 +907,8 @@ export async function getReturns(params?: {
       }
     }),
     missing_dates: payload?.missing_dates ?? [],
+    missing_ranges: payload?.missing_ranges ?? [],
+    missing_date_count: payload?.missing_date_count ?? (payload?.missing_dates?.length ?? 0),
     override_dates: payload?.override_dates ?? [],
   }
 }

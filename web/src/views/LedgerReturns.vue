@@ -122,6 +122,18 @@ const hasData = computed(() => (view.value?.series.length ?? 0) > 0)
 const hasOpening = computed(() => !!cash.value?.opening_date)
 const pendingTrades = computed(() => view.value?.pending_trades ?? 0)
 const missingDates = computed(() => view.value?.missing_dates ?? [])
+const missingDateCount = computed(
+  () => view.value?.missing_date_count ?? missingDates.value.length,
+)
+const missingRangeText = computed(() => {
+  if (!missingDateCount.value) return ''
+  const ranges = view.value?.missing_ranges ?? []
+  if (!ranges.length) return `历史行情缺失 ${missingDateCount.value} 个交易日，缺失区间按成交价估算`
+  const first = ranges[0]
+  const span = first.start === first.end ? first.start : `${first.start} ~ ${first.end}`
+  const extra = ranges.length > 1 ? ` 等 ${ranges.length} 段` : ''
+  return `历史行情缺失 ${missingDateCount.value} 个交易日（${span}${extra}），缺失区间按成交价估算`
+})
 const assetOptions = computed(() => view.value?.asset_series ?? [])
 // 归属成员下拉覆盖三类来源：家庭组内可见成员、历史记录中的归属快照、以及「我」。
 // 这样即使某成员暂未记过交易，也能选择后看到其空口径页面。
@@ -597,8 +609,8 @@ async function handleDownload() {
           <span class="text-ink-faint">（{{ status.provider }} · 覆盖 {{ status.coverage_percent.toFixed(0) }}%）</span>
         </span>
         <span v-if="pendingTrades" class="text-amber-600">{{ pendingTrades }} 笔待确认净值</span>
-        <span v-if="missingDates.length" class="text-amber-600">
-          {{ missingDates.length }} 个交易日缺行情，已按前值计算
+        <span v-if="missingDateCount" class="text-amber-600" data-test="returns-missing">
+          {{ missingRangeText }}
         </span>
         <button
           type="button"

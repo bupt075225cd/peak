@@ -21,6 +21,11 @@ func (p fixedProvider) FetchDaily(context.Context, []string, time.Time, time.Tim
 	return nil, nil
 }
 
+type quoteFetchRange struct {
+	from string
+	to   string
+}
+
 // quoteSourceProvider 为区间内每个工作日返回固定价格的行情，用于验证来源替换与回补。
 type quoteSourceProvider struct {
 	name   string
@@ -28,12 +33,14 @@ type quoteSourceProvider struct {
 	price  int64
 	from   string
 	to     string
+	calls  []quoteFetchRange
 }
 
 func (p *quoteSourceProvider) Name() string { return p.name }
 
 func (p *quoteSourceProvider) FetchDaily(_ context.Context, symbols []string, from, to time.Time) ([]marketdata.Quote, error) {
 	p.from, p.to = from.Format(marketdata.DateLayout), to.Format(marketdata.DateLayout)
+	p.calls = append(p.calls, quoteFetchRange{from: p.from, to: p.to})
 	out := make([]marketdata.Quote, 0, len(symbols)*7)
 	for _, day := range marketdata.TradingDays(from, to) {
 		for _, symbol := range symbols {
@@ -250,16 +257,30 @@ func TestQuoteProviderSwitchAndEnsureQuotesGuards(t *testing.T) {
 		t.Fatalf("provider name without provider = %q", name)
 	}
 
-	// 超出回溯窗口时只抓取最近 730 天，不报错。
-	svc.SetQuoteProvider(marketdata.NewMock())
+	// 超过 730 天的历史区间按批回补，不能只抓取最近两年。
+	provider := &quoteSourceProvider{name: "tencent", source: "tencent", price: 1_000_000}
+	svc.SetQuoteProvider(provider)
 	if _, err := svc.CreateAsset(ctx, owner, "t", AssetInput{Symbol: "600519"}); err != nil {
 		t.Fatalf("asset: %v", err)
 	}
-	if err := svc.EnsureQuotes(ctx, []string{"600519"}, "2000-01-01", "2026-01-10"); err != nil {
-		t.Fatalf("ensure clamped: %v", err)
+	if err := svc.EnsureQuotes(ctx, []string{"600519"}, "2023-01-01", "2026-01-10"); err != nil {
+		t.Fatalf("ensure full history: %v", err)
 	}
-	rows, err := svc.repo.ListQuotes(ctx, []string{"600519"}, "2000-01-01", "2026-01-10")
+	if len(provider.calls) < 2 {
+		t.Fatalf("expected batched history fetch, got %d calls: %+v", len(provider.calls), provider.calls)
+	}
+	for _, call := range provider.calls {
+		from, _ := time.Parse(marketdata.DateLayout, call.from)
+		to, _ := time.Parse(marketdata.DateLayout, call.to)
+		if days := int(to.Sub(from).Hours()/24) + 1; days > maxQuoteHistoryDays {
+			t.Fatalf("fetch range too wide: %s..%s (%d days)", call.from, call.to, days)
+		}
+	}
+	rows, err := svc.repo.ListQuotes(ctx, []string{"600519"}, "2023-01-01", "2026-01-10")
 	if err != nil || len(rows) == 0 {
-		t.Fatalf("clamped quotes = %d, %v", len(rows), err)
+		t.Fatalf("full history quotes = %d, %v", len(rows), err)
+	}
+	if rows[0].TradeDate != "2023-01-02" {
+		t.Fatalf("earliest quote = %s, want 2023-01-02", rows[0].TradeDate)
 	}
 }

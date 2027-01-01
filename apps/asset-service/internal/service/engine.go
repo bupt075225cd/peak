@@ -89,6 +89,11 @@ type positionState struct {
 	costCents int64
 	lastPrice int64
 	lastDate  string
+	// priced 表示 lastPrice 来自真实行情；false 表示仍沿用成交价回退。
+	priced bool
+	// tradePriceDate 记录最近一次买入成交价回退的日期，用于区分当日买入
+	// 与历史持仓首次接入行情，避免把买入当日正常收盘变动当成基准切换。
+	tradePriceDate string
 	// members 按成员拆分当前份额，用于持仓明细的归属展示；键由 memberBucketKey 生成。
 	members map[string]*memberHolding
 	// netCashCents 该标的买卖与分红/费用的累计净现金流：
@@ -195,6 +200,8 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 				st.costCents += trade.AmountCents + trade.FeeCents
 				addMemberShares(st, trade.MemberID, trade.MemberName, trade.SharesScaled)
 				st.lastPrice, st.lastDate = trade.PriceScaled, trade.TradeDate
+				st.priced = false
+				st.tradePriceDate = date
 				st.traded = true
 				touched[trade.Symbol] = true
 				continue
@@ -220,14 +227,26 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 
 		// 推进各标的的取价指针到不晚于当日的最近报价。
 		valueCents := cash
+		basisSwitch := false
 		for symbol, st := range state {
 			points := quotes[symbol]
 			idx := quoteIdx[symbol]
+			wasPriced := st.priced
+			applied := false
 			for idx < len(points) && points[idx].date <= date {
 				st.lastPrice, st.lastDate = points[idx].price, points[idx].date
 				idx++
+				applied = true
 			}
 			quoteIdx[symbol] = idx
+			if applied {
+				st.priced = true
+			}
+			symbolSwitch := applied && !wasPriced && st.shares > 0 &&
+				st.kind != domain.LedgerAssetCash && st.tradePriceDate != date
+			if symbolSwitch {
+				basisSwitch = true
+			}
 			assetValue := int64(0)
 			if st.shares > 0 && st.kind != domain.LedgerAssetCash {
 				assetValue = sharesValueCents(st.shares, st.lastPrice)
@@ -238,19 +257,22 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 					Date:                  date,
 					ValueCents:            assetValue,
 					CumulativeReturnCents: assetValue + st.netCashCents,
+					priceBasisSwitch:      symbolSwitch,
 				})
 				if touched[symbol] {
 					st.lastEvent = len(st.series) - 1
 				}
 			}
 		}
+		hasOverride := false
 		if override, ok := data.overrides[date]; ok {
 			valueCents = override.ValueCents
+			hasOverride = true
 		}
 
 		if started && len(result.points) > 0 {
 			previous := result.points[len(result.points)-1].ValueCents
-			if previous > 0 {
+			if previous > 0 && !(basisSwitch && !hasOverride) {
 				ratio := float64(valueCents-dailyFlow)/float64(previous) - 1
 				if ratio > -1 && ratio < 100 {
 					growth *= 1 + ratio
@@ -527,7 +549,7 @@ func assetTWR(series []ReturnsPoint) *float64 {
 	growth := 1.0
 	for i := 1; i < len(series); i++ {
 		prev := series[i-1].ValueCents
-		if prev <= 0 {
+		if prev <= 0 || series[i].priceBasisSwitch {
 			continue
 		}
 		pnl := series[i].CumulativeReturnCents - series[i-1].CumulativeReturnCents

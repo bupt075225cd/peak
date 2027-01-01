@@ -9,7 +9,9 @@ import (
 	"peak/libs/domain"
 )
 
-// maxQuoteHistoryDays 懒加载最多回溯的交易日历天数（约两年）。
+// maxQuoteHistoryDays 单批行情回补覆盖的最大日历天数（约两年）。
+// EnsureQuotes 会按该窗口分批向上游请求，避免单次查询过长或超出
+// 行情源的单页历史上限，同时保证有交易记录的标的可回补完整历史。
 const maxQuoteHistoryDays = 730
 
 // maxSeriesPoints 收益曲线最多返回的点数，超出后等距降采样。
@@ -68,17 +70,31 @@ func (s *Service) EnsureQuotes(ctx context.Context, symbols []string, from, to s
 	if toAt.Before(fromAt) {
 		return nil
 	}
-	if floor := toAt.AddDate(0, 0, -maxQuoteHistoryDays); fromAt.Before(floor) {
-		fromAt = floor
+	// 离线 mock 行情不得冒充真实行情：接入真实来源后，历史 mock 点视为缺失并回补。
+	ignoreOffline := s.QuoteProviderName() != marketdata.QuoteProviderMock
+	now := s.nowUTC()
+	var firstErr error
+	for start := fromAt; !start.After(toAt); {
+		end := start.AddDate(0, 0, maxQuoteHistoryDays-1)
+		if end.After(toAt) {
+			end = toAt
+		}
+		if err := s.ensureQuotesRange(ctx, symbols, start, end, now, ignoreOffline); err != nil && firstErr == nil {
+			firstErr = err
+		}
+		start = end.AddDate(0, 0, 1)
 	}
-	fromStr, toStr := fromAt.Format(ledgerDateLayout), toAt.Format(ledgerDateLayout)
+	return firstErr
+}
 
+// ensureQuotesRange 补齐单个时间窗口内的行情缺口，窗口长度不超过
+// maxQuoteHistoryDays，便于上游按批返回历史数据。
+func (s *Service) ensureQuotesRange(ctx context.Context, symbols []string, fromAt, toAt time.Time, now time.Time, ignoreOffline bool) error {
+	fromStr, toStr := fromAt.Format(ledgerDateLayout), toAt.Format(ledgerDateLayout)
 	existing, err := s.repo.ListQuotes(ctx, symbols, fromStr, toStr)
 	if err != nil {
 		return err
 	}
-	// 离线 mock 行情不得冒充真实行情：接入真实来源后，历史 mock 点视为缺失并回补。
-	ignoreOffline := s.QuoteProviderName() != marketdata.QuoteProviderMock
 	have := make(map[string]map[string]bool, len(symbols))
 	for _, quote := range existing {
 		if ignoreOffline && quote.Source == marketdata.QuoteProviderMock {
@@ -90,8 +106,8 @@ func (s *Service) EnsureQuotes(ctx context.Context, symbols []string, from, to s
 		have[quote.Symbol][quote.TradeDate] = true
 	}
 
-	now := s.nowUTC()
 	var rows []domain.MarketQuote
+	var fetchErr error
 	for _, symbol := range symbols {
 		missingSet := map[string]bool{}
 		var first, last time.Time
@@ -111,7 +127,10 @@ func (s *Service) EnsureQuotes(ctx context.Context, symbols []string, from, to s
 		}
 		quotes, err := s.quotes.FetchDaily(ctx, []string{symbol}, first, last)
 		if err != nil {
-			return err
+			if fetchErr == nil {
+				fetchErr = err
+			}
+			continue
 		}
 		for _, quote := range quotes {
 			if !missingSet[quote.TradeDate] {
@@ -123,7 +142,12 @@ func (s *Service) EnsureQuotes(ctx context.Context, symbols []string, from, to s
 			})
 		}
 	}
-	return s.repo.UpsertQuotes(ctx, rows)
+	if len(rows) > 0 {
+		if err := s.repo.UpsertQuotes(ctx, rows); err != nil {
+			return err
+		}
+	}
+	return fetchErr
 }
 
 // SyncQuotes 定时任务入口：抓取全站被跟踪标的最近一周行情。

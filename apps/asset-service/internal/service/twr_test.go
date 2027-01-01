@@ -107,3 +107,33 @@ func TestTWRInternalTradeIsNeutral(t *testing.T) {
 	got := computePortfolio(data, quotes, []string{"2026-01-01", "2026-01-02", "2026-01-03"}).twr
 	assertTWR(t, got, 0.01)
 }
+
+func TestTWRPriceBasisSwitchSkipped(t *testing.T) {
+	// 1/1 入金 100 元，1/2 以成交价买入；1/3 才首次拿到行情价 1.50，
+	// 1/4 行情涨到 1.65。1/3 的 +50% 属于成交价回退到行情价的估值基准切换，
+	// 不应计入单日 TWR；1/4 的真实收益 10% 正常计入。
+	data := portfolioData{
+		assets: []AssetView{{Symbol: "600519", Alias: "贵州茅台", Kind: domain.LedgerAssetStock}},
+		flows:  []CashFlowView{flowIn("2026-01-01", 100_000)},
+		trades: []TradeView{{
+			Symbol: "600519", TradeDate: "2026-01-02", Direction: domain.LedgerTradeBuy,
+			Status: domain.LedgerTradeConfirmed, SharesScaled: 1_000_000,
+			PriceScaled: 100_000, AmountCents: 100_000,
+		}},
+	}
+	quotes := map[string][]quotePoint{
+		"600519": {
+			{date: "2026-01-03", price: 150_000},
+			{date: "2026-01-04", price: 165_000},
+		},
+	}
+	result := computePortfolio(data, quotes, []string{"2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04"})
+	assertTWR(t, result.twr, 0.1)
+	asset := findAssetSeries(t, result.assetSeries, "600519")
+	if asset.CumulativeReturnCents != 65_000 {
+		t.Fatalf("asset cumulative = %d, want 65000", asset.CumulativeReturnCents)
+	}
+	if asset.TWR == nil || math.Abs(*asset.TWR-0.1) > 1e-9 {
+		t.Fatalf("asset twr = %v, want 0.1", asset.TWR)
+	}
+}

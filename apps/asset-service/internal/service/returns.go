@@ -71,6 +71,16 @@ type ReturnsPoint struct {
 	Date                  string `json:"date"`
 	ValueCents            int64  `json:"value_cents"`
 	CumulativeReturnCents int64  `json:"cumulative_return_cents"`
+	// priceBasisSwitch 标记当日由成交价回退切换为真实行情价，仅用于跳过
+	// TWR 的估值基准跳变日，不参与接口序列化。
+	priceBasisSwitch bool
+}
+
+// MissingRange 连续缺失行情的交易日区间。
+type MissingRange struct {
+	Start string `json:"start"`
+	End   string `json:"end"`
+	Count int    `json:"count"`
 }
 
 // ReturnsFlowMark 曲线上的资金进出标记（只带方向与当日累计收益，不带金额）。
@@ -100,11 +110,13 @@ type ReturnsView struct {
 	Flows                 []ReturnsFlowMark `json:"flows"`
 	Positions             []ReturnsPosition `json:"positions"`
 	// AssetSeries 每个有交易资产的累计收益曲线，供前端切换单资产展示。
-	AssetSeries   []AssetReturnsSeries `json:"asset_series"`
-	LastQuoteDate string               `json:"last_quote_date"`
-	MissingDates  []string             `json:"missing_dates"`
-	OverrideDates []string             `json:"override_dates"`
-	QuoteProvider string               `json:"quote_provider"`
+	AssetSeries      []AssetReturnsSeries `json:"asset_series"`
+	LastQuoteDate    string               `json:"last_quote_date"`
+	MissingDates     []string             `json:"missing_dates"`
+	MissingRanges    []MissingRange       `json:"missing_ranges"`
+	MissingDateCount int                  `json:"missing_date_count"`
+	OverrideDates    []string             `json:"override_dates"`
+	QuoteProvider    string               `json:"quote_provider"`
 }
 
 // ── 校验 ──────────────────────────────────────────────────
@@ -515,7 +527,7 @@ func (s *Service) ReturnsRangeForMember(ctx context.Context, owner, from, to str
 	view := &ReturnsView{
 		Scope: ReturnsScopeInvestment, Series: []ReturnsPoint{}, Flows: []ReturnsFlowMark{},
 		Positions: []ReturnsPosition{}, AssetSeries: []AssetReturnsSeries{},
-		MissingDates: []string{}, OverrideDates: []string{},
+		MissingDates: []string{}, MissingRanges: []MissingRange{}, OverrideDates: []string{},
 		QuoteProvider: s.QuoteProviderName(),
 	}
 	for _, asset := range assets {
@@ -554,7 +566,7 @@ func (s *Service) ReturnsRangeForMember(ctx context.Context, owner, from, to str
 	}
 
 	// 计算区间从最早事件开始（保证现金与持仓状态正确）。
-	// 行情懒加载内部另有回溯窗口限制，更早的日期回退到最近成交价。
+	// 行情按完整区间分批回补；抓取失败的日期回退到最近成交价，并在缺失提示中体现。
 	computeFrom := first
 
 	overrideMap := make(map[string]ValuationView, len(overrides))
@@ -609,7 +621,7 @@ func (s *Service) ReturnsRangeForMember(ctx context.Context, owner, from, to str
 	view.Positions = res.positions
 	view.TWR = res.twr
 	view.RecordCount = confirmedTradeCount(trades)
-	view.MissingDates = missingDates(displayFrom, s.quoteCutoffDate(displayTo), quoteRows)
+	view.MissingDates, view.MissingRanges, view.MissingDateCount = missingDateSummary(displayFrom, s.quoteCutoffDate(displayTo), quoteRows)
 	for date := range overrideMap {
 		if date >= displayFrom {
 			view.OverrideDates = append(view.OverrideDates, date)
@@ -811,21 +823,25 @@ func downsample(points []ReturnsPoint, limit int) []ReturnsPoint {
 	return out
 }
 
-// missingDates 返回区间内没有任何行情的交易日（最多 10 条，避免响应过大）。
-func missingDates(from, to string, quotes []domain.MarketQuote) []string {
+// missingDateSummary 统计区间内缺失行情的交易日：
+// 返回最多 10 条的兼容明细、连续缺失区间以及缺失交易日总数。
+func missingDateSummary(from, to string, quotes []domain.MarketQuote) ([]string, []MissingRange, int) {
 	present := map[string]bool{}
 	for _, quote := range quotes {
 		present[quote.TradeDate] = true
 	}
 	start, err := time.ParseInLocation(ledgerDateLayout, from, ledgerZone)
 	if err != nil {
-		return []string{}
+		return []string{}, []MissingRange{}, 0
 	}
 	end, err := time.ParseInLocation(ledgerDateLayout, to, ledgerZone)
 	if err != nil {
-		return []string{}
+		return []string{}, []MissingRange{}, 0
 	}
-	out := []string{}
+	dates := make([]string, 0, 10)
+	ranges := make([]MissingRange, 0)
+	total := 0
+	open := -1
 	for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
 		switch day.Weekday() {
 		case time.Saturday, time.Sunday:
@@ -833,13 +849,22 @@ func missingDates(from, to string, quotes []domain.MarketQuote) []string {
 		}
 		date := day.Format(ledgerDateLayout)
 		if present[date] {
+			open = -1
 			continue
 		}
-		if len(out) < 10 {
-			out = append(out, date)
+		total++
+		if len(dates) < 10 {
+			dates = append(dates, date)
+		}
+		if open < 0 {
+			ranges = append(ranges, MissingRange{Start: date, End: date, Count: 1})
+			open = len(ranges) - 1
+		} else {
+			ranges[open].End = date
+			ranges[open].Count++
 		}
 	}
-	return out
+	return dates, ranges, total
 }
 
 // confirmedTradeCount 统计已确认交易笔数。

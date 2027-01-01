@@ -129,3 +129,47 @@ func TestReturnsRequiresConsent(t *testing.T) {
 		t.Fatalf("valuation without consent err = %v", err)
 	}
 }
+
+func TestMissingDateSummary(t *testing.T) {
+	quotes := []domain.MarketQuote{
+		{TradeDate: "2024-12-30"},
+		{TradeDate: "2025-01-02"},
+	}
+	dates, ranges, total := missingDateSummary("2024-12-26", "2025-01-03", quotes)
+	if total != 5 {
+		t.Fatalf("missing total = %d, want 5", total)
+	}
+	if len(dates) != 5 || dates[0] != "2024-12-26" || dates[4] != "2025-01-03" {
+		t.Fatalf("missing dates = %+v", dates)
+	}
+	want := []MissingRange{
+		{Start: "2024-12-26", End: "2024-12-27", Count: 2},
+		{Start: "2024-12-31", End: "2025-01-01", Count: 2},
+		{Start: "2025-01-03", End: "2025-01-03", Count: 1},
+	}
+	if len(ranges) != len(want) {
+		t.Fatalf("ranges = %+v", ranges)
+	}
+	for i := range want {
+		if ranges[i] != want[i] {
+			t.Fatalf("range[%d] = %+v, want %+v", i, ranges[i], want[i])
+		}
+	}
+
+	// 缺失超过 10 个交易日时：兼容明细最多 10 条，但总数与区间完整。
+	allMissing, manyRanges, manyTotal := missingDateSummary("2026-01-01", "2026-01-30", nil)
+	if len(allMissing) != 10 || len(manyRanges) != 1 || manyTotal <= 10 {
+		t.Fatalf("capped summary = dates %d, ranges %+v, total %d", len(allMissing), manyRanges, manyTotal)
+	}
+	if manyRanges[0].Start != "2026-01-01" || manyRanges[0].Count != manyTotal {
+		t.Fatalf("many ranges = %+v total %d", manyRanges, manyTotal)
+	}
+
+	// 非法日期静默返回空结果。
+	if d, r, n := missingDateSummary("bad", "2026-01-30", nil); len(d) != 0 || len(r) != 0 || n != 0 {
+		t.Fatalf("bad from = %v/%v/%d", d, r, n)
+	}
+	if d, r, n := missingDateSummary("2026-01-01", "bad", nil); len(d) != 0 || len(r) != 0 || n != 0 {
+		t.Fatalf("bad to = %v/%v/%d", d, r, n)
+	}
+}

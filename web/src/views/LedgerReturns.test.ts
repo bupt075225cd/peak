@@ -210,6 +210,8 @@ const returnsFixture: LedgerReturnsView = {
   ],
   last_quote_date: '2026-11-22',
   missing_dates: [],
+  missing_ranges: [],
+  missing_date_count: 0,
   override_dates: [],
   quote_provider: 'mock',
 }
@@ -292,6 +294,28 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     await wrapper.find('[data-test="returns-chart-fullscreen"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test="returns-chart-card"]').attributes('data-fullscreen')).toBe('false')
+  })
+
+  it('历史行情缺失时提示真实缺失天数、区间与估算口径', async () => {
+    mocks.getReturns.mockResolvedValue({
+      ...returnsFixture,
+      missing_dates: ['2024-12-30', '2024-12-31'],
+      missing_ranges: [{ start: '2024-12-30', end: '2024-12-31', count: 2 }],
+      missing_date_count: 128,
+    })
+    const wrapper = await mountView()
+
+    const hint = wrapper.find('[data-test="returns-missing"]')
+    expect(hint.exists()).toBe(true)
+    expect(hint.text()).toContain('128 个交易日')
+    expect(hint.text()).toContain('2024-12-30 ~ 2024-12-31')
+    expect(hint.text()).toContain('缺失区间按成交价估算')
+  })
+
+  it('历史行情完整时不展示缺失提示', async () => {
+    const wrapper = await mountView()
+
+    expect(wrapper.find('[data-test="returns-missing"]').exists()).toBe(false)
   })
 
   it('四项指标的问号悬停提示给出计算方法', async () => {
