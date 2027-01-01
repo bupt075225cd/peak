@@ -272,7 +272,7 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 
 		if started && len(result.points) > 0 {
 			previous := result.points[len(result.points)-1].ValueCents
-			if previous > 0 && !(basisSwitch && !hasOverride) {
+			if previous > 0 && (!basisSwitch || hasOverride) {
 				ratio := float64(valueCents-dailyFlow)/float64(previous) - 1
 				if ratio > -1 && ratio < 100 {
 					growth *= 1 + ratio
