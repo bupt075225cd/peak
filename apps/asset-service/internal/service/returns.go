@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"peak/apps/asset-service/internal/marketdata"
 	"peak/apps/asset-service/internal/repository"
 	"peak/libs/domain"
 	bizerr "peak/libs/errors"
@@ -844,8 +845,8 @@ func missingDateSummary(from, to string, quotes []domain.MarketQuote) ([]string,
 	total := 0
 	open := -1
 	for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
-		switch day.Weekday() {
-		case time.Saturday, time.Sunday:
+		// 只统计真实交易日：周末、内置 A 股休市日与追加配置的休市日不算缺失。
+		if !marketdata.IsTradingDay(day) {
 			continue
 		}
 		date := day.Format(ledgerDateLayout)

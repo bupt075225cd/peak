@@ -278,7 +278,8 @@ d = 首尾日期相差天数 + 1
   （同一来源 + 区间 + 标的去重），本次先用已有缓存渲染，避免网关超时；
 - **缺失日期**：`missing_dates` 保留区间内没有行情的交易日明细（最多 10 条，用于兼容
   旧客户端），`missing_ranges` 返回完整的连续缺失区间（`start`/`end`/`count`），
-  `missing_date_count` 为真实缺失交易日总数；`last_quote_date` 表示最后一笔行情日期；
+  `missing_date_count` 为真实缺失交易日总数；缺失判定基于交易日历（周末、内置 A 股
+  休市日与 `marketdata.holidays` 追加休市日不计为缺失）；`last_quote_date` 表示最后一笔行情日期；
 - **待确认净值交易**：`pending_trades` 只计数，不进入持仓与市值；
 - **外币资产**：按录入币种的面值直接计入，不做汇率换算（`has_foreign = true` 时页面提示）。
 

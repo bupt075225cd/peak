@@ -281,8 +281,8 @@ func TestQuoteProviderSwitchAndEnsureQuotesGuards(t *testing.T) {
 	if err != nil || len(rows) == 0 {
 		t.Fatalf("full history quotes = %d, %v", len(rows), err)
 	}
-	if rows[0].TradeDate != "2023-01-02" {
-		t.Fatalf("earliest quote = %s, want 2023-01-02", rows[0].TradeDate)
+	if rows[0].TradeDate != "2023-01-03" {
+		t.Fatalf("earliest quote = %s, want 2023-01-03", rows[0].TradeDate)
 	}
 }
 

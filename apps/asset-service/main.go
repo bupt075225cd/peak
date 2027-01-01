@@ -73,7 +73,7 @@ func main() {
 		observability.RegisterDBStats(sqlDB, "asset-service")
 	}
 
-	// 法定休市日历：逗号/空白分隔的 YYYY-MM-DD；未配置时仅按工作日近似。
+	// 休市日历：内置 A 股休市日；marketdata.holidays 可追加逗号/空白分隔的 YYYY-MM-DD。
 	if err := marketdata.SetHolidays(strings.FieldsFunc(cfg.String("marketdata.holidays", ""), func(r rune) bool {
 		return r == ',' || r == '，' || r == ' ' || r == '\n' || r == '\t'
 	})); err != nil {

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"peak/apps/asset-service/internal/marketdata"
 	"peak/libs/domain"
 	bizerr "peak/libs/errors"
 )
@@ -136,15 +137,16 @@ func TestMissingDateSummary(t *testing.T) {
 		{TradeDate: "2025-01-02"},
 	}
 	dates, ranges, total := missingDateSummary("2024-12-26", "2025-01-03", quotes)
-	if total != 5 {
-		t.Fatalf("missing total = %d, want 5", total)
+	// 2025-01-01 为元旦休市，不计入缺失交易日。
+	if total != 4 {
+		t.Fatalf("missing total = %d, want 4", total)
 	}
-	if len(dates) != 5 || dates[0] != "2024-12-26" || dates[4] != "2025-01-03" {
+	if len(dates) != 4 || dates[0] != "2024-12-26" || dates[3] != "2025-01-03" {
 		t.Fatalf("missing dates = %+v", dates)
 	}
 	want := []MissingRange{
 		{Start: "2024-12-26", End: "2024-12-27", Count: 2},
-		{Start: "2024-12-31", End: "2025-01-01", Count: 2},
+		{Start: "2024-12-31", End: "2024-12-31", Count: 1},
 		{Start: "2025-01-03", End: "2025-01-03", Count: 1},
 	}
 	if len(ranges) != len(want) {
@@ -157,11 +159,12 @@ func TestMissingDateSummary(t *testing.T) {
 	}
 
 	// 缺失超过 10 个交易日时：兼容明细最多 10 条，但总数与区间完整。
+	// 2026-01-01/02 为元旦休市，首个缺失交易日为 2026-01-05。
 	allMissing, manyRanges, manyTotal := missingDateSummary("2026-01-01", "2026-01-30", nil)
-	if len(allMissing) != 10 || len(manyRanges) != 1 || manyTotal <= 10 {
+	if len(allMissing) != 10 || len(manyRanges) != 1 || manyTotal != 20 {
 		t.Fatalf("capped summary = dates %d, ranges %+v, total %d", len(allMissing), manyRanges, manyTotal)
 	}
-	if manyRanges[0].Start != "2026-01-01" || manyRanges[0].Count != manyTotal {
+	if manyRanges[0].Start != "2026-01-05" || manyRanges[0].Count != manyTotal {
 		t.Fatalf("many ranges = %+v total %d", manyRanges, manyTotal)
 	}
 
@@ -171,5 +174,29 @@ func TestMissingDateSummary(t *testing.T) {
 	}
 	if d, r, n := missingDateSummary("2026-01-01", "bad", nil); len(d) != 0 || len(r) != 0 || n != 0 {
 		t.Fatalf("bad to = %v/%v/%d", d, r, n)
+	}
+}
+
+func TestMissingDateSummarySkipsHolidays(t *testing.T) {
+	// 2024-10-01~07 国庆休市、周末不计数；只有 10-08 是缺失交易日。
+	dates, ranges, total := missingDateSummary("2024-09-30", "2024-10-08", []domain.MarketQuote{
+		{TradeDate: "2024-09-30"},
+	})
+	if total != 1 || len(dates) != 1 || dates[0] != "2024-10-08" {
+		t.Fatalf("dates=%+v total=%d, want only 2024-10-08", dates, total)
+	}
+	want := MissingRange{Start: "2024-10-08", End: "2024-10-08", Count: 1}
+	if len(ranges) != 1 || ranges[0] != want {
+		t.Fatalf("ranges=%+v, want %+v", ranges, want)
+	}
+
+	// 追加配置的临时休市同样不计入缺失交易日。
+	t.Cleanup(func() { _ = marketdata.SetHolidays(nil) })
+	if err := marketdata.SetHolidays([]string{"2030-06-03"}); err != nil {
+		t.Fatalf("set holidays: %v", err)
+	}
+	_, _, total = missingDateSummary("2030-06-03", "2030-06-07", nil)
+	if total != 4 {
+		t.Fatalf("configured holiday missing total = %d, want 4", total)
 	}
 }

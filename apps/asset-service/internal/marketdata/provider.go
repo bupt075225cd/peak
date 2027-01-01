@@ -54,15 +54,16 @@ func New(cfg Config) (Provider, error) {
 	}
 }
 
-// 节假日日历（YYYY-MM-DD）：工作日中剔除这些法定休市日。
-// 由 main 在启动时通过 SetHolidays 注入（配置 marketdata.holidays），
-// 未配置时退化为周一至周五近似。
+// 节假日日历：内置 A 股交易所休市日（holidays.go），并允许通过
+// marketdata.holidays 追加配置（法定节假日 / 临时休市）。
+// 未配置追加项时仍使用内置日历，不再退化为仅剔除周末。
 var (
 	holidayMu sync.RWMutex
 	holidays  = map[string]struct{}{}
 )
 
-// SetHolidays 设置法定休市日列表（YYYY-MM-DD）；空列表或 nil 清空日历。
+// SetHolidays 追加法定休市日列表（YYYY-MM-DD）；空列表或 nil 仅清空追加项，
+// 内置 A 股休市日历始终生效。
 func SetHolidays(dates []string) error {
 	next := make(map[string]struct{}, len(dates))
 	for _, raw := range dates {
@@ -81,19 +82,23 @@ func SetHolidays(dates []string) error {
 	return nil
 }
 
-// IsTradingDay 判断是否为交易日：周一至周五且不在配置的法定休市日中。
+// IsTradingDay 判断是否为交易日：周一至周五且不在内置休市日历或追加配置的
+// 休市日中。
 //
-// 法定节假日通过 marketdata.holidays 配置注入；即便如此，调用方仍需容忍
-// 上游在临时休市日返回空结果（前向填充处理）。
+// 调用方仍需容忍上游在临时休市日返回空结果（前向填充处理）。
 func IsTradingDay(t time.Time) bool {
 	switch t.Weekday() {
 	case time.Saturday, time.Sunday:
 		return false
 	}
+	date := t.Format(DateLayout)
+	if _, closed := defaultHolidays[date]; closed {
+		return false
+	}
 	holidayMu.RLock()
-	_, closed := holidays[t.Format(DateLayout)]
+	_, configured := holidays[date]
 	holidayMu.RUnlock()
-	return !closed
+	return !configured
 }
 
 // DateLayout 行情业务日格式。

@@ -77,5 +77,5 @@
 ## 7. 部署边界与多实例说明
 
 - **审计链并发**：`AppendAudit` 使用进程内按 `owner_ref` 互斥 + 数据库 `last_id` 条件更新（CAS）推进链头，重试耗尽会显式失败，不静默丢审计。单实例下严格串行；多实例部署仍可依靠条件更新互斥，若需消除重试抖动，演进为 PostgreSQL 事务内 `SELECT ... FOR UPDATE` / `pg_advisory_xact_lock`，或改为单写者 outbox。
-- **行情交易日历**：默认按周一至周五近似；可通过 `marketdata.holidays`（`MARKETDATA_HOLIDAYS`，逗号分隔 `YYYY-MM-DD`）注入法定休市日。临时休市或上游缺数据时，收益计算按前值填充并在页面提示缺失交易日。
+- **行情交易日历**：内置 A 股交易所休市日历（2023-2027 年，周末 + 法定节假日），可通过 `marketdata.holidays`（`MARKETDATA_HOLIDAYS`，逗号分隔 `YYYY-MM-DD`）追加临时休市或新年份日期。收益页缺失交易日仅统计真实交易日，节假日与周末不计为缺失；临时休市或上游缺数据时，收益计算按前值填充并在页面提示缺失交易日。
 - **名称检索降级可观测**：远端名称检索失败时降级本地字典，同时累加 `ledger_symbol_source_fallback_total{provider}` 指标并记录不含关键字/金额的告警日志；配置初始化失败也上报 `provider="config"`。
