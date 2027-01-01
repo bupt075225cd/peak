@@ -577,8 +577,9 @@ func (s *Service) ReturnsRangeForMember(ctx context.Context, owner, from, to str
 	}
 
 	symbols := tradeSymbols(trades, shareAdjusts)
-	// 行情失败不阻塞：降级为最近成交价，MissingDates 会提示缺口。
-	_ = s.EnsureQuotes(ctx, symbols, computeFrom, displayTo)
+	// 行情失败或回补较慢不阻塞：先短暂等待，超时后剩余历史回补转后台，
+	// 本次用已有缓存渲染；MissingDates / MissingRanges 会提示缺口。
+	_ = s.EnsureQuotesForRequest(ctx, symbols, computeFrom, displayTo)
 	quoteRows, err := s.repo.ListQuotes(ctx, symbols, computeFrom, displayTo)
 	if err != nil {
 		return nil, err

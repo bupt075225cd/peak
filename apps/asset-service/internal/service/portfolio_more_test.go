@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -282,5 +283,130 @@ func TestQuoteProviderSwitchAndEnsureQuotesGuards(t *testing.T) {
 	}
 	if rows[0].TradeDate != "2023-01-02" {
 		t.Fatalf("earliest quote = %s, want 2023-01-02", rows[0].TradeDate)
+	}
+}
+
+// blockingQuoteProvider 阻塞抓取直到 release 关闭，用于验证收益页不被慢回补拖住。
+type blockingQuoteProvider struct {
+	name    string
+	source  string
+	price   int64
+	started chan struct{}
+	release chan struct{}
+	mu      sync.Mutex
+	calls   int
+}
+
+func (p *blockingQuoteProvider) Name() string { return p.name }
+
+func (p *blockingQuoteProvider) callCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.calls
+}
+
+func (p *blockingQuoteProvider) FetchDaily(ctx context.Context, symbols []string, from, to time.Time) ([]marketdata.Quote, error) {
+	p.mu.Lock()
+	p.calls++
+	p.mu.Unlock()
+	select {
+	case p.started <- struct{}{}:
+	default:
+	}
+	select {
+	case <-p.release:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	out := make([]marketdata.Quote, 0, len(symbols)*7)
+	for _, day := range marketdata.TradingDays(from, to) {
+		for _, symbol := range symbols {
+			out = append(out, marketdata.Quote{
+				Symbol: symbol, TradeDate: day.Format(marketdata.DateLayout),
+				PriceScaled: p.price, Source: p.source,
+			})
+		}
+	}
+	return out, nil
+}
+
+func TestReturnsDoesNotBlockOnSlowQuoteBackfill(t *testing.T) {
+	svc, owner := seedService(t)
+	ctx := t.Context()
+	svc.opts.QuoteInteractiveWait = 30 * time.Millisecond
+	provider := &blockingQuoteProvider{
+		name: "tencent", source: "tencent", price: 600_000,
+		started: make(chan struct{}, 1), release: make(chan struct{}),
+	}
+	svc.SetQuoteProvider(provider)
+
+	stock, err := svc.CreateAsset(ctx, owner, "t", AssetInput{Symbol: "600519"})
+	if err != nil {
+		t.Fatalf("asset: %v", err)
+	}
+	if _, err := svc.CreateTrade(ctx, owner, "t", TradeInput{
+		AssetID: stock.ID, TradeDate: "2026-01-05", Direction: domain.LedgerTradeBuy,
+		SharesScaled: 1_000_000, PriceScaled: 500_000,
+	}); err != nil {
+		t.Fatalf("buy: %v", err)
+	}
+
+	start := time.Now()
+	view, err := svc.Returns(ctx, owner)
+	if err != nil {
+		t.Fatalf("returns with slow quotes: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("returns blocked for %v, want bounded wait", elapsed)
+	}
+	if view.MissingDateCount == 0 {
+		t.Fatalf("expected missing dates before backfill completes: %+v", view)
+	}
+	initialMissing := view.MissingDateCount
+	if view.LastQuoteDate != "" {
+		t.Fatalf("unexpected quote before backfill: %q", view.LastQuoteDate)
+	}
+	select {
+	case <-provider.started:
+	case <-time.After(time.Second):
+		t.Fatal("background backfill did not start")
+	}
+
+	// 后台任务进行中再次访问应直接返回且不重复抓取。
+	start = time.Now()
+	if _, err := svc.Returns(ctx, owner); err != nil {
+		t.Fatalf("second returns: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("second returns blocked for %v", elapsed)
+	}
+	if calls := provider.callCount(); calls != 1 {
+		t.Fatalf("provider calls while backfill running = %d, want 1", calls)
+	}
+
+	close(provider.release)
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		rows, err := svc.repo.ListQuotes(ctx, []string{"600519"}, "2026-01-05", "2027-01-01")
+		if err == nil && len(rows) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("background backfill did not persist quotes: rows=%d err=%v", len(rows), err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	view, err = svc.Returns(ctx, owner)
+	if err != nil {
+		t.Fatalf("returns after backfill: %v", err)
+	}
+	if view.MissingDateCount >= initialMissing {
+		t.Fatalf("missing dates after backfill = %d (initial %d)", view.MissingDateCount, initialMissing)
+	}
+	if view.LastQuoteDate == "" {
+		t.Fatal("expected quotes after background backfill")
+	}
+	if calls := provider.callCount(); calls != 1 {
+		t.Fatalf("provider calls after backfill = %d, want 1", calls)
 	}
 }

@@ -59,6 +59,8 @@ type Options struct {
 	MaxReturnRecords int
 	// QuoteReadyAt 当日行情就绪时刻（东八区自 00:00 起）：在此之前不把今天算作缺失。
 	QuoteReadyAt time.Duration
+	// QuoteInteractiveWait 交互请求等待行情回补的最长时间；超时后剩余抓取转后台继续。
+	QuoteInteractiveWait time.Duration
 	// ExportRatePerMinute / ImportRatePerMinute 导出与导入按用户限频（次/分钟）。
 	// 计数包含失败尝试，防止新鲜令牌被盗后批量拖库或对口令暴力试错。
 	ExportRatePerMinute int
@@ -85,6 +87,10 @@ type Service struct {
 	limitMu   sync.Mutex
 	exportOps map[string][]time.Time
 	importOps map[string][]time.Time
+
+	// 后台行情回补任务（按行情来源 + 区间 + 标的去重）。
+	quoteMu   sync.Mutex
+	quoteJobs map[string]chan error
 }
 
 // New 创建服务。
@@ -104,6 +110,9 @@ func New(repo *repository.Repository, keys *security.Keys, opts Options) *Servic
 	if opts.QuoteReadyAt <= 0 {
 		opts.QuoteReadyAt = defaultQuoteReadyAt
 	}
+	if opts.QuoteInteractiveWait <= 0 {
+		opts.QuoteInteractiveWait = defaultQuoteInteractiveWait
+	}
 	if opts.ExportRatePerMinute <= 0 {
 		opts.ExportRatePerMinute = 1
 	}
@@ -119,6 +128,7 @@ func New(repo *repository.Repository, keys *security.Keys, opts Options) *Servic
 		symbols:   marketdata.NewMockSymbolSource(),
 		exportOps: map[string][]time.Time{},
 		importOps: map[string][]time.Time{},
+		quoteJobs: map[string]chan error{},
 	}
 }
 

@@ -2,8 +2,11 @@ package service
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"time"
+
+	"go.uber.org/zap"
 
 	"peak/apps/asset-service/internal/marketdata"
 	"peak/libs/domain"
@@ -13,6 +16,13 @@ import (
 // EnsureQuotes 会按该窗口分批向上游请求，避免单次查询过长或超出
 // 行情源的单页历史上限，同时保证有交易记录的标的可回补完整历史。
 const maxQuoteHistoryDays = 730
+
+// defaultQuoteInteractiveWait 交互请求等待行情回补的默认上限。
+// 超过后请求先用已有缓存渲染，剩余缺口继续在后台补齐，避免网关超时。
+const defaultQuoteInteractiveWait = 2 * time.Second
+
+// defaultQuoteBackfillTimeout 单个后台回补任务的最长运行时间。
+const defaultQuoteBackfillTimeout = 5 * time.Minute
 
 // maxSeriesPoints 收益曲线最多返回的点数，超出后等距降采样。
 const maxSeriesPoints = 2000
@@ -54,22 +64,63 @@ func (s *Service) quoteCutoffDate(date string) string {
 // 行情属公开数据，可全站复用；调用方遇到错误应降级为"最近可用价"，
 // 不应阻塞收益页渲染。
 func (s *Service) EnsureQuotes(ctx context.Context, symbols []string, from, to string) error {
+	symbols, fromAt, toAt, ok := s.quoteRequestBounds(symbols, from, to)
+	if !ok {
+		return nil
+	}
+	return s.ensureQuotesSpan(ctx, symbols, fromAt, toAt)
+}
+
+// EnsureQuotesForRequest 为交互请求补齐行情：最多等待 QuoteInteractiveWait，
+// 超时后继续在后台回补剩余区间（同一范围去重），请求先使用已有缓存渲染。
+func (s *Service) EnsureQuotesForRequest(ctx context.Context, symbols []string, from, to string) error {
+	symbols, fromAt, toAt, ok := s.quoteRequestBounds(symbols, from, to)
+	if !ok {
+		return nil
+	}
+	done, started := s.startQuoteBackfill(ctx, symbols, fromAt, toAt)
+	if !started {
+		return nil
+	}
+	wait := s.opts.QuoteInteractiveWait
+	if wait <= 0 {
+		wait = defaultQuoteInteractiveWait
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// quoteRequestBounds 归一化标的并校验时间窗口；无效输入或未注入来源时返回 false。
+func (s *Service) quoteRequestBounds(symbols []string, from, to string) ([]string, time.Time, time.Time, bool) {
 	symbols = dedupeSymbols(symbols)
 	if len(symbols) == 0 || s.quotes == nil {
-		return nil
+		return nil, time.Time{}, time.Time{}, false
 	}
 	fromAt, err := time.ParseInLocation(ledgerDateLayout, from, ledgerZone)
 	if err != nil {
-		return nil
+		return nil, time.Time{}, time.Time{}, false
 	}
 	toAt, err := time.ParseInLocation(ledgerDateLayout, to, ledgerZone)
 	if err != nil || toAt.Before(fromAt) {
-		return nil
+		return nil, time.Time{}, time.Time{}, false
 	}
 	toAt = s.quoteCutoff(toAt)
 	if toAt.Before(fromAt) {
-		return nil
+		return nil, time.Time{}, time.Time{}, false
 	}
+	return symbols, fromAt, toAt, true
+}
+
+// ensureQuotesSpan 按批补齐 [fromAt, toAt] 区间内的行情缺口。
+func (s *Service) ensureQuotesSpan(ctx context.Context, symbols []string, fromAt, toAt time.Time) error {
 	// 离线 mock 行情不得冒充真实行情：接入真实来源后，历史 mock 点视为缺失并回补。
 	ignoreOffline := s.QuoteProviderName() != marketdata.QuoteProviderMock
 	now := s.nowUTC()
@@ -82,9 +133,55 @@ func (s *Service) EnsureQuotes(ctx context.Context, symbols []string, from, to s
 		if err := s.ensureQuotesRange(ctx, symbols, start, end, now, ignoreOffline); err != nil && firstErr == nil {
 			firstErr = err
 		}
+		if ctx.Err() != nil {
+			if firstErr == nil {
+				firstErr = ctx.Err()
+			}
+			break
+		}
 		start = end.AddDate(0, 0, 1)
 	}
 	return firstErr
+}
+
+// startQuoteBackfill 启动后台回补任务；同范围已有任务在跑时不重复启动。
+func (s *Service) startQuoteBackfill(ctx context.Context, symbols []string, fromAt, toAt time.Time) (<-chan error, bool) {
+	key := s.quoteBackfillKey(symbols, fromAt, toAt)
+	s.quoteMu.Lock()
+	if s.quoteJobs == nil {
+		s.quoteJobs = map[string]chan error{}
+	}
+	if _, running := s.quoteJobs[key]; running {
+		s.quoteMu.Unlock()
+		return nil, false
+	}
+	done := make(chan error, 1)
+	s.quoteJobs[key] = done
+	s.quoteMu.Unlock()
+
+	bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultQuoteBackfillTimeout)
+	go func() {
+		defer cancel()
+		defer func() {
+			s.quoteMu.Lock()
+			delete(s.quoteJobs, key)
+			s.quoteMu.Unlock()
+			close(done)
+		}()
+		err := s.ensureQuotesSpan(bgCtx, symbols, fromAt, toAt)
+		if err != nil && s.log != nil {
+			s.log.Warn("quote backfill failed", zap.Error(err))
+		}
+		done <- err
+	}()
+	return done, true
+}
+
+func (s *Service) quoteBackfillKey(symbols []string, fromAt, toAt time.Time) string {
+	ordered := append([]string(nil), symbols...)
+	sort.Strings(ordered)
+	return s.QuoteProviderName() + "|" + fromAt.Format(ledgerDateLayout) + "|" +
+		toAt.Format(ledgerDateLayout) + "|" + strings.Join(ordered, ",")
 }
 
 // ensureQuotesRange 补齐单个时间窗口内的行情缺口，窗口长度不超过
@@ -109,6 +206,12 @@ func (s *Service) ensureQuotesRange(ctx context.Context, symbols []string, fromA
 	var rows []domain.MarketQuote
 	var fetchErr error
 	for _, symbol := range symbols {
+		if err := ctx.Err(); err != nil {
+			if fetchErr == nil {
+				fetchErr = err
+			}
+			break
+		}
 		missingSet := map[string]bool{}
 		var first, last time.Time
 		for _, day := range marketdata.TradingDays(fromAt, toAt) {
