@@ -565,6 +565,73 @@ describe('LedgerItems.vue 明细', () => {
     expect(wrapper.find('[data-test="asset-flow"]').exists()).toBe(true)
   })
 
+  it('添加银行定期存款选择美元后按美元展示并提交 USD', async () => {
+    getMeta.mockResolvedValue({
+      ...meta,
+      currencies: [
+        ...meta.currencies,
+        { key: 'USD', label: '美元', symbol: '$' },
+      ],
+      categories: [
+        {
+          ...meta.categories[0],
+          sub_types: [
+            ...meta.categories[0].sub_types,
+            { key: 'bank_deposit', label: '银行定期', icon: 'PiggyBank', is_fixed: false },
+          ],
+        },
+        ...meta.categories.slice(1),
+      ],
+    })
+    getSummary.mockResolvedValue({
+      ...summary,
+      groups: [],
+      total_asset_cents: 0,
+      total_liability_cents: 0,
+      net_asset_cents: 0,
+      item_count: 0,
+    })
+    const usdItem = {
+      ...item,
+      id: 3,
+      name: '美元定期',
+      sub_type: 'bank_deposit',
+      amount_cents: 500_000,
+      currency: 'USD',
+    }
+    listItems.mockResolvedValue(listResult({ items: [usdItem], total: 1, category_counts: { liquid: 1 } }))
+    createItem.mockResolvedValue(usdItem)
+
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="add-item"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="asset-flow-more"]').trigger('click')
+    await wrapper.find('[data-test="subtype-bank_deposit"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="asset-title"]').text()).toBe('添加银行定期')
+    expect(wrapper.find('[data-test="asset-currency-symbol"]').text()).toBe('¥')
+    await wrapper.find('[data-test="asset-name"]').setValue('美元定期')
+    await wrapper.find('[data-test="asset-amount"]').setValue('5000')
+    await wrapper.find('[data-test="asset-currency"]').setValue('USD')
+    expect(wrapper.find('[data-test="asset-currency-symbol"]').text()).toBe('$')
+
+    await wrapper.find('[data-test="asset-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(createItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: '美元定期',
+        sub_type: 'bank_deposit',
+        amount_cents: 500_000,
+        currency: 'USD',
+      }),
+    )
+    const group = wrapper.find('[data-test="asset-flow-group-self"]')
+    expect(group.text()).toContain('$ 5,000.00')
+    expect(group.text()).not.toContain('¥ 5,000.00')
+  })
+
   it('点击条目进入「更新资产」录入弹层并按 version 提交', async () => {
     const wrapper = await mountView()
     await wrapper.find('[data-test="edit-1"]').trigger('click')

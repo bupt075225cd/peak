@@ -141,9 +141,13 @@ function next() {
   if (nextCategory) selectCategory(nextCategory.key)
 }
 
+function currencySymbol(code: string): string {
+  return meta.value?.currencies.find((item) => item.key === code)?.symbol ?? '¥'
+}
+
 function amountText(item: LedgerItem): string {
   const sign = item.category === 'liability' ? '-' : ''
-  return `¥ ${sign}${formatCents(Math.abs(item.amount_cents))}`
+  return `${currencySymbol(item.currency)} ${sign}${formatCents(Math.abs(item.amount_cents))}`
 }
 
 function riskLabel(item: LedgerItem): string {

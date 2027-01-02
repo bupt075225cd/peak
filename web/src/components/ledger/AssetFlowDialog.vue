@@ -144,9 +144,13 @@ function nextStep() {
   if (next) selectCategory(next.key)
 }
 
+function currencySymbol(code: string): string {
+  return props.meta?.currencies.find((item) => item.key === code)?.symbol ?? '¥'
+}
+
 function amountText(item: LedgerItem): string {
   const sign = item.category === 'liability' ? '-' : ''
-  return `¥ ${sign}${formatCents(Math.abs(item.amount_cents))}`
+  return `${currencySymbol(item.currency)} ${sign}${formatCents(Math.abs(item.amount_cents))}`
 }
 
 const panelRef = ref<HTMLElement | null>(null)

@@ -219,6 +219,26 @@ describe('LedgerUpdate.vue 更新资产', () => {
     expect(wrapper.find('[data-test="update-item-9"]').text()).toContain('¥ -12,000.00')
   })
 
+  it('外币条目按所属币种展示符号，编辑时保留原币种', async () => {
+    getMeta.mockResolvedValue({
+      ...meta,
+      currencies: [...meta.currencies, { key: 'USD', label: '美元', symbol: '$' }],
+    })
+    listItems.mockResolvedValue({
+      items: [{ ...bankItem, id: 11, name: '美元定期', amount_cents: 500_000, currency: 'USD' }],
+      total: 1,
+      sum_cents: 500_000,
+      category_counts: { liquid: 1 },
+    })
+    const { wrapper } = await mountView()
+
+    expect(wrapper.find('[data-test="update-group-self"]').text()).toContain('$ 5,000.00')
+    await wrapper.find('[data-test="update-item-11"]').trigger('click')
+    await flushPromises()
+    expect((wrapper.find('[data-test="asset-currency"]').element as HTMLSelectElement).value).toBe('USD')
+    expect(wrapper.find('[data-test="asset-currency-symbol"]').text()).toBe('$')
+  })
+
   it('更多{分类}打开子类弹层，选子类后录入并提交', async () => {
     createItem.mockResolvedValue({ ...bankItem, id: 10 })
     const { wrapper } = await mountView()

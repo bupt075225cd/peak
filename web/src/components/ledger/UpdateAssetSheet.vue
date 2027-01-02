@@ -47,6 +47,9 @@ const memberDraft = ref('')
 const localError = ref('')
 
 const amountCents = computed(() => parseAmountToCents(amountInput.value))
+const currencySymbol = computed(
+  () => props.currencies.find((item) => item.key === currency.value)?.symbol ?? '¥',
+)
 const isLiability = computed(() => props.category?.kind === 'liability')
 const title = computed(() => `${props.mode === 'create' ? '添加' : '编辑'}${props.subType?.label ?? ''}`)
 const canSubmit = computed(() => !props.saving && !!name.value.trim() && !!amountCents.value)
@@ -245,7 +248,7 @@ useModalBehavior({
             class="min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-ink-faint"
             data-test="asset-amount"
           />
-          <span class="ml-2 text-sm text-ink-faint">元</span>
+          <span class="ml-2 text-sm text-ink-faint" data-test="asset-currency-symbol">{{ currencySymbol }}</span>
         </div>
       </label>
 
