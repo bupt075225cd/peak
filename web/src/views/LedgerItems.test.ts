@@ -451,11 +451,16 @@ describe('LedgerItems.vue 明细', () => {
     expect(wrapper.find('[data-test="item-row-1"]').text()).not.toContain('10,000.00')
   })
 
-  it('隐藏金额模式与全局隐藏态同步', async () => {
+  it('模式按钮不提供隐藏项，隐藏由全局眼睛图标控制', async () => {
     const wrapper = await mountView()
-    await wrapper.find('[data-test="mode-hidden"]').trigger('click')
+    expect(wrapper.find('[data-test="mode-hidden"]').exists()).toBe(false)
+    // 模拟点击页面左上角的眼睛图标：进入隐藏态后再切回显示。
+    useLedgerPrivacy().hide()
     await flushPromises()
     expect(useLedgerPrivacy().hidden.value).toBe(true)
+    useLedgerPrivacy().show()
+    await flushPromises()
+    expect(useLedgerPrivacy().hidden.value).toBe(false)
   })
 
   it('下载资产组成图时叠加会话水印', async () => {

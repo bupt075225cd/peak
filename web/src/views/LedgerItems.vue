@@ -38,7 +38,7 @@ const route = useRoute()
 const router = useRouter()
 const { meta, members, visibleMembers, accepting, error: metaError, consentRequired, load, loadMembers, accept } =
   useLedgerMeta()
-const { hidden, toggle: toggleHidden, money } = useLedgerPrivacy()
+const { hidden, money } = useLedgerPrivacy()
 const { category, keyword, memberFilter, sort, page, items, total, sumCents, fxRateDate, counts, loading, error, pageCount, start, reload, reloadAfterRemove } =
   useLedgerItems((route.query.category as string) ?? '')
 
@@ -81,7 +81,6 @@ const categoryCounts = computed(() => {
 const MODES: { key: CompositionMode; label: string }[] = [
   { key: 'ratio', label: '比例' },
   { key: 'amount', label: '金额' },
-  { key: 'hidden', label: '隐藏金额' },
 ]
 
 const formOpen = ref(false)
@@ -145,7 +144,7 @@ watch(memberFilter, () => {
   if (!consentGate.value) void loadSummary()
 })
 
-// 隐藏金额与明细、总览共享同一开关；桑基图模式跟随全局隐藏态。
+// 是否隐藏金额由页面左上角的眼睛图标统一控制；桑基图模式跟随全局隐藏态。
 watch(hidden, (value) => {
   if (value) mode.value = 'hidden'
   else if (mode.value === 'hidden') mode.value = 'ratio'
@@ -153,11 +152,6 @@ watch(hidden, (value) => {
 
 function setMode(next: CompositionMode) {
   mode.value = next
-  if (next === 'hidden') {
-    if (!hidden.value) toggleHidden()
-  } else if (hidden.value) {
-    toggleHidden()
-  }
 }
 
 async function handleCompositionDownload() {

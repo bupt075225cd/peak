@@ -31,7 +31,7 @@ import { composeCashflowImage } from '../utils/cashflowImage'
 import { formatPercent, formatYuan, MONEY_MASK } from '../utils/money'
 
 const { meta, accepting, error: metaError, consentRequired, load, accept } = useLedgerMeta()
-const { hidden, toggle: toggleHidden } = useLedgerPrivacy()
+const { hidden } = useLedgerPrivacy()
 // 现金流页面金额统一以「元」展示（隐藏态仍显示占位符）。
 const flowMoney = (cents: number): string => (hidden.value ? MONEY_MASK : formatYuan(cents))
 
@@ -79,7 +79,6 @@ const expenseError = ref('')
 const MODES: { key: CompositionMode; label: string }[] = [
   { key: 'ratio', label: '比例' },
   { key: 'amount', label: '金额' },
-  { key: 'hidden', label: '隐藏金额' },
 ]
 
 const EMPTY_PLANNED: CashflowPlanned = {
@@ -418,11 +417,6 @@ async function loadTrend() {
 
 function setMode(next: CompositionMode) {
   mode.value = next
-  if (next === 'hidden') {
-    if (!hidden.value) toggleHidden()
-  } else if (hidden.value) {
-    toggleHidden()
-  }
 }
 
 async function downloadChart() {

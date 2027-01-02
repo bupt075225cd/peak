@@ -769,10 +769,12 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(wrapper.find(`[data-test="cashflow-expense-month-${nextYear}-01"]`).text()).toContain('未到月份')
   })
 
-  it('切换隐藏金额后指标与追踪区同步脱敏', async () => {
+  it('眼睛图标隐藏金额后指标与追踪区同步脱敏', async () => {
     getCashflow.mockResolvedValue(summaryFixture([mortgageEntry]))
     const wrapper = await mountView()
-    await wrapper.find('[data-test="cashflow-mode-hidden"]').trigger('click')
+    expect(wrapper.find('[data-test="cashflow-mode-hidden"]').exists()).toBe(false)
+    // 模拟点击页面左上角的眼睛图标。
+    useLedgerPrivacy().hide()
     await flushPromises()
     expect(useLedgerPrivacy().hidden.value).toBe(true)
     expect(wrapper.find('[data-test="cashflow-metric-income"]').text()).toBe('••••••')
@@ -780,6 +782,8 @@ describe('LedgerCashflow.vue 追踪页', () => {
     expect(wrapper.find(`[data-test="cashflow-expense-month-${currentMonth}"]`).text()).toContain('••••••')
     // 趋势图只有百分比、没有金额，隐藏金额时仍正常展示。
     expect(wrapper.find('[data-test="cashflow-trend-chart"]').exists()).toBe(true)
+    useLedgerPrivacy().show()
+    await flushPromises()
   })
 
   it('导出图表生成带水印的图片', async () => {
