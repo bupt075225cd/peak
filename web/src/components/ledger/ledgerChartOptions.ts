@@ -2,6 +2,7 @@ import { use } from 'echarts/core'
 import { LineChart, PieChart, SankeyChart } from 'echarts/charts'
 import { AxisPointerComponent, GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
+import { LabelLayout } from 'echarts/features'
 import type { EChartsOption } from 'echarts'
 import type { LedgerSummaryView } from '../../api/ledger'
 import { formatCents, formatPercent, formatWan, share, MONEY_MASK } from '../../utils/money'
@@ -21,6 +22,10 @@ export function ensureLedgerECharts(): void {
     AxisPointerComponent,
     TooltipComponent,
     CanvasRenderer,
+    // echarts/core 默认安装的 labelLayout 插件在 ECharts 5.6 中未标记副作用，
+    // 生产构建会被摇树删除，导致桑基图顶部指标方框的自定义偏移失效并互相重叠；
+    // 显式注册确保 labelLayout 回调在构建产物中生效。
+    LabelLayout,
   ])
   registered = true
 }
