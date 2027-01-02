@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import type { VueWrapper } from '@vue/test-utils'
 import LedgerReturns from './LedgerReturns.vue'
 import ReturnsChart from '../components/ledger/ReturnsChart.vue'
 import ReturnsRecordList from '../components/ledger/ReturnsRecordList.vue'
@@ -222,6 +223,10 @@ async function mountView() {
   return wrapper
 }
 
+async function expandHoldingsDetail(wrapper: VueWrapper) {
+  await wrapper.find('[data-test="toggle-holdings-detail"]').trigger('click')
+}
+
 beforeEach(() => {
   resetLedgerMetaCache()
   sessionStorage.clear()
@@ -278,6 +283,18 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(wrapper.find('[data-test="returns-mwr"]').text()).toBe('+55.66%')
     expect(wrapper.find('[data-test="returns-annualized"]').text()).toBe('+4.98%')
     expect(wrapper.find('[data-test="returns-status"]').text()).toContain('2026-11-22')
+    expect(wrapper.find('[data-test="returns-chart"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="holdings-chart"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="holdings-total"]').text()).toBe('15,000.00')
+    expect(wrapper.find('[data-test="holdings-legend-stock"]').text()).toContain('股票')
+    expect(wrapper.find('[data-test="holdings-legend-stock"]').text()).toContain('100.00%')
+    expect(wrapper.find('[data-test="toggle-holdings-detail"]').text()).toContain('查看详细数据')
+    expect(wrapper.find('[data-test="toggle-holdings-detail"]').attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('[data-test="holdings-detail"]').exists()).toBe(false)
+
+    await expandHoldingsDetail(wrapper)
+    expect(wrapper.find('[data-test="toggle-holdings-detail"]').text()).toContain('收起详细数据')
+    expect(wrapper.find('[data-test="toggle-holdings-detail"]').attributes('aria-expanded')).toBe('true')
     expect(wrapper.find('[data-test="returns-cash"]').text()).toBe('1,234.00')
     expect(wrapper.find('[data-test="returns-positions"]').text()).toContain('贵州茅台')
     expect(wrapper.find('[data-test="returns-positions"]').text()).toContain('60 股')
@@ -285,7 +302,6 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(wrapper.find('[data-test="returns-positions"]').text()).toContain('李四')
     expect(wrapper.find('[data-test="returns-stats"]').text()).toContain('553 笔交易')
     expect(wrapper.find('[data-test="returns-stats"]').text()).toContain('持有 1 个标的')
-    expect(wrapper.find('[data-test="returns-chart"]').exists()).toBe(true)
 
     await wrapper.find('[data-test="returns-chart-fullscreen"]').trigger('click')
     await flushPromises()
@@ -294,6 +310,55 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     await wrapper.find('[data-test="returns-chart-fullscreen"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test="returns-chart-card"]').attributes('data-fullscreen')).toBe('false')
+  })
+
+  it('持仓构成饼图按五类展示，点击查看详细数据再展开持仓明细', async () => {
+    const asset = (id: number, symbol: string, name: string, alias: string, kind: PortfolioAsset['kind']): PortfolioAsset => ({
+      ...assetFixture,
+      id,
+      symbol,
+      name,
+      alias,
+      kind,
+    })
+    mocks.listAssets.mockResolvedValue([
+      asset(1, '600519', '贵州茅台', '贵州茅台', 'stock'),
+      asset(2, '110020', '易方达沪深300ETF联接A', '宽基', 'fund_otc'),
+      asset(3, '003949', '兴全稳泰债券A', '稳泰', 'fund_otc'),
+      asset(4, '001821', '兴全天添益货币B', '天添益', 'fund_otc'),
+      asset(5, '012345', '易方达蓝筹精选混合', '蓝筹', 'fund_otc'),
+    ])
+    const position = (assetId: number, symbol: string, name: string, kind: PortfolioAsset['kind'], valueCents: number) => ({
+      ...returnsFixture.positions[0],
+      asset_id: assetId,
+      symbol,
+      name,
+      kind,
+      value_cents: valueCents,
+    })
+    mocks.getReturns.mockResolvedValue({
+      ...returnsFixture,
+      positions: [
+        position(1, '600519', '贵州茅台', 'stock', 500_000),
+        position(2, '110020', '宽基', 'fund_otc', 300_000),
+        position(3, '003949', '稳泰', 'fund_otc', 100_000),
+        position(4, '001821', '天添益', 'fund_otc', 50_000),
+        position(5, '012345', '蓝筹', 'fund_otc', 50_000),
+      ],
+    })
+    const wrapper = await mountView()
+
+    expect(wrapper.find('[data-test="holdings-total"]').text()).toBe('10,000.00')
+    expect(wrapper.find('[data-test="holdings-legend-index_fund"]').text()).toContain('30.00%')
+    expect(wrapper.find('[data-test="holdings-legend-bond_fund"]').text()).toContain('10.00%')
+    expect(wrapper.find('[data-test="holdings-legend-money_fund"]').text()).toContain('5.00%')
+    expect(wrapper.find('[data-test="holdings-legend-mixed_fund"]').text()).toContain('5.00%')
+    expect(wrapper.find('[data-test="holdings-legend-stock"]').text()).toContain('50.00%')
+    expect(wrapper.find('[data-test="holdings-detail"]').exists()).toBe(false)
+
+    await expandHoldingsDetail(wrapper)
+    expect(wrapper.find('[data-test="holdings-detail"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-test="position-row"]')).toHaveLength(5)
   })
 
   it('历史行情缺失时提示真实缺失天数、区间与估算口径', async () => {
@@ -382,6 +447,7 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(group.findAll('button').map((item) => item.text())).toEqual(['全部', '张三', '李四', '我'])
     expect(all.attributes('aria-pressed')).toBe('true')
     expect(all.classes()).toContain('bg-ledger-invest')
+    await expandHoldingsDetail(wrapper)
     expect(wrapper.findAll('[data-test="position-member"]').map((item) => item.text())).toEqual(['张三', '李四'])
 
     const records = wrapper.findComponent(ReturnsRecordList)
@@ -429,17 +495,22 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
 
     expect(mocks.getReturns).toHaveBeenCalledWith({ member_id: 3 })
     expect(wrapper.find('[data-test="returns-empty"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="holdings-composition-empty"]').text()).toBe('当前筛选范围内没有持仓。')
+    await expandHoldingsDetail(wrapper)
     expect(wrapper.find('[data-test="positions-empty"]').text()).toBe('当前筛选范围内没有持仓。')
   })
 
-  it('选择资产后持仓明细同步过滤', async () => {
+  it('选择资产后持仓构成与明细同步过滤', async () => {
     const wrapper = await mountView()
+    await expandHoldingsDetail(wrapper)
     expect(wrapper.findAll('[data-test="position-member"]')).toHaveLength(2)
 
     await wrapper.find('[data-test="returns-asset-filter"]').setValue('000001')
+    expect(wrapper.find('[data-test="holdings-composition-empty"]').text()).toBe('当前筛选范围内没有持仓。')
     expect(wrapper.find('[data-test="positions-empty"]').text()).toBe('当前筛选范围内没有持仓。')
 
     await wrapper.find('[data-test="returns-asset-filter"]').setValue('600519')
+    expect(wrapper.find('[data-test="holdings-legend-stock"]').exists()).toBe(true)
     expect(wrapper.findAll('[data-test="position-member"]')).toHaveLength(2)
   })
 
@@ -450,6 +521,7 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
       { ...tradeFixture, id: 3, asset_id: 2, symbol: '000001', name: '平安银行', member_id: 1, member_name: '张三' },
     ])
     const wrapper = await mountView()
+    await expandHoldingsDetail(wrapper)
 
     await wrapper.findAll('[data-test="position-row"]')[0].trigger('click')
     const drawer = wrapper.find('[data-test="position-trades"]')
@@ -539,6 +611,7 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
       },
     ])
     const wrapper = await mountView()
+    await expandHoldingsDetail(wrapper)
 
     await wrapper.findAll('[data-test="position-row"]')[0].trigger('click')
     const text = wrapper.find('[data-test="position-trades"]').text()
@@ -565,6 +638,7 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
       { ...tradeFixture, id: 1, member_id: 1, member_name: '张三' },
     ])
     const wrapper = await mountView()
+    await expandHoldingsDetail(wrapper)
     await wrapper.findAll('[data-test="position-row"]')[0].trigger('click')
     expect(wrapper.find('[data-test="position-trades"]').exists()).toBe(true)
 
@@ -857,13 +931,18 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     expect(mocks.downloadBlob).toHaveBeenCalledWith(expect.any(Blob), expect.stringContaining('收益记录-'))
   })
 
-  it('隐藏金额后指标与持仓脱敏', async () => {
+  it('隐藏金额后指标、持仓构成与持仓明细脱敏', async () => {
     const wrapper = await mountView()
     useLedgerPrivacy().toggle()
     await flushPromises()
 
     expect(wrapper.find('[data-test="returns-asset"]').text()).toBe('••••••')
     expect(wrapper.find('[data-test="returns-cumulative"]').text()).toBe('••••••')
+    expect(wrapper.find('[data-test="holdings-total"]').text()).toBe('••••••')
+    expect(wrapper.find('[data-test="holdings-legend-stock"]').text()).toContain('••••••')
+    expect(wrapper.find('[data-test="holdings-legend-stock"]').text()).not.toContain('100.00%')
+    expect(wrapper.find('[data-test="holdings-legend-stock"]').text()).not.toContain('15,000.00')
+    await expandHoldingsDetail(wrapper)
     expect(wrapper.find('[data-test="returns-cash"]').text()).toBe('••••••')
     expect(wrapper.find('[data-test="returns-positions"]').text()).toContain('••••••')
     expect(wrapper.find('[data-test="position-shares"]').text()).toContain('••••••')

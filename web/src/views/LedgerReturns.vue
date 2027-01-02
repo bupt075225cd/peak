@@ -8,9 +8,9 @@ import ChartFullscreenButton from '../components/ledger/ChartFullscreenButton.vu
 import CashFlowDialog from '../components/ledger/CashFlowDialog.vue'
 import CashOpeningDialog from '../components/ledger/CashOpeningDialog.vue'
 import LedgerConfirmDialog from '../components/ledger/LedgerConfirmDialog.vue'
+import HoldingsComposition from '../components/ledger/HoldingsComposition.vue'
 import MemberScopePills from '../components/ledger/MemberScopePills.vue'
 import PositionTradesDrawer from '../components/ledger/PositionTradesDrawer.vue'
-import PositionsTable from '../components/ledger/PositionsTable.vue'
 import PrivacyConsentDialog from '../components/ledger/PrivacyConsentDialog.vue'
 import ReturnsChart from '../components/ledger/ReturnsChart.vue'
 import ReturnsRecordList from '../components/ledger/ReturnsRecordList.vue'
@@ -767,8 +767,9 @@ async function handleDownload() {
           </div>
         </section>
 
-        <PositionsTable
+        <HoldingsComposition
           :positions="visiblePositions"
+          :assets="assets"
           :cash-cents="view.cash_cents"
           :hidden="hidden"
           :empty-text="positionsEmptyText"
