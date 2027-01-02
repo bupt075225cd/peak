@@ -52,7 +52,7 @@ useModalBehavior({
 <template>
   <div
     v-if="open"
-    class="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 backdrop-blur-sm sm:items-center"
+    class="fixed inset-0 z-[60] flex items-end justify-center bg-ink/40 backdrop-blur-sm sm:items-center"
     data-test="trade-edit-dialog"
     @click.self="emit('close')"
   >
