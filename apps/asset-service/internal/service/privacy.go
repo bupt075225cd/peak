@@ -183,7 +183,7 @@ func (s *Service) Export(ctx context.Context, owner, traceID, passphrase string)
 	}
 	payload := ExportPayload{
 		ExportedAt: s.now().UTC(), PolicyVersion: domain.LedgerConsentPolicyVersion,
-		Notice: "本文件含家庭资产明细，请妥善保管；金额按录入币种面值计入，不含汇率换算。",
+		Notice: "本文件含家庭资产明细，请妥善保管；外币金额已按汇率折算为人民币，原始金额保留录入币种。",
 		Items:  views, Members: members, Snapshots: snapshots,
 		Valuations: valuations, CashFlows: cashFlows,
 		CashflowItems: cashflowItems, CashflowEntries: cashflowEntries,

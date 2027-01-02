@@ -118,6 +118,8 @@ export interface LedgerItem {
   category: LedgerCategory
   sub_type: string
   amount_cents: number
+  /** 服务端按汇率折算后的人民币金额（分）；列表接口返回，其他场景缺省。 */
+  amount_cny_cents?: number
   currency: string
   risk_type: RiskType
   member_id: number | null
@@ -160,6 +162,8 @@ export interface LedgerSummary {
   insurance_annual_premium_cents?: number
   updated_at: string
   has_foreign: boolean
+  /** 本次汇总使用的最新汇率日期（含外币时返回）。 */
+  fx_rate_date?: string
   consent_required: boolean
 }
 
@@ -178,6 +182,9 @@ export interface LedgerItemList {
   total: number
   sum_cents: number
   category_counts: Partial<Record<LedgerCategory, number>>
+  has_foreign?: boolean
+  /** 本次合计使用的最新汇率日期（含外币时返回）。 */
+  fx_rate_date?: string
 }
 
 export interface LedgerMember {
@@ -458,6 +465,8 @@ export async function listItems(query: LedgerItemQuery = {}): Promise<LedgerItem
     total: payload?.total ?? 0,
     sum_cents: payload?.sum_cents ?? 0,
     category_counts: payload?.category_counts ?? {},
+    has_foreign: payload?.has_foreign ?? false,
+    fx_rate_date: payload?.fx_rate_date ?? '',
   }
 }
 
@@ -685,6 +694,10 @@ export interface LedgerTrade {
   price_scaled: number
   fee_cents: number
   amount_cents: number
+  /** 列表展示用的人民币折算值（外币交易按交易日汇率折算）。 */
+  amount_cny_cents?: number
+  fee_cny_cents?: number
+  price_cny_scaled?: number
   note: string
   /** 归属成员；null 表示本人。 */
   member_id: number | null
@@ -727,6 +740,8 @@ export interface LedgerCashAdjustment {
   kind: CashAdjustKind
   adjust_date: string
   amount_cents: number
+  /** 列表展示用的人民币折算值（外币调整按发生日汇率折算）。 */
+  amount_cny_cents?: number
   note: string
   member_id: number | null
   member_name: string
@@ -858,6 +873,8 @@ export interface LedgerReturns {
   flow_count: number
   pending_trades: number
   has_foreign: boolean
+  /** 历史折算使用的最新汇率日期（含外币时返回）。 */
+  fx_rate_date?: string
   series: ReturnsPoint[]
   flows: ReturnsFlowMark[]
   positions: ReturnsPosition[]

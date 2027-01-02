@@ -118,6 +118,18 @@ func main() {
 		panic(qerr)
 	}
 	svc.SetQuoteProvider(quoteProvider)
+	// 汇率来源与行情来源共用同一配置（tencent / mock），默认腾讯公开行情接口。
+	fxProvider, fxerr := marketdata.NewFxProvider(marketdata.Config{
+		Provider:     cfg.String("marketdata.provider", marketdata.QuoteProviderTencent),
+		Endpoint:     cfg.String("marketdata.kline_endpoint", ""),
+		FundEndpoint: cfg.String("marketdata.fund_endpoint", ""),
+		Timeout:      durationOr(cfg.String("marketdata.timeout", "5s"), 5*time.Second),
+	})
+	if fxerr != nil {
+		appLog.Error("fx rate provider invalid", zap.String("error", fxerr.Error()))
+		panic(fxerr)
+	}
+	svc.SetFxProvider(fxProvider)
 
 	// 资产名称检索来源：补齐本地字典之外的全市场代码，失败时回退本地字典。
 	symbolSource, serr := marketdata.NewSymbolSource(marketdata.SymbolConfig{

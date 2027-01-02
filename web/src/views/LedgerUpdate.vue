@@ -147,7 +147,12 @@ function currencySymbol(code: string): string {
 
 function amountText(item: LedgerItem): string {
   const sign = item.category === 'liability' ? '-' : ''
-  return `${currencySymbol(item.currency)} ${sign}${formatCents(Math.abs(item.amount_cents))}`
+  const original = `${currencySymbol(item.currency)} ${sign}${formatCents(Math.abs(item.amount_cents))}`
+  if (item.currency && item.currency !== 'CNY' && item.amount_cny_cents != null) {
+    const cnySign = item.category === 'liability' ? '-' : ''
+    return `${original} ≈ ¥${cnySign}${formatCents(Math.abs(item.amount_cny_cents))}`
+  }
+  return original
 }
 
 function riskLabel(item: LedgerItem): string {

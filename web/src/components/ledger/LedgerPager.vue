@@ -4,6 +4,7 @@ import { useLedgerPrivacy } from '../../composables/useLedgerPrivacy'
 defineProps<{
   total: number
   sumCents: number
+  fxRateDate?: string
   page: number
   pageCount: number
 }>()
@@ -21,6 +22,9 @@ const { money } = useLedgerPrivacy()
     <p>
       共 <b class="tabular-nums text-ink">{{ total }}</b> 项，金额合计（扣除负债）
       <b class="tabular-nums text-ink" data-test="items-sum">{{ money(sumCents) }}</b>
+      <span v-if="fxRateDate" class="ml-1 text-ink-faint" data-test="items-fx-date">
+        （外币按汇率折算 · 汇率日期 {{ fxRateDate }}）
+      </span>
     </p>
     <div class="flex items-center gap-2">
       <button

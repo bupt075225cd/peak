@@ -256,7 +256,7 @@ async function confirmRemoveMember() {
               :view="view"
               :full-total-asset-cents="fullTotalAsset"
               :updated-at="latestUpdatedAt"
-              :has-foreign="summary?.has_foreign ?? false"
+              :fx-rate-date="summary?.fx_rate_date ?? ''"
               :hidden="hidden"
               @update:exclude-fixed="excludeFixed = $event"
             />

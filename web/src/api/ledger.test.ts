@@ -164,7 +164,14 @@ describe('条目接口', () => {
     expect(httpGet).toHaveBeenCalledWith('/ledger/items', {
       params: { offset: 10, limit: 5, keyword: '招行' },
     })
-    expect(result).toEqual({ items: [], total: 0, sum_cents: 0, category_counts: {} })
+    expect(result).toEqual({
+      items: [],
+      total: 0,
+      sum_cents: 0,
+      category_counts: {},
+      has_foreign: false,
+      fx_rate_date: '',
+    })
   })
 
   it('创建/更新/删除条目', async () => {

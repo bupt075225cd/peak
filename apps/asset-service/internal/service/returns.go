@@ -93,23 +93,25 @@ type ReturnsFlowMark struct {
 
 // ReturnsView 收益页聚合结果。
 type ReturnsView struct {
-	Scope                 string            `json:"scope"`
-	AssetCents            int64             `json:"asset_cents"`
-	CashCents             int64             `json:"cash_cents"`
-	CumulativeReturnCents int64             `json:"cumulative_return_cents"`
-	MWR                   *float64          `json:"mwr"`
-	Annualized            *float64          `json:"annualized"`
-	TWR                   *float64          `json:"twr"`
-	FirstDate             string            `json:"first_date"`
-	LastDate              string            `json:"last_date"`
-	Days                  int               `json:"days"`
-	RecordCount           int               `json:"record_count"`
-	FlowCount             int               `json:"flow_count"`
-	PendingTrades         int               `json:"pending_trades"`
-	HasForeign            bool              `json:"has_foreign"`
-	Series                []ReturnsPoint    `json:"series"`
-	Flows                 []ReturnsFlowMark `json:"flows"`
-	Positions             []ReturnsPosition `json:"positions"`
+	Scope                 string   `json:"scope"`
+	AssetCents            int64    `json:"asset_cents"`
+	CashCents             int64    `json:"cash_cents"`
+	CumulativeReturnCents int64    `json:"cumulative_return_cents"`
+	MWR                   *float64 `json:"mwr"`
+	Annualized            *float64 `json:"annualized"`
+	TWR                   *float64 `json:"twr"`
+	FirstDate             string   `json:"first_date"`
+	LastDate              string   `json:"last_date"`
+	Days                  int      `json:"days"`
+	RecordCount           int      `json:"record_count"`
+	FlowCount             int      `json:"flow_count"`
+	PendingTrades         int      `json:"pending_trades"`
+	HasForeign            bool     `json:"has_foreign"`
+	// FxRateDate 本次历史折算使用的最新汇率日期（含外币资产时返回）。
+	FxRateDate string            `json:"fx_rate_date,omitempty"`
+	Series     []ReturnsPoint    `json:"series"`
+	Flows      []ReturnsFlowMark `json:"flows"`
+	Positions  []ReturnsPosition `json:"positions"`
 	// AssetSeries 每个有交易资产的累计收益曲线，供前端切换单资产展示。
 	AssetSeries      []AssetReturnsSeries `json:"asset_series"`
 	LastQuoteDate    string               `json:"last_quote_date"`
@@ -624,6 +626,108 @@ func (s *Service) returnsRangeForMemberWithRepo(ctx context.Context, repo *repos
 		points := quotes[symbol]
 		sort.Slice(points, func(i, j int) bool { return points[i].date < points[j].date })
 		quotes[symbol] = points
+	}
+	// 外币资产：交易金额/费用/价格、分红调整与行情均按发生日汇率折算为人民币后再进入引擎。
+	// 这样收益曲线、持仓市值与成本统一为人民币口径，不再依赖前端拼接币种。
+	currencies := make([]string, 0, len(assets))
+	currencyBySymbol := make(map[string]string, len(assets))
+	for _, asset := range assets {
+		currencies = append(currencies, asset.Currency)
+		currencyBySymbol[asset.Symbol] = normalizeCurrency(asset.Currency)
+	}
+	fxHist, err := s.loadFxHistory(ctx, repo, computeFrom, displayTo, currencies)
+	if err != nil {
+		return nil, err
+	}
+	if len(uniqueFxQuotes(currencies)) > 0 {
+		for i := range trades {
+			trade := &trades[i]
+			currency := currencyBySymbol[trade.Symbol]
+			if currency == "" {
+				currency = domain.LedgerCurrencyCNY
+			}
+			if currency == domain.LedgerCurrencyCNY {
+				continue
+			}
+			amount, err := fxHist.convertCents(trade.AmountCents, currency, trade.TradeDate)
+			if err != nil {
+				return nil, err
+			}
+			fee, err := fxHist.convertCents(trade.FeeCents, currency, trade.TradeDate)
+			if err != nil {
+				return nil, err
+			}
+			price, err := fxHist.convertCents(trade.PriceScaled, currency, trade.TradeDate)
+			if err != nil {
+				return nil, err
+			}
+			trade.AmountCents, trade.FeeCents, trade.PriceScaled = amount, fee, price
+		}
+		for i := range adjusts {
+			adjust := &adjusts[i]
+			currency := currencyBySymbol[adjust.Symbol]
+			if currency == "" {
+				currency = domain.LedgerCurrencyCNY
+			}
+			if currency == domain.LedgerCurrencyCNY {
+				continue
+			}
+			amount, err := fxHist.convertCents(adjust.AmountCents, currency, adjust.AdjustDate)
+			if err != nil {
+				return nil, err
+			}
+			adjust.AmountCents = amount
+		}
+		if opening.Currency != "" && normalizeCurrency(opening.Currency) != domain.LedgerCurrencyCNY {
+			date := opening.OpeningDate
+			if date == "" {
+				date = displayFrom
+			}
+			amount, err := fxHist.convertCents(opening.OpeningCents, opening.Currency, date)
+			if err != nil {
+				return nil, err
+			}
+			opening.OpeningCents = amount
+		}
+		for symbol, points := range quotes {
+			currency := currencyBySymbol[symbol]
+			if currency == "" || currency == domain.LedgerCurrencyCNY {
+				continue
+			}
+			for i := range points {
+				date := points[i].date
+				if date > displayTo {
+					// 区间外的行情不参与当前展示，但仍按截至日的汇率折算，避免后续截断时口径不一致。
+					date = displayTo
+				}
+				if date < computeFrom {
+					date = computeFrom
+				}
+				price, err := fxHist.convertCents(points[i].price, currency, date)
+				if err != nil {
+					return nil, err
+				}
+				points[i].price = price
+			}
+			quotes[symbol] = points
+		}
+	}
+	if view.HasForeign {
+		rateDate := ""
+		for _, asset := range assets {
+			currency := normalizeCurrency(asset.Currency)
+			if currency == domain.LedgerCurrencyCNY {
+				continue
+			}
+			date := fxHist.dateAt(currency, displayTo)
+			if date == "" {
+				continue
+			}
+			if rateDate == "" || date < rateDate {
+				rateDate = date
+			}
+		}
+		view.FxRateDate = rateDate
 	}
 
 	dates := collectSeriesDates(computeFrom, displayTo, quoteRows, trades, flows, adjusts, shareAdjusts, *opening, overrides)

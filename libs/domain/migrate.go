@@ -38,6 +38,8 @@ func Migrate(db *gorm.DB) error {
 		&LedgerCashAccount{},
 		&LedgerCashAdjustment{},
 		&LedgerShareAdjustment{},
+		// 外币兑人民币汇率历史（公开数据，明文）。
+		&LedgerFxRate{},
 		&LedgerAuditLog{},
 		&LedgerAuditHead{},
 		&LedgerConsent{},

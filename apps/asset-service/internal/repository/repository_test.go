@@ -691,3 +691,40 @@ func TestPurgeOwnerRemovesReturnsData(t *testing.T) {
 		t.Fatalf("cash flows left = %d", n)
 	}
 }
+
+func TestFxRateUpsertListLatest(t *testing.T) {
+	r := newRepo(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	rows := []domain.LedgerFxRate{
+		{Quote: "USD", RateDate: "2026-12-01", RateMicros: 7_000_000, Source: "test", FetchedAt: now},
+		{Quote: "USD", RateDate: "2026-12-03", RateMicros: 7_200_000, Source: "test", FetchedAt: now},
+		{Quote: "EUR", RateDate: "2026-12-02", RateMicros: 7_800_000, Source: "test", FetchedAt: now},
+	}
+	if err := r.UpsertFxRates(ctx, rows); err != nil {
+		t.Fatalf("upsert fx: %v", err)
+	}
+	// 幂等覆盖同一 (quote, rate_date)。
+	if err := r.UpsertFxRates(ctx, []domain.LedgerFxRate{
+		{Quote: "USD", RateDate: "2026-12-01", RateMicros: 7_050_000, Source: "test2", FetchedAt: now},
+	}); err != nil {
+		t.Fatalf("re-upsert fx: %v", err)
+	}
+	list, err := r.ListFxRates(ctx, []string{"USD", "EUR"}, "2026-12-01", "2026-12-03")
+	if err != nil || len(list) != 3 || list[1].RateMicros != 7_050_000 {
+		t.Fatalf("list fx = %+v, %v", list, err)
+	}
+	if empty, err := r.ListFxRates(ctx, nil, "2026-12-01", "2026-12-03"); err != nil || empty != nil {
+		t.Fatalf("empty quotes = %+v, %v", empty, err)
+	}
+	if err := r.UpsertFxRates(ctx, nil); err != nil {
+		t.Fatalf("upsert empty: %v", err)
+	}
+	latest, err := r.LatestFxRates(ctx, []string{"USD", "EUR", "JPY"})
+	if err != nil || len(latest) != 2 {
+		t.Fatalf("latest fx = %+v, %v", latest, err)
+	}
+	if latest[0].Quote != "USD" || latest[0].RateDate != "2026-12-03" || latest[1].Quote != "EUR" {
+		t.Fatalf("latest = %+v", latest)
+	}
+}

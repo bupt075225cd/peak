@@ -58,13 +58,22 @@ function currencySymbol(code: string): string {
   return props.meta?.currencies.find((c) => c.key === code)?.symbol ?? '¥'
 }
 
+/** 折算人民币金额：列表接口会返回 amount_cny_cents，缺省回退原币金额。 */
+function cnyCents(item: LedgerItem): number {
+  return item.amount_cny_cents ?? item.amount_cents
+}
+
 function amountText(item: LedgerItem): string {
   if (props.hidden) return MONEY_MASK
   if (props.mode === 'ratio') {
     const base = isLiability(item) ? props.totalLiabilityCents : props.totalAssetCents
-    return formatPercent(share(item.amount_cents, base))
+    return formatPercent(share(cnyCents(item), base))
   }
-  return `${currencySymbol(item.currency)} ${formatCents(item.amount_cents)}`
+  const original = `${currencySymbol(item.currency)} ${formatCents(item.amount_cents)}`
+  if (item.currency && item.currency !== 'CNY' && item.amount_cny_cents != null) {
+    return `${original} ≈ ¥${formatCents(item.amount_cny_cents)}`
+  }
+  return original
 }
 
 function showAmountSign(item: LedgerItem): boolean {

@@ -14,18 +14,20 @@ import (
 
 // ItemView 解密后的条目视图（仅在进程内存与 HTTPS 响应中出现）。
 type ItemView struct {
-	ID          uint64    `json:"id"`
-	Name        string    `json:"name"`
-	Category    string    `json:"category"`
-	SubType     string    `json:"sub_type"`
-	AmountCents int64     `json:"amount_cents"`
-	Currency    string    `json:"currency"`
-	RiskType    string    `json:"risk_type"`
-	MemberID    *uint64   `json:"member_id"`
-	MemberName  string    `json:"member_name"`
-	Note        string    `json:"note"`
-	Version     uint32    `json:"version"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          uint64 `json:"id"`
+	Name        string `json:"name"`
+	Category    string `json:"category"`
+	SubType     string `json:"sub_type"`
+	AmountCents int64  `json:"amount_cents"`
+	// AmountCNYCents 列表接口返回的折算人民币金额（分）；仅 ListItems 填充。
+	AmountCNYCents *int64    `json:"amount_cny_cents,omitempty"`
+	Currency       string    `json:"currency"`
+	RiskType       string    `json:"risk_type"`
+	MemberID       *uint64   `json:"member_id"`
+	MemberName     string    `json:"member_name"`
+	Note           string    `json:"note"`
+	Version        uint32    `json:"version"`
+	UpdatedAt      time.Time `json:"updated_at"`
 	// ReadOnly 为 true 表示自动核算生成的只读条目（投资理财）。
 	ReadOnly bool `json:"read_only,omitempty"`
 }
@@ -44,6 +46,8 @@ type ItemListResult struct {
 	Total          int            `json:"total"`
 	SumCents       int64          `json:"sum_cents"`
 	CategoryCounts map[string]int `json:"category_counts"`
+	HasForeign     bool           `json:"has_foreign"`
+	FxRateDate     string         `json:"fx_rate_date,omitempty"`
 }
 
 // CreateItem 新增条目（事务内：写条目 → 重算当月快照 → 追加审计）。
@@ -246,7 +250,6 @@ func (s *Service) ListItems(ctx context.Context, owner string, f ItemFilter) (*I
 	keyword := strings.ToLower(strings.TrimSpace(f.Keyword))
 	counts := map[string]int{}
 	filtered := make([]ItemView, 0, len(views))
-	var sum int64
 	for _, v := range views {
 		counts[v.Category]++
 		if f.Category != "" && v.Category != f.Category {
@@ -256,11 +259,28 @@ func (s *Service) ListItems(ctx context.Context, owner string, f ItemFilter) (*I
 			continue
 		}
 		filtered = append(filtered, v)
+	}
+	// 外币条目按汇率折算为人民币后再计算行金额与合计，避免混币种直接相加。
+	conv, err := s.loadFxConverter(ctx, s.repo, fxItemQuotes(filtered))
+	if err != nil {
+		return nil, err
+	}
+	var sum int64
+	hasForeign := false
+	for i := range filtered {
+		cny, err := conv.convertCents(filtered[i].AmountCents, filtered[i].Currency)
+		if err != nil {
+			return nil, err
+		}
+		filtered[i].AmountCNYCents = &cny
+		if normalizeCurrency(filtered[i].Currency) != domain.LedgerCurrencyCNY {
+			hasForeign = true
+		}
 		// 合计为净额：负债金额从资产中扣除。
-		if domain.LedgerIsLiability(v.Category) {
-			sum -= v.AmountCents
+		if domain.LedgerIsLiability(filtered[i].Category) {
+			sum -= cny
 		} else {
-			sum += v.AmountCents
+			sum += cny
 		}
 	}
 	// 已按 updated_at 倒序（loadItems 保证）。
@@ -283,9 +303,14 @@ func (s *Service) ListItems(ctx context.Context, owner string, f ItemFilter) (*I
 	if end > total {
 		end = total
 	}
-	return &ItemListResult{
+	result := &ItemListResult{
 		Items: filtered[offset:end], Total: total, SumCents: sum, CategoryCounts: counts,
-	}, nil
+		HasForeign: hasForeign,
+	}
+	if hasForeign {
+		result.FxRateDate = conv.rateDate
+	}
+	return result, nil
 }
 
 // loadItems 读取并逐行校验 MAC、解密；按更新时间倒序。

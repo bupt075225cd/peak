@@ -39,7 +39,7 @@ const router = useRouter()
 const { meta, members, visibleMembers, accepting, error: metaError, consentRequired, load, loadMembers, accept } =
   useLedgerMeta()
 const { hidden, toggle: toggleHidden, money } = useLedgerPrivacy()
-const { category, keyword, memberFilter, sort, page, items, total, sumCents, counts, loading, error, pageCount, start, reload, reloadAfterRemove } =
+const { category, keyword, memberFilter, sort, page, items, total, sumCents, fxRateDate, counts, loading, error, pageCount, start, reload, reloadAfterRemove } =
   useLedgerItems((route.query.category as string) ?? '')
 
 const consentGate = computed(() => !!meta.value && consentRequired.value)
@@ -429,6 +429,7 @@ async function confirmRemove() {
         <LedgerPager
           :total="total"
           :sum-cents="sumCents"
+          :fx-rate-date="fxRateDate"
           :page="page"
           :page-count="pageCount"
           @prev="page -= 1"

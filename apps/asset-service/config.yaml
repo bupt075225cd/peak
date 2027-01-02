@@ -61,3 +61,6 @@ marketdata:
   # 可选：追加法定休市日历（YYYY-MM-DD，逗号分隔）。内置 A 股休市日历
   # 已覆盖 2023-2027 年主要节假日，此处用于补充临时休市或新年份。
   holidays: "${MARKETDATA_HOLIDAYS:-}"
+  # 外币兑人民币汇率与行情共用 provider：tencent 使用腾讯外汇日线（JPY 由 USDCNY/USDJPY 交叉），
+  # 每日随行情同步抓取并按日缓存；mock 仅用于离线测试与本地无网调测。
+  # 汇率数据属公开市场数据，不提供手工维护入口。

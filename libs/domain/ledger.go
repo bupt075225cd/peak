@@ -66,7 +66,7 @@ type LedgerInsurancePolicy struct {
 	DeletedAt      gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
-// 币种（仅标注，不做汇率换算）。
+// 币种：录入时保留原币种，计算与展示时统一按汇率折算为人民币。
 const (
 	LedgerCurrencyCNY = "CNY"
 	LedgerCurrencyUSD = "USD"

@@ -96,9 +96,11 @@ func (s *Syncer) runOnce(ctx context.Context) {
 	if err != nil {
 		// 只记录数量与错误，不记录任何标的或持仓信息。
 		s.log.Warn("market quotes sync failed", zap.Int("symbols", symbols), zap.String("error", err.Error()))
-		return
-	}
-	if symbols > 0 {
+	} else if symbols > 0 {
 		s.log.Info("market quotes synced", zap.Int("symbols", symbols))
+	}
+	// 汇率与行情同步回补；失败只告警，页面会在请求时按需刷新或明确报错。
+	if err := s.svc.SyncFxRates(ctx); err != nil {
+		s.log.Warn("market fx rates sync failed", zap.String("error", err.Error()))
 	}
 }

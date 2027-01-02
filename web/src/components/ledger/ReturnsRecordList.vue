@@ -63,7 +63,7 @@ const otherRows = computed(() => {
       type: 'adjustment' as const,
       date: item.adjust_date,
       label: KIND_LABEL[item.kind] ?? item.kind,
-      amount: item.amount_cents,
+      amount: item.amount_cny_cents ?? item.amount_cents,
       detail: '',
       note: item.note,
       memberName: item.member_name,
@@ -188,8 +188,8 @@ useModalBehavior({
               </p>
               <p class="mt-0.5 truncate text-xs text-ink-faint">
                 {{ row.symbol }} · {{ formatScaled(row.shares_scaled) }}
-                <template v-if="row.price_scaled"> @ {{ formatScaled(row.price_scaled) }}</template>
-                · {{ money(row.amount_cents) }} 元
+                <template v-if="row.price_scaled"> @ {{ formatScaled(row.price_cny_scaled ?? row.price_scaled) }}</template>
+                · {{ money(row.amount_cny_cents ?? row.amount_cents) }} 元
                 <span v-if="row.note"> · {{ row.note }}</span>
               </p>
             </div>

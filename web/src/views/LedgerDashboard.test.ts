@@ -216,6 +216,14 @@ beforeEach(() => {
 })
 
 describe('LedgerDashboard.vue 总览', () => {
+  it('外币汇总展示汇率日期且不出现按面值计入提示', async () => {
+    getSummary.mockResolvedValue({ ...summary, has_foreign: true, fx_rate_date: '2026-12-31' })
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-test="summary-fx-date"]').text()).toContain('2026-12-31')
+    expect(wrapper.text()).not.toContain('按面值')
+    expect(wrapper.text()).not.toContain('含外币')
+  })
+
   it('渲染总资产、净资产、负债率与四笔钱配置', async () => {
     const wrapper = await mountView()
     expect(wrapper.find('[data-test="ledger-total"]').text()).toBe('30,000.00')

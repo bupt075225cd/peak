@@ -64,9 +64,9 @@ const scaled = (value: number) => (props.hidden ? MONEY_MASK : formatScaled(valu
 // 费用（交易费用 + 费用/税费调整）只汇总展示，不进入时间线。
 const feeTotalCents = computed(() => {
   let total = 0
-  for (const trade of props.trades) total += trade.fee_cents
+  for (const trade of props.trades) total += trade.fee_cny_cents ?? trade.fee_cents
   for (const adjustment of props.adjustments) {
-    if (isFeeKind(adjustment.kind)) total += adjustment.amount_cents
+    if (isFeeKind(adjustment.kind)) total += adjustment.amount_cny_cents ?? adjustment.amount_cents
   }
   return total
 })
@@ -83,8 +83,8 @@ const timeline = computed<TimelineItem[]>(() => {
       badge: row.direction === 'buy' ? '买入' : '卖出',
       badgeClass:
         row.direction === 'buy' ? 'bg-red-50 text-ledger-up' : 'bg-emerald-50 text-ledger-down',
-      detail: `${scaled(row.shares_scaled)} ${unit.value}${row.price_scaled ? ` @ ${scaled(row.price_scaled)} 元` : ''}`,
-      amount: `${money(row.amount_cents)} 元`,
+      detail: `${scaled(row.shares_scaled)} ${unit.value}${row.price_scaled ? ` @ ${scaled(row.price_cny_scaled ?? row.price_scaled)} 元` : ''}`,
+      amount: `${money(row.amount_cny_cents ?? row.amount_cents)} 元`,
       pending: row.status === 'pending_nav',
       note: row.note,
     })
@@ -100,7 +100,7 @@ const timeline = computed<TimelineItem[]>(() => {
       badge: CASH_LABEL[row.kind] ?? row.kind,
       badgeClass: 'bg-emerald-50 text-emerald-700',
       detail: '',
-      amount: `${money(row.amount_cents)} 元`,
+      amount: `${money(row.amount_cny_cents ?? row.amount_cents)} 元`,
       pending: false,
       note: row.note,
     })

@@ -80,22 +80,26 @@ type TradeInput struct {
 
 // TradeView 交易视图（金额单位为分，数量/价格为 1e4 定点）。
 type TradeView struct {
-	ID           uint64    `json:"id"`
-	AssetID      uint64    `json:"asset_id"`
-	Symbol       string    `json:"symbol"`
-	Name         string    `json:"name"`
-	TradeDate    string    `json:"trade_date"`
-	Direction    string    `json:"direction"`
-	Status       string    `json:"status"`
-	RiskType     string    `json:"risk_type"`
-	SharesScaled int64     `json:"shares_scaled"`
-	PriceScaled  int64     `json:"price_scaled"`
-	FeeCents     int64     `json:"fee_cents"`
-	AmountCents  int64     `json:"amount_cents"`
-	Note         string    `json:"note"`
-	MemberID     *uint64   `json:"member_id"`
-	MemberName   string    `json:"member_name"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID           uint64 `json:"id"`
+	AssetID      uint64 `json:"asset_id"`
+	Symbol       string `json:"symbol"`
+	Name         string `json:"name"`
+	TradeDate    string `json:"trade_date"`
+	Direction    string `json:"direction"`
+	Status       string `json:"status"`
+	RiskType     string `json:"risk_type"`
+	SharesScaled int64  `json:"shares_scaled"`
+	PriceScaled  int64  `json:"price_scaled"`
+	FeeCents     int64  `json:"fee_cents"`
+	AmountCents  int64  `json:"amount_cents"`
+	// 以下为列表展示用的人民币折算值（仅 ListTrades 填充，外币记录按交易日汇率折算）。
+	AmountCNYCents *int64    `json:"amount_cny_cents,omitempty"`
+	FeeCNYCents    *int64    `json:"fee_cny_cents,omitempty"`
+	PriceCNYScaled *int64    `json:"price_cny_scaled,omitempty"`
+	Note           string    `json:"note"`
+	MemberID       *uint64   `json:"member_id"`
+	MemberName     string    `json:"member_name"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 // TradeUpdateInput 修改交易：只允许调整类型与备注。
@@ -124,15 +128,17 @@ type CashAdjustmentInput struct {
 
 // CashAdjustmentView 现金调整视图。
 type CashAdjustmentView struct {
-	ID          uint64    `json:"id"`
-	Symbol      string    `json:"symbol"`
-	Kind        string    `json:"kind"`
-	AdjustDate  string    `json:"adjust_date"`
-	AmountCents int64     `json:"amount_cents"`
-	Note        string    `json:"note"`
-	MemberID    *uint64   `json:"member_id"`
-	MemberName  string    `json:"member_name"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID          uint64 `json:"id"`
+	Symbol      string `json:"symbol"`
+	Kind        string `json:"kind"`
+	AdjustDate  string `json:"adjust_date"`
+	AmountCents int64  `json:"amount_cents"`
+	// AmountCNYCents 列表展示用的人民币折算值（仅 ListCashAdjustments 填充）。
+	AmountCNYCents *int64    `json:"amount_cny_cents,omitempty"`
+	Note           string    `json:"note"`
+	MemberID       *uint64   `json:"member_id"`
+	MemberName     string    `json:"member_name"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 // DividendReinvestmentInput 红利再投资：用户只需提供确认日期与分红所得份额，
@@ -630,7 +636,11 @@ func (s *Service) ListTrades(ctx context.Context, owner string) ([]TradeView, er
 	if err := s.ensureConsent(ctx, s.repo, owner); err != nil {
 		return nil, err
 	}
-	return s.loadTrades(ctx, owner)
+	trades, err := s.loadTrades(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	return s.enrichTradesCNY(ctx, s.repo, owner, trades)
 }
 
 func (s *Service) loadTrades(ctx context.Context, owner string) ([]TradeView, error) {
@@ -715,7 +725,7 @@ func (s *Service) openTrade(dek []byte, row *domain.LedgerTrade, name string) (*
 	return &TradeView{
 		ID: row.ID, AssetID: row.AssetID, Symbol: row.Symbol, Name: name,
 		TradeDate: row.TradeDate, Direction: row.Direction, Status: row.Status,
-		RiskType: normalizedTradeRisk(row.RiskType),
+		RiskType:     normalizedTradeRisk(row.RiskType),
 		SharesScaled: shares, PriceScaled: price, FeeCents: fee, AmountCents: amount,
 		Note: note, MemberID: row.MemberID, MemberName: memberName, CreatedAt: row.CreatedAt,
 	}, nil
@@ -725,7 +735,7 @@ func (s *Service) tradeRow(row *domain.LedgerTrade) security.TradeRow {
 	return security.TradeRow{
 		OwnerRef: row.OwnerRef, RowUID: row.RowUID, AssetID: row.AssetID, Symbol: row.Symbol,
 		TradeDate: row.TradeDate, Direction: row.Direction, Status: row.Status,
-		RiskType: normalizedTradeRisk(row.RiskType),
+		RiskType:   normalizedTradeRisk(row.RiskType),
 		KeyVersion: row.KeyVersion, UpdatedAt: row.UpdatedAt,
 		SharesCipher: row.SharesCipher, PriceCipher: row.PriceCipher,
 		FeeCipher: row.FeeCipher, AmountCipher: row.AmountCipher, NoteCipher: row.NoteCipher,
@@ -1410,7 +1420,11 @@ func (s *Service) SetCashAccount(ctx context.Context, owner, traceID string, in 
 
 // ListCashAdjustments 返回现金调整列表。
 func (s *Service) ListCashAdjustments(ctx context.Context, owner string) ([]CashAdjustmentView, error) {
-	return s.listCashAdjustmentsWithRepo(ctx, s.repo, owner)
+	rows, err := s.listCashAdjustmentsWithRepo(ctx, s.repo, owner)
+	if err != nil {
+		return nil, err
+	}
+	return s.enrichCashAdjustmentsCNY(ctx, s.repo, owner, rows)
 }
 
 func (s *Service) listCashAdjustmentsWithRepo(ctx context.Context, repo *repository.Repository, owner string) ([]CashAdjustmentView, error) {
@@ -1695,7 +1709,7 @@ func (s *Service) CreateDividendReinvestment(ctx context.Context, owner, traceID
 		trade := &domain.LedgerTrade{
 			OwnerRef: owner, RowUID: tradeUID, AssetID: asset.ID, Symbol: symbol,
 			TradeDate: date, Direction: domain.LedgerTradeBuy, Status: domain.LedgerTradeConfirmed,
-			RiskType: domain.LedgerTradeRiskDefault,
+			RiskType:     domain.LedgerTradeRiskDefault,
 			SharesCipher: sharesCipher, PriceCipher: priceCipher,
 			FeeCipher: feeCipher, AmountCipher: amountCipher, NoteCipher: tradeNoteCipher,
 			MemberID: in.MemberID, MemberCipher: tradeMemberCipher,
@@ -1721,7 +1735,7 @@ func (s *Service) CreateDividendReinvestment(ctx context.Context, owner, traceID
 			Trade: TradeView{
 				ID: trade.ID, AssetID: asset.ID, Symbol: symbol, Name: asset.Name,
 				TradeDate: date, Direction: domain.LedgerTradeBuy, Status: domain.LedgerTradeConfirmed,
-				RiskType: domain.LedgerTradeRiskDefault,
+				RiskType:     domain.LedgerTradeRiskDefault,
 				SharesScaled: in.SharesScaled, PriceScaled: price, FeeCents: 0, AmountCents: amount,
 				Note: note, MemberID: in.MemberID, MemberName: memberName, CreatedAt: trade.CreatedAt,
 			},

@@ -681,7 +681,7 @@ async function handleDownload() {
           :twr="summaryMetrics.twr"
           :annualized="summaryMetrics.annualized"
           :hidden="hidden"
-          :has-foreign="view.has_foreign"
+          :fx-rate-date="view.fx_rate_date ?? ''"
         />
 
         <section

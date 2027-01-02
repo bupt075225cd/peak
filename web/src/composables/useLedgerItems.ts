@@ -7,6 +7,11 @@ const CLIENT_LIMIT = 500
 
 export type LedgerSort = 'default' | 'amount_desc' | 'amount_asc'
 
+/** 列表折算人民币金额：优先使用服务端返回的 amount_cny_cents，缺省回退原币金额。 */
+function cnyCents(item: LedgerItem): number {
+  return item.amount_cny_cents ?? item.amount_cents
+}
+
 /**
  * 资产明细列表状态：分类与关键词由服务端筛选分页；
  * 选择成员或切换排序时改为取回结果集后在内存中过滤、排序与分页。
@@ -20,6 +25,7 @@ export function useLedgerItems(initialCategory = '') {
   const items = ref<LedgerItem[]>([])
   const total = ref(0)
   const sumCents = ref(0)
+  const fxRateDate = ref('')
   const counts = ref<Partial<Record<LedgerCategory, number>>>({})
   const loading = ref(false)
   const error = ref('')
@@ -53,6 +59,7 @@ export function useLedgerItems(initialCategory = '') {
     total.value = result.total
     sumCents.value = result.sum_cents
     counts.value = result.category_counts
+    fxRateDate.value = result.fx_rate_date ?? ''
   }
 
   async function loadClientSide() {
@@ -81,16 +88,17 @@ export function useLedgerItems(initialCategory = '') {
     if (memberFilter.value === 'self') list = list.filter((item) => !item.member_id)
     else if (memberFilter.value) list = list.filter((item) => String(item.member_id) === memberFilter.value)
     if (sort.value !== 'default') {
-      const sorted = [...list].sort((a, b) => b.amount_cents - a.amount_cents)
+      const sorted = [...list].sort((a, b) => cnyCents(b) - cnyCents(a))
       list = sort.value === 'amount_desc' ? sorted : sorted.reverse()
     }
     total.value = list.length
     counts.value = result.category_counts
     // 合计为净额：负债金额从资产中扣除，与列表底部的「金额合计」口径一致。
     sumCents.value = list.reduce(
-      (sum, item) => (item.category === 'liability' ? sum - item.amount_cents : sum + item.amount_cents),
+      (sum, item) => (item.category === 'liability' ? sum - cnyCents(item) : sum + cnyCents(item)),
       0,
     )
+    fxRateDate.value = result.fx_rate_date ?? '' 
     const start = (page.value - 1) * PAGE_SIZE
     items.value = list.slice(start, start + PAGE_SIZE)
   }
@@ -144,6 +152,7 @@ export function useLedgerItems(initialCategory = '') {
     items,
     total,
     sumCents,
+    fxRateDate,
     counts,
     loading,
     error,

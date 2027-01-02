@@ -53,7 +53,9 @@ type Summary struct {
 	InsuranceAnnualPremiumCents int64                `json:"insurance_annual_premium_cents"`
 	UpdatedAt                   time.Time            `json:"updated_at"`
 	HasForeign                  bool                 `json:"has_foreign"`
-	ConsentRequired             bool                 `json:"consent_required"`
+	// FxRateDate 本次折算使用的最新汇率日期（含外币时为各币种最新报价日的较早者）。
+	FxRateDate      string `json:"fx_rate_date,omitempty"`
+	ConsentRequired bool   `json:"consent_required"`
 }
 
 // SnapshotBreakdown 快照明细行。
@@ -126,7 +128,14 @@ func (s *Service) SummaryScoped(ctx context.Context, owner string, memberID *uin
 		return nil, err
 	}
 	views = append(views, autoItems...)
-	summary := buildSummary(views)
+	conv, err := s.loadFxConverter(ctx, s.repo, fxItemQuotes(views))
+	if err != nil {
+		return nil, err
+	}
+	summary, err := buildSummary(views, conv)
+	if err != nil {
+		return nil, err
+	}
 	policies, err := s.loadInsurancePolicies(ctx, s.repo, owner)
 	if err != nil {
 		return nil, err
@@ -169,7 +178,8 @@ func applyInsuranceSummary(summary *Summary, policies []InsurancePolicyView) {
 }
 
 // buildSummary 按分类 → 子类聚合，保持元数据中的固定顺序。
-func buildSummary(items []ItemView) *Summary {
+// 外币条目按汇率折算为人民币后再累加，保证明细之和与分类/总计一致。
+func buildSummary(items []ItemView, conv *fxConverter) (*Summary, error) {
 	byCategory := map[string]*SummaryGroup{}
 	childIndex := map[string]map[string]int{}
 	buckets := []SummaryMoneyBucket{
@@ -198,22 +208,26 @@ func buildSummary(items []ItemView) *Summary {
 		if !ok {
 			continue
 		}
-		group.AmountCents += item.AmountCents
+		amount, err := conv.convertCents(item.AmountCents, item.Currency)
+		if err != nil {
+			return nil, err
+		}
+		group.AmountCents += amount
 		group.Count++
 		if domain.LedgerIsLiability(item.Category) {
-			totalLiability += item.AmountCents
+			totalLiability += amount
 		} else {
-			totalAsset += item.AmountCents
+			totalAsset += amount
 			if key := moneyBucketKey(item); key != "" {
 				idx := bucketIndex[key]
-				buckets[idx].AmountCents += item.AmountCents
+				buckets[idx].AmountCents += amount
 				buckets[idx].Count++
 			}
 		}
 		if item.UpdatedAt.After(updatedAt) {
 			updatedAt = item.UpdatedAt
 		}
-		if item.Currency != domain.LedgerCurrencyCNY {
+		if normalizeCurrency(item.Currency) != domain.LedgerCurrencyCNY {
 			hasForeign = true
 		}
 		idx, seen := childIndex[item.Category][item.SubType]
@@ -226,7 +240,7 @@ func buildSummary(items []ItemView) *Summary {
 			idx = len(group.Children) - 1
 			childIndex[item.Category][item.SubType] = idx
 		}
-		group.Children[idx].AmountCents += item.AmountCents
+		group.Children[idx].AmountCents += amount
 		group.Children[idx].Count++
 	}
 	groups := make([]SummaryGroup, 0, len(byCategory))
@@ -237,11 +251,15 @@ func buildSummary(items []ItemView) *Summary {
 		})
 		groups = append(groups, *group)
 	}
-	return &Summary{
+	summary := &Summary{
 		Groups: groups, MoneyBuckets: buckets, TotalAssetCents: totalAsset, TotalLiabilityCents: totalLiability,
 		NetAssetCents: totalAsset - totalLiability, ItemCount: len(items),
 		UpdatedAt: updatedAt, HasForeign: hasForeign,
 	}
+	if hasForeign && conv != nil {
+		summary.FxRateDate = conv.rateDate
+	}
+	return summary, nil
 }
 
 // moneyBucketKey 返回资产所属四笔钱分桶；未标记、固定类型或负债不归入活钱/稳健/长期，
@@ -269,7 +287,14 @@ func (s *Service) recomputeSnapshot(ctx context.Context, repo *repository.Reposi
 		return err
 	}
 	views = append(views, auto...)
-	summary := buildSummary(views)
+	conv, err := s.loadFxConverter(ctx, repo, fxItemQuotes(views))
+	if err != nil {
+		return err
+	}
+	summary, err := buildSummary(views, conv)
+	if err != nil {
+		return err
+	}
 	totalAsset, totalLiability, netAsset := snapshotTotals(summary)
 	payload := SnapshotPayload{
 		TotalAssetCents: totalAsset, TotalLiabilityCents: totalLiability,

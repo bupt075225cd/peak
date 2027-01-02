@@ -597,9 +597,19 @@ describe('LedgerItems.vue 明细', () => {
       name: '美元定期',
       sub_type: 'bank_deposit',
       amount_cents: 500_000,
+      amount_cny_cents: 3_500_000,
       currency: 'USD',
     }
-    listItems.mockResolvedValue(listResult({ items: [usdItem], total: 1, category_counts: { liquid: 1 } }))
+    listItems.mockResolvedValue(
+      listResult({
+        items: [usdItem],
+        total: 1,
+        sum_cents: 3_500_000,
+        category_counts: { liquid: 1 },
+        has_foreign: true,
+        fx_rate_date: '2026-12-31',
+      }),
+    )
     createItem.mockResolvedValue(usdItem)
 
     const wrapper = await mountView()
@@ -629,7 +639,9 @@ describe('LedgerItems.vue 明细', () => {
     )
     const group = wrapper.find('[data-test="asset-flow-group-self"]')
     expect(group.text()).toContain('$ 5,000.00')
+    expect(group.text()).toContain('≈ ¥35,000.00')
     expect(group.text()).not.toContain('¥ 5,000.00')
+    expect(wrapper.find('[data-test="items-fx-date"]').text()).toContain('2026-12-31')
   })
 
   it('点击条目进入「更新资产」录入弹层并按 version 提交', async () => {

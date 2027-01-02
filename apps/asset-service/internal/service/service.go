@@ -81,6 +81,7 @@ type Service struct {
 	now     func() time.Time
 	quotes  marketdata.Provider
 	symbols marketdata.SymbolSource
+	fx      marketdata.FxProvider
 	log     *zap.Logger
 
 	// 导出/导入滑动窗口限流状态（进程内；单实例部署）。
@@ -126,6 +127,7 @@ func New(repo *repository.Repository, keys *security.Keys, opts Options) *Servic
 		now:       time.Now,
 		quotes:    marketdata.NewMock(),
 		symbols:   marketdata.NewMockSymbolSource(),
+		fx:        marketdata.NewMockFx(),
 		exportOps: map[string][]time.Time{},
 		importOps: map[string][]time.Time{},
 		quoteJobs: map[string]chan error{},

@@ -9,7 +9,7 @@ const props = defineProps<{
   // 全量总资产：主金额可能排除固定资产，净资产与负债率仍按全部资产口径算。
   fullTotalAssetCents: number
   updatedAt: string
-  hasForeign: boolean
+  fxRateDate?: string
   hidden: boolean
 }>()
 
@@ -72,8 +72,8 @@ const ratioWidth = computed(() => {
       </p>
       <p class="mt-3.5 flex flex-wrap items-center gap-2 text-xs text-ink-faint">
         <span>{{ formatDate(updatedAt) }} 更新</span>
-        <span v-if="hasForeign" class="rounded-full bg-white/70 px-2.5 py-0.5 text-[11px] text-ink-soft ring-1 ring-inset ring-slate-200/70">
-          含外币，按面值计入
+        <span v-if="fxRateDate" class="text-[11px] text-ink-faint" data-test="summary-fx-date">
+          外币按汇率折算 · 汇率日期 {{ fxRateDate }}
         </span>
       </p>
     </div>

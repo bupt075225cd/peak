@@ -12,7 +12,8 @@ const props = defineProps<{
   twr?: number | null
   annualized: number | null
   hidden: boolean
-  hasForeign: boolean
+  /** 历史折算使用的最新汇率日期（含外币时返回）。 */
+  fxRateDate?: string
 }>()
 
 type MetricKey = 'cumulative' | 'twr' | 'mwr' | 'annualized'
@@ -147,8 +148,8 @@ const twrTone = computed(() => TONE_CLASS[props.hidden ? 'flat' : toneOf(props.t
       </div>
     </dl>
 
-    <p v-if="hasForeign" class="relative mt-3 text-xs text-ink-faint">
-      含外币条目：组合市值按录入币种面值计入，未做汇率换算。
+    <p v-if="fxRateDate" class="relative mt-3 text-xs text-ink-faint" data-test="returns-fx-date">
+      外币已按汇率折算为人民币 · 汇率日期 {{ fxRateDate }}
     </p>
   </section>
 </template>
