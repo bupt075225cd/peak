@@ -37,6 +37,7 @@ const buyTrade: LedgerTrade = {
   fee_cents: 500,
   amount_cents: 500_000,
   note: '首次建仓',
+  risk_type: 'long',
   member_id: 2,
   member_name: '张三',
   created_at: '',

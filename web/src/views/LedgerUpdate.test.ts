@@ -134,6 +134,7 @@ function buildRouter() {
     routes: [
       { path: '/ledger', name: 'ledger-dashboard', component: { template: '<div />' } },
       { path: '/ledger/update', name: 'ledger-update', component: LedgerUpdate },
+      { path: '/ledger/returns', name: 'ledger-returns', component: { template: '<div />' } },
     ],
   })
 }
@@ -436,5 +437,56 @@ describe('LedgerUpdate.vue 更新资产', () => {
     await wrapper.find('[data-test="update-step-liability"]').trigger('click')
     expect(wrapper.find('[data-test="update-item-9"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="update-item-risk-9"]').exists()).toBe(false)
+  })
+})
+
+describe('LedgerUpdate.vue 投资理财只读引导', () => {
+  it('投资理财分类只读展示自动条目，引导去收益页', async () => {
+    const autoItem = {
+      ...bankItem,
+      id: 1_000_000_000_000_001,
+      name: '贵州茅台',
+      category: 'investment',
+      sub_type: 'fund',
+      risk_type: 'stable',
+      read_only: true,
+      version: 0,
+    }
+    listItems.mockResolvedValue({
+      items: [bankItem, autoItem],
+      total: 2,
+      sum_cents: 220_000_00 + 500_000,
+      category_counts: { liquid: 1, investment: 1 },
+    })
+    getSummary.mockResolvedValue({
+      ...summary,
+      groups: summary.groups.map((group) =>
+        group.category === 'investment'
+          ? { ...group, amount_cents: 500_000, count: 1 }
+          : group,
+      ),
+    })
+    const { wrapper, router } = await mountView()
+    await wrapper.find('[data-test="update-step-investment"]').trigger('click')
+
+    expect(wrapper.find('[data-test="update-investment-guide"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="update-more"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="update-quick-add"]').exists()).toBe(false)
+    const row = wrapper.find('[data-test="update-item-1000000000000001"]')
+    expect(row.exists()).toBe(true)
+    expect(row.text()).toContain('贵州茅台')
+    expect(wrapper.find('[data-test="update-group-self"]').text()).toContain('稳健')
+    expect(wrapper.find('[data-test="update-item-risk-1000000000000001"]').exists()).toBe(false)
+
+    await row.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/ledger/returns')
+
+    await router.push('/ledger/update')
+    await flushPromises()
+    await wrapper.find('[data-test="update-step-investment"]').trigger('click')
+    await wrapper.find('[data-test="update-go-returns"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/ledger/returns')
   })
 })

@@ -40,6 +40,7 @@ const isLast = computed(() => activeIndex.value >= 0 && activeIndex.value === ca
 const groups = computed(() => (activeCategory.value ? groupsOf(activeCategory.value.key) : []))
 const consentGate = computed(() => !!meta.value && consentRequired.value)
 const quickSubType = computed(() => activeCategory.value?.sub_types[0] ?? null)
+const isInvestment = computed(() => activeKey.value === 'investment')
 
 const hintOpen = ref(false)
 const subtypeOpen = ref(false)
@@ -80,6 +81,10 @@ function openSubtypes() {
 
 function pickSubtype(key: string) {
   subtypeOpen.value = false
+  if (isInvestment.value) {
+    router.push('/ledger/returns')
+    return
+  }
   const sub = activeCategory.value?.sub_types.find((item) => item.key === key)
   if (!sub) return
   editing.value = null
@@ -89,6 +94,10 @@ function pickSubtype(key: string) {
 }
 
 function openEdit(item: LedgerItem) {
+  if (item.read_only || item.category === 'investment') {
+    router.push('/ledger/returns')
+    return
+  }
   const sub =
     activeCategory.value?.sub_types.find((s) => s.key === item.sub_type) ??
     ({ key: item.sub_type, label: item.name, icon: 'Package', is_fixed: false } as LedgerSubTypeMeta)
@@ -143,6 +152,10 @@ function riskLabel(item: LedgerItem): string {
 
 function openRisk(item: LedgerItem) {
   if (item.category === 'liability') return
+  if (item.read_only || item.category === 'investment') {
+    router.push('/ledger/returns')
+    return
+  }
   riskTarget.value = item
   riskError.value = ''
   riskOpen.value = true
@@ -271,8 +284,14 @@ async function applyRisk(risk: RiskType) {
                   <span class="block text-xs text-ink-faint">{{ formatMonthDay(item.updated_at) }}</span>
                 </span>
               </button>
+              <span
+                v-if="item.read_only"
+                class="shrink-0 rounded-full bg-ledger-ink/10 px-3 py-1.5 text-xs text-ledger-ink"
+              >
+                {{ riskLabel(item) }}
+              </span>
               <button
-                v-if="item.category !== 'liability'"
+                v-else-if="item.category !== 'liability'"
                 type="button"
                 class="shrink-0 rounded-full px-3 py-1.5 text-xs transition-colors cursor-pointer"
                 :class="
@@ -289,8 +308,25 @@ async function applyRisk(risk: RiskType) {
           </ul>
         </section>
 
+        <!-- 投资理财只读引导 -->
+        <div
+          v-if="isInvestment"
+          class="mt-6 rounded-2xl bg-white px-4 py-4"
+          data-test="update-investment-guide"
+        >
+          <p class="text-sm text-ink-soft">投资理财已由投资收益页自动核算，请前往投资收益页记录交易、现金与资产库。</p>
+          <button
+            type="button"
+            class="mt-3 w-full rounded-full bg-ledger-ink py-3 text-sm font-medium text-white transition-colors hover:bg-ledger-ink-dark cursor-pointer"
+            data-test="update-go-returns"
+            @click="router.push('/ledger/returns')"
+          >
+            去投资收益页
+          </button>
+        </div>
+
         <!-- 继续添加 -->
-        <div class="mt-6">
+        <div v-else class="mt-6">
           <p v-if="groups.length" class="text-xs text-ink-faint">继续添加</p>
           <div class="mt-2 space-y-2">
             <button

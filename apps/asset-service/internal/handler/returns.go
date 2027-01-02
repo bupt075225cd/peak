@@ -31,6 +31,7 @@ func (h *Handler) registerReturnsRoutes(api *gin.RouterGroup) {
 	api.GET("/portfolio/trades", h.listTrades)
 	api.POST("/portfolio/trades", h.createTrade)
 	api.POST("/portfolio/trades/:id/confirm", h.confirmTradeNAV)
+	api.PATCH("/portfolio/trades/:id", h.updateTrade)
 	api.DELETE("/portfolio/trades/:id", h.deleteTrade)
 
 	// 期初现金与外部资金流水
@@ -238,6 +239,29 @@ func (h *Handler) confirmTradeNAV(c *gin.Context) {
 		return
 	}
 	view, err := h.svc.ConfirmTradeNAV(c.Request.Context(), owner, traceID(c), id, in.PriceScaled)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, view)
+}
+
+func (h *Handler) updateTrade(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	id, err := parseID(c)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	var in service.TradeUpdateInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpx.Fail(c, errors.New(errors.CodeInvalidArgument, "请求参数格式错误"))
+		return
+	}
+	view, err := h.svc.UpdateTrade(c.Request.Context(), owner, traceID(c), id, in)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

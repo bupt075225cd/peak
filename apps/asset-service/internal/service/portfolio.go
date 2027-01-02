@@ -74,6 +74,8 @@ type TradeInput struct {
 	UnknownPrice bool `json:"unknown_price"`
 	// MemberID 归属成员（nil = 本人）。
 	MemberID *uint64 `json:"member_id"`
+	// RiskType 交易类型：stable/long，缺省 long。
+	RiskType string `json:"risk_type"`
 }
 
 // TradeView 交易视图（金额单位为分，数量/价格为 1e4 定点）。
@@ -85,6 +87,7 @@ type TradeView struct {
 	TradeDate    string    `json:"trade_date"`
 	Direction    string    `json:"direction"`
 	Status       string    `json:"status"`
+	RiskType     string    `json:"risk_type"`
 	SharesScaled int64     `json:"shares_scaled"`
 	PriceScaled  int64     `json:"price_scaled"`
 	FeeCents     int64     `json:"fee_cents"`
@@ -93,6 +96,12 @@ type TradeView struct {
 	MemberID     *uint64   `json:"member_id"`
 	MemberName   string    `json:"member_name"`
 	CreatedAt    time.Time `json:"created_at"`
+}
+
+// TradeUpdateInput 修改交易：只允许调整类型与备注。
+type TradeUpdateInput struct {
+	RiskType *string `json:"risk_type"`
+	Note     *string `json:"note"`
 }
 
 // CashAccountView 期初现金视图。
@@ -300,7 +309,11 @@ func (s *Service) ListAssets(ctx context.Context, owner string) ([]AssetView, er
 }
 
 func (s *Service) listAssets(ctx context.Context, owner string, includeArchived bool) ([]AssetView, error) {
-	rows, err := s.repo.ListAssets(ctx, owner, includeArchived)
+	return s.listAssetsWithRepo(ctx, s.repo, owner, includeArchived)
+}
+
+func (s *Service) listAssetsWithRepo(ctx context.Context, repo *repository.Repository, owner string, includeArchived bool) ([]AssetView, error) {
+	rows, err := repo.ListAssets(ctx, owner, includeArchived)
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +324,7 @@ func (s *Service) listAssets(ctx context.Context, owner string, includeArchived 
 	for _, row := range rows {
 		symbols = append(symbols, row.Symbol)
 	}
-	dict, err := s.repo.ListSymbols(ctx, symbols)
+	dict, err := repo.ListSymbols(ctx, symbols)
 	if err != nil {
 		return nil, err
 	}
@@ -319,7 +332,7 @@ func (s *Service) listAssets(ctx context.Context, owner string, includeArchived 
 	for _, item := range dict {
 		names[item.Symbol] = item.Name
 	}
-	dek, _, err := s.dekFor(ctx, s.repo, owner)
+	dek, _, err := s.dekFor(ctx, repo, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -458,6 +471,9 @@ func (s *Service) CreateAsset(ctx context.Context, owner, traceID string, in Ass
 		if err := tx.AppendAudit(ctx, owner, "asset.create", "asset", strconv.FormatUint(row.ID, 10), traceID); err != nil {
 			return err
 		}
+		if err := s.recomputeSnapshot(ctx, tx, owner, dek, keyVersion); err != nil {
+			return err
+		}
 		dict, err := s.repo.GetSymbol(ctx, row.Symbol)
 		if err != nil {
 			return err
@@ -553,6 +569,9 @@ func (s *Service) UpdateAsset(ctx context.Context, owner, traceID string, id uin
 		if err := tx.AppendAudit(ctx, owner, "asset.update", "asset", strconv.FormatUint(id, 10), traceID); err != nil {
 			return err
 		}
+		if err := s.recomputeSnapshot(ctx, tx, owner, dek, keyVersion); err != nil {
+			return err
+		}
 		dict, err := s.repo.GetSymbol(ctx, row.Symbol)
 		if err != nil {
 			return err
@@ -615,14 +634,18 @@ func (s *Service) ListTrades(ctx context.Context, owner string) ([]TradeView, er
 }
 
 func (s *Service) loadTrades(ctx context.Context, owner string) ([]TradeView, error) {
-	rows, err := s.repo.ListTrades(ctx, owner)
+	return s.loadTradesWithRepo(ctx, s.repo, owner)
+}
+
+func (s *Service) loadTradesWithRepo(ctx context.Context, repo *repository.Repository, owner string) ([]TradeView, error) {
+	rows, err := repo.ListTrades(ctx, owner)
 	if err != nil {
 		return nil, err
 	}
 	if len(rows) == 0 {
 		return []TradeView{}, nil
 	}
-	assets, err := s.repo.ListAssets(ctx, owner, true)
+	assets, err := repo.ListAssets(ctx, owner, true)
 	if err != nil {
 		return nil, err
 	}
@@ -630,14 +653,14 @@ func (s *Service) loadTrades(ctx context.Context, owner string) ([]TradeView, er
 	for _, a := range assets {
 		names[a.Symbol] = a.Symbol
 	}
-	dict, err := s.repo.ListSymbols(ctx, keysOf(names))
+	dict, err := repo.ListSymbols(ctx, keysOf(names))
 	if err != nil {
 		return nil, err
 	}
 	for _, item := range dict {
 		names[item.Symbol] = item.Name
 	}
-	dek, _, err := s.dekFor(ctx, s.repo, owner)
+	dek, _, err := s.dekFor(ctx, repo, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -692,6 +715,7 @@ func (s *Service) openTrade(dek []byte, row *domain.LedgerTrade, name string) (*
 	return &TradeView{
 		ID: row.ID, AssetID: row.AssetID, Symbol: row.Symbol, Name: name,
 		TradeDate: row.TradeDate, Direction: row.Direction, Status: row.Status,
+		RiskType: normalizedTradeRisk(row.RiskType),
 		SharesScaled: shares, PriceScaled: price, FeeCents: fee, AmountCents: amount,
 		Note: note, MemberID: row.MemberID, MemberName: memberName, CreatedAt: row.CreatedAt,
 	}, nil
@@ -701,11 +725,32 @@ func (s *Service) tradeRow(row *domain.LedgerTrade) security.TradeRow {
 	return security.TradeRow{
 		OwnerRef: row.OwnerRef, RowUID: row.RowUID, AssetID: row.AssetID, Symbol: row.Symbol,
 		TradeDate: row.TradeDate, Direction: row.Direction, Status: row.Status,
+		RiskType: normalizedTradeRisk(row.RiskType),
 		KeyVersion: row.KeyVersion, UpdatedAt: row.UpdatedAt,
 		SharesCipher: row.SharesCipher, PriceCipher: row.PriceCipher,
 		FeeCipher: row.FeeCipher, AmountCipher: row.AmountCipher, NoteCipher: row.NoteCipher,
 		MemberID: memberKey(row.MemberID), MemberCipher: row.MemberCipher,
 	}
+}
+
+// normalizedTradeRisk 返回有效交易类型；历史空值按默认长期处理。
+func normalizedTradeRisk(raw string) string {
+	if domain.LedgerTradeRiskValid(raw) {
+		return raw
+	}
+	return domain.LedgerTradeRiskDefault
+}
+
+// parseTradeRisk 校验输入的交易类型；空值取默认长期。
+func parseTradeRisk(raw string) (string, error) {
+	risk := strings.TrimSpace(raw)
+	if risk == "" {
+		return domain.LedgerTradeRiskDefault, nil
+	}
+	if !domain.LedgerTradeRiskValid(risk) {
+		return "", bizerr.New(bizerr.CodeInvalidArgument, "交易类型只能选择稳健或长期")
+	}
+	return risk, nil
 }
 
 // tradeAmountCents 数量 × 价格 → 分（四舍五入），使用整数运算避免浮点误差。
@@ -731,6 +776,10 @@ func sharesStep(kind string) int64 {
 // CreateTrade 新增交易：校验数量精度、价格、可卖数量与重复录入。
 func (s *Service) CreateTrade(ctx context.Context, owner, traceID string, in TradeInput) (*TradeView, error) {
 	if err := s.ensureConsent(ctx, s.repo, owner); err != nil {
+		return nil, err
+	}
+	riskType, err := parseTradeRisk(in.RiskType)
+	if err != nil {
 		return nil, err
 	}
 	date, err := normalizeBusinessDate(in.TradeDate, s.businessToday())
@@ -840,7 +889,7 @@ func (s *Service) CreateTrade(ctx context.Context, owner, traceID string, in Tra
 		}
 		row := &domain.LedgerTrade{
 			OwnerRef: owner, RowUID: rowUID, AssetID: asset.ID, Symbol: asset.Symbol,
-			TradeDate: date, Direction: in.Direction, Status: status,
+			TradeDate: date, Direction: in.Direction, Status: status, RiskType: riskType,
 			SharesCipher: sharesCipher, PriceCipher: priceCipher,
 			FeeCipher: feeCipher, AmountCipher: amountCipher, NoteCipher: noteCipher,
 			MemberID: in.MemberID, MemberCipher: memberCipher,
@@ -853,9 +902,12 @@ func (s *Service) CreateTrade(ctx context.Context, owner, traceID string, in Tra
 		if err := tx.AppendAudit(ctx, owner, "trade.create", "trade", strconv.FormatUint(row.ID, 10), traceID); err != nil {
 			return err
 		}
+		if err := s.recomputeSnapshot(ctx, tx, owner, dek, keyVersion); err != nil {
+			return err
+		}
 		view = &TradeView{
 			ID: row.ID, AssetID: asset.ID, Symbol: asset.Symbol, Name: asset.Name,
-			TradeDate: date, Direction: in.Direction, Status: status,
+			TradeDate: date, Direction: in.Direction, Status: status, RiskType: riskType,
 			SharesScaled: in.SharesScaled, PriceScaled: price,
 			FeeCents: in.FeeCents, AmountCents: amount, Note: note,
 			MemberID: in.MemberID, MemberName: memberName, CreatedAt: now,
@@ -887,6 +939,9 @@ func (s *Service) ConfirmTradeNAV(ctx context.Context, owner, traceID string, id
 		}
 		if row.Status != domain.LedgerTradePendingNAV {
 			return bizerr.New(bizerr.CodeInvalidArgument, "该交易不需要确认净值")
+		}
+		if !s.keys.VerifyTradeMAC(s.tradeRow(row), row.RowMAC) {
+			return bizerr.New(bizerr.CodeInternal, "数据完整性校验失败")
 		}
 		dek, keyVersion, err := s.dekFor(ctx, tx, owner)
 		if err != nil {
@@ -938,6 +993,7 @@ func (s *Service) ConfirmTradeNAV(ctx context.Context, owner, traceID string, id
 		if err != nil {
 			return err
 		}
+		row.RiskType = normalizedTradeRisk(row.RiskType)
 		row.RowUID, row.Status, row.PriceCipher, row.AmountCipher = rowUID, domain.LedgerTradeConfirmed, priceCipher, amountCipher
 		row.SharesCipher, row.FeeCipher, row.NoteCipher = sharesCipher, feeCipher, noteCipher
 		row.MemberCipher = memberCipher
@@ -949,11 +1005,150 @@ func (s *Service) ConfirmTradeNAV(ctx context.Context, owner, traceID string, id
 		if err := tx.AppendAudit(ctx, owner, "trade.confirm", "trade", strconv.FormatUint(id, 10), traceID); err != nil {
 			return err
 		}
+		if err := s.recomputeSnapshot(ctx, tx, owner, dek, keyVersion); err != nil {
+			return err
+		}
+		dict, err := tx.GetSymbol(ctx, row.Symbol)
+		if err != nil {
+			return err
+		}
+		name := row.Symbol
+		if dict != nil && dict.Name != "" {
+			name = dict.Name
+		}
 		view = &TradeView{
-			ID: row.ID, AssetID: row.AssetID, Symbol: row.Symbol, TradeDate: row.TradeDate,
-			Direction: row.Direction, Status: row.Status, SharesScaled: shares,
+			ID: row.ID, AssetID: row.AssetID, Symbol: row.Symbol, Name: name, TradeDate: row.TradeDate,
+			Direction: row.Direction, Status: row.Status, RiskType: row.RiskType, SharesScaled: shares,
 			PriceScaled: priceScaled, FeeCents: fee, AmountCents: amount, Note: note,
 			MemberID: row.MemberID, MemberName: memberName, CreatedAt: row.CreatedAt,
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return view, nil
+}
+
+// UpdateTrade 仅允许修改交易类型与备注；其余字段保持不变。
+func (s *Service) UpdateTrade(ctx context.Context, owner, traceID string, id uint64, in TradeUpdateInput) (*TradeView, error) {
+	if in.RiskType == nil && in.Note == nil {
+		return nil, bizerr.New(bizerr.CodeInvalidArgument, "请提供要修改的类型或备注")
+	}
+	var view *TradeView
+	err := s.repo.Transaction(ctx, func(tx *repository.Repository) error {
+		if err := s.ensureConsent(ctx, tx, owner); err != nil {
+			return err
+		}
+		row, err := tx.GetTrade(ctx, owner, id)
+		if err != nil {
+			return err
+		}
+		if row == nil {
+			return notFound()
+		}
+		if !s.keys.VerifyTradeMAC(s.tradeRow(row), row.RowMAC) {
+			return bizerr.New(bizerr.CodeInternal, "数据完整性校验失败")
+		}
+		dek, keyVersion, err := s.dekFor(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		riskType := normalizedTradeRisk(row.RiskType)
+		if in.RiskType != nil {
+			riskType, err = parseTradeRisk(*in.RiskType)
+			if err != nil {
+				return err
+			}
+		}
+		note, err := s.openText(dek, row.OwnerRef, row.RowUID, "note", row.NoteCipher)
+		if err != nil {
+			return err
+		}
+		if in.Note != nil {
+			note = strings.TrimSpace(*in.Note)
+			if len([]rune(note)) > MaxReturnNoteLen {
+				return bizerr.New(bizerr.CodeInvalidArgument, "备注不超过 200 个字符")
+			}
+			if hit := containsDirectIdentifier(note); hit != "" {
+				return bizerr.New(bizerr.CodeInvalidArgument, "请勿填写身份证号、银行卡号或手机号等直接标识信息（"+hit+"）")
+			}
+		}
+		shares, err := s.openInt(dek, row.OwnerRef, row.RowUID, "shares", row.SharesCipher)
+		if err != nil {
+			return err
+		}
+		price, err := s.openInt(dek, row.OwnerRef, row.RowUID, "price", row.PriceCipher)
+		if err != nil {
+			return err
+		}
+		fee, err := s.openInt(dek, row.OwnerRef, row.RowUID, "fee", row.FeeCipher)
+		if err != nil {
+			return err
+		}
+		amount, err := s.openInt(dek, row.OwnerRef, row.RowUID, "amount", row.AmountCipher)
+		if err != nil {
+			return err
+		}
+		memberName, err := s.openMemberSnapshot(dek, row.OwnerRef, row.RowUID, row.MemberCipher)
+		if err != nil {
+			return err
+		}
+		rowUID, err := security.NewRowUID()
+		if err != nil {
+			return err
+		}
+		sharesCipher, err := s.sealInt(dek, owner, rowUID, "shares", shares)
+		if err != nil {
+			return err
+		}
+		priceCipher, err := s.sealInt(dek, owner, rowUID, "price", price)
+		if err != nil {
+			return err
+		}
+		feeCipher, err := s.sealInt(dek, owner, rowUID, "fee", fee)
+		if err != nil {
+			return err
+		}
+		amountCipher, err := s.sealInt(dek, owner, rowUID, "amount", amount)
+		if err != nil {
+			return err
+		}
+		noteCipher, err := s.sealText(dek, owner, rowUID, "note", note)
+		if err != nil {
+			return err
+		}
+		memberCipher, err := s.sealText(dek, owner, rowUID, "member_name", memberName)
+		if err != nil {
+			return err
+		}
+		row.RowUID, row.RiskType = rowUID, riskType
+		row.SharesCipher, row.PriceCipher, row.FeeCipher = sharesCipher, priceCipher, feeCipher
+		row.AmountCipher, row.NoteCipher, row.MemberCipher = amountCipher, noteCipher, memberCipher
+		row.KeyVersion, row.UpdatedAt = keyVersion, s.nowUTC()
+		row.RowMAC = s.keys.RowMAC(s.tradeRow(row).Canonical())
+		if err := tx.UpdateTrade(ctx, row); err != nil {
+			return err
+		}
+		if err := tx.AppendAudit(ctx, owner, "trade.update", "trade", strconv.FormatUint(id, 10), traceID); err != nil {
+			return err
+		}
+		if err := s.recomputeSnapshot(ctx, tx, owner, dek, keyVersion); err != nil {
+			return err
+		}
+		dict, err := tx.GetSymbol(ctx, row.Symbol)
+		if err != nil {
+			return err
+		}
+		name := row.Symbol
+		if dict != nil && dict.Name != "" {
+			name = dict.Name
+		}
+		view = &TradeView{
+			ID: row.ID, AssetID: row.AssetID, Symbol: row.Symbol, Name: name,
+			TradeDate: row.TradeDate, Direction: row.Direction, Status: row.Status, RiskType: riskType,
+			SharesScaled: shares, PriceScaled: price, FeeCents: fee, AmountCents: amount,
+			Note: note, MemberID: row.MemberID, MemberName: memberName, CreatedAt: row.CreatedAt,
 		}
 		return nil
 	})
@@ -977,6 +1172,9 @@ func (s *Service) DeleteTrade(ctx context.Context, owner, traceID string, id uin
 			return notFound()
 		}
 		if err := tx.DeleteTrade(ctx, owner, id); err != nil {
+			return err
+		}
+		if err := s.refreshPortfolioSnapshot(ctx, tx, owner); err != nil {
 			return err
 		}
 		return tx.AppendAudit(ctx, owner, "trade.delete", "trade", strconv.FormatUint(id, 10), traceID)
@@ -1084,17 +1282,21 @@ func formatShares(scaled int64) string {
 
 // GetCashAccount 返回期初现金；未设置时返回零值。
 func (s *Service) GetCashAccount(ctx context.Context, owner string) (*CashAccountView, error) {
-	if err := s.ensureConsent(ctx, s.repo, owner); err != nil {
+	return s.getCashAccountWithRepo(ctx, s.repo, owner)
+}
+
+func (s *Service) getCashAccountWithRepo(ctx context.Context, repo *repository.Repository, owner string) (*CashAccountView, error) {
+	if err := s.ensureConsent(ctx, repo, owner); err != nil {
 		return nil, err
 	}
-	row, err := s.repo.GetCashAccount(ctx, owner, domain.LedgerCurrencyCNY)
+	row, err := repo.GetCashAccount(ctx, owner, domain.LedgerCurrencyCNY)
 	if err != nil {
 		return nil, err
 	}
 	if row == nil {
 		return &CashAccountView{Currency: domain.LedgerCurrencyCNY}, nil
 	}
-	dek, _, err := s.dekFor(ctx, s.repo, owner)
+	dek, _, err := s.dekFor(ctx, repo, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -1194,6 +1396,9 @@ func (s *Service) SetCashAccount(ctx context.Context, owner, traceID string, in 
 		if err := tx.AppendAudit(ctx, owner, "cash.opening", "cash_account", currency, traceID); err != nil {
 			return err
 		}
+		if err := s.recomputeSnapshot(ctx, tx, owner, dek, keyVersion); err != nil {
+			return err
+		}
 		view = &CashAccountView{Currency: currency, OpeningDate: date, OpeningCents: in.OpeningCents}
 		return nil
 	})
@@ -1205,17 +1410,21 @@ func (s *Service) SetCashAccount(ctx context.Context, owner, traceID string, in 
 
 // ListCashAdjustments 返回现金调整列表。
 func (s *Service) ListCashAdjustments(ctx context.Context, owner string) ([]CashAdjustmentView, error) {
-	if err := s.ensureConsent(ctx, s.repo, owner); err != nil {
+	return s.listCashAdjustmentsWithRepo(ctx, s.repo, owner)
+}
+
+func (s *Service) listCashAdjustmentsWithRepo(ctx context.Context, repo *repository.Repository, owner string) ([]CashAdjustmentView, error) {
+	if err := s.ensureConsent(ctx, repo, owner); err != nil {
 		return nil, err
 	}
-	rows, err := s.repo.ListCashAdjustments(ctx, owner)
+	rows, err := repo.ListCashAdjustments(ctx, owner)
 	if err != nil {
 		return nil, err
 	}
 	if len(rows) == 0 {
 		return []CashAdjustmentView{}, nil
 	}
-	dek, _, err := s.dekFor(ctx, s.repo, owner)
+	dek, _, err := s.dekFor(ctx, repo, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -1337,6 +1546,9 @@ func (s *Service) CreateCashAdjustment(ctx context.Context, owner, traceID strin
 			return err
 		}
 		if err := tx.AppendAudit(ctx, owner, "cash.adjust", "cash_adjustment", strconv.FormatUint(row.ID, 10), traceID); err != nil {
+			return err
+		}
+		if err := s.recomputeSnapshot(ctx, tx, owner, dek, keyVersion); err != nil {
 			return err
 		}
 		view = &CashAdjustmentView{
@@ -1483,6 +1695,7 @@ func (s *Service) CreateDividendReinvestment(ctx context.Context, owner, traceID
 		trade := &domain.LedgerTrade{
 			OwnerRef: owner, RowUID: tradeUID, AssetID: asset.ID, Symbol: symbol,
 			TradeDate: date, Direction: domain.LedgerTradeBuy, Status: domain.LedgerTradeConfirmed,
+			RiskType: domain.LedgerTradeRiskDefault,
 			SharesCipher: sharesCipher, PriceCipher: priceCipher,
 			FeeCipher: feeCipher, AmountCipher: amountCipher, NoteCipher: tradeNoteCipher,
 			MemberID: in.MemberID, MemberCipher: tradeMemberCipher,
@@ -1495,6 +1708,9 @@ func (s *Service) CreateDividendReinvestment(ctx context.Context, owner, traceID
 		if err := tx.AppendAudit(ctx, owner, "trade.create", "trade", strconv.FormatUint(trade.ID, 10), traceID); err != nil {
 			return err
 		}
+		if err := s.recomputeSnapshot(ctx, tx, owner, dek, keyVersion); err != nil {
+			return err
+		}
 
 		view = &DividendReinvestmentView{
 			Adjustment: CashAdjustmentView{
@@ -1505,6 +1721,7 @@ func (s *Service) CreateDividendReinvestment(ctx context.Context, owner, traceID
 			Trade: TradeView{
 				ID: trade.ID, AssetID: asset.ID, Symbol: symbol, Name: asset.Name,
 				TradeDate: date, Direction: domain.LedgerTradeBuy, Status: domain.LedgerTradeConfirmed,
+				RiskType: domain.LedgerTradeRiskDefault,
 				SharesScaled: in.SharesScaled, PriceScaled: price, FeeCents: 0, AmountCents: amount,
 				Note: note, MemberID: in.MemberID, MemberName: memberName, CreatedAt: trade.CreatedAt,
 			},
@@ -1564,6 +1781,9 @@ func (s *Service) DeleteCashAdjustment(ctx context.Context, owner, traceID strin
 		if err := tx.DeleteCashAdjustment(ctx, owner, id); err != nil {
 			return err
 		}
+		if err := s.refreshPortfolioSnapshot(ctx, tx, owner); err != nil {
+			return err
+		}
 		return tx.AppendAudit(ctx, owner, "cash.adjust.delete", "cash_adjustment", strconv.FormatUint(id, 10), traceID)
 	})
 }
@@ -1603,17 +1823,21 @@ func normalizeShareAdjustNote(raw string) (string, error) {
 
 // ListShareAdjustments 返回份额调整列表（按业务日升序）。
 func (s *Service) ListShareAdjustments(ctx context.Context, owner string) ([]ShareAdjustmentView, error) {
-	if err := s.ensureConsent(ctx, s.repo, owner); err != nil {
+	return s.listShareAdjustmentsWithRepo(ctx, s.repo, owner)
+}
+
+func (s *Service) listShareAdjustmentsWithRepo(ctx context.Context, repo *repository.Repository, owner string) ([]ShareAdjustmentView, error) {
+	if err := s.ensureConsent(ctx, repo, owner); err != nil {
 		return nil, err
 	}
-	rows, err := s.repo.ListShareAdjustments(ctx, owner)
+	rows, err := repo.ListShareAdjustments(ctx, owner)
 	if err != nil {
 		return nil, err
 	}
 	if len(rows) == 0 {
 		return []ShareAdjustmentView{}, nil
 	}
-	dek, _, err := s.dekFor(ctx, s.repo, owner)
+	dek, _, err := s.dekFor(ctx, repo, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -1732,6 +1956,9 @@ func (s *Service) CreateShareAdjustment(ctx context.Context, owner, traceID stri
 		if err := tx.AppendAudit(ctx, owner, "share.adjust", "share_adjustment", strconv.FormatUint(row.ID, 10), traceID); err != nil {
 			return err
 		}
+		if err := s.recomputeSnapshot(ctx, tx, owner, dek, keyVersion); err != nil {
+			return err
+		}
 		view = &ShareAdjustmentView{
 			ID: row.ID, Symbol: symbol, Kind: kind, AdjustDate: date,
 			RatioFrom: in.RatioFrom, RatioTo: in.RatioTo, Note: note, CreatedAt: now,
@@ -1765,6 +1992,9 @@ func (s *Service) DeleteShareAdjustment(ctx context.Context, owner, traceID stri
 			return notFound()
 		}
 		if err := tx.DeleteShareAdjustment(ctx, owner, id); err != nil {
+			return err
+		}
+		if err := s.refreshPortfolioSnapshot(ctx, tx, owner); err != nil {
 			return err
 		}
 		return tx.AppendAudit(ctx, owner, "share.adjust.delete", "share_adjustment", strconv.FormatUint(id, 10), traceID)

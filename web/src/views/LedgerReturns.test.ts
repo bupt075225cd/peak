@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   getCashAccount: vi.fn(),
   getMarketStatus: vi.fn(),
   createTrade: vi.fn(),
+  updateTrade: vi.fn(),
   createCashFlow: vi.fn(),
   createAsset: vi.fn(),
   createMember: vi.fn(),
@@ -104,6 +105,7 @@ const tradeFixture = {
   trade_date: '2026-01-05',
   direction: 'buy' as const,
   status: 'confirmed' as const,
+  risk_type: 'long' as const,
   shares_scaled: 1_000_000,
   price_scaled: 500_000,
   fee_cents: 0,
@@ -251,6 +253,7 @@ beforeEach(() => {
     missing_dates: [],
   })
   mocks.createTrade.mockResolvedValue(tradeFixture)
+  mocks.updateTrade.mockResolvedValue(tradeFixture)
   mocks.createCashFlow.mockResolvedValue(flowFixture)
   mocks.createAsset.mockResolvedValue(assetFixture)
   mocks.createMember.mockResolvedValue({ id: 9, name: '成员', sort_order: 0, visible: true })
@@ -701,6 +704,7 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
       price_scaled: 500_000,
       fee_cents: 0,
       note: '',
+      risk_type: 'long',
       unknown_price: false,
       member_id: null,
     })
@@ -727,6 +731,7 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
       price_scaled: 500_000,
       fee_cents: 0,
       note: '',
+      risk_type: 'long',
       unknown_price: false,
       member_id: 3,
     })
@@ -879,6 +884,34 @@ describe('LedgerReturns.vue 收益页（自动核算）', () => {
     await wrapper.find('[data-test="asset-submit"]').trigger('click')
     await flushPromises()
     expect(mocks.createAsset).toHaveBeenCalledWith({ symbol: '60052', alias: undefined, kind: 'stock' })
+  })
+
+  it('记一笔交易：可选择稳健类型', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="open-entry-menu"]').trigger('click')
+    await wrapper.find('[data-test="open-trade"]').trigger('click')
+    await wrapper.find('[data-test="trade-risk-stable"]').trigger('click')
+    await wrapper.find('[data-test="trade-shares"]').setValue('100')
+    await wrapper.find('[data-test="trade-price"]').setValue('50')
+    await wrapper.find('[data-test="trade-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.createTrade).toHaveBeenCalledWith(expect.objectContaining({ risk_type: 'stable' }))
+  })
+
+  it('管理记录编辑交易类型与备注后重算', async () => {
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="open-records"]').trigger('click')
+    await wrapper.find('[data-test="edit-trade-41"]').trigger('click')
+    expect(wrapper.find('[data-test="trade-edit-dialog"]').exists()).toBe(true)
+    await wrapper.find('[data-test="trade-edit-risk-stable"]').trigger('click')
+    await wrapper.find('[data-test="trade-edit-note"]').setValue(' 调仓 ')
+    await wrapper.find('[data-test="trade-edit-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.updateTrade).toHaveBeenCalledWith(41, { risk_type: 'stable', note: '调仓' })
+    expect(wrapper.find('[data-test="trade-edit-dialog"]').exists()).toBe(false)
+    expect(mocks.getReturns).toHaveBeenCalledTimes(2)
   })
 
   it('管理记录展示成员归属', async () => {

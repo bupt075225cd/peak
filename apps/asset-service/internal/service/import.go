@@ -217,6 +217,10 @@ func (s *Service) validateImportPayload(payload *ExportPayload) (*preparedImport
 	}
 
 	for _, v := range payload.Items {
+		// 旧导出中的手工投资理财条目不再保留，投资理财由收益页交易自动核算。
+		if v.Category == domain.LedgerCategoryInvestment {
+			continue
+		}
 		in := ItemInput{
 			Name: v.Name, Category: v.Category, SubType: v.SubType,
 			AmountCents: v.AmountCents, Currency: v.Currency, RiskType: v.RiskType,

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useModalBehavior } from '../../composables/useModalBehavior'
-import { Trash2, X } from 'lucide-vue-next'
+import { Pencil, Trash2, X } from 'lucide-vue-next'
 import { formatCents, MONEY_MASK } from '../../utils/money'
 import { formatScaled } from '../../utils/returns'
 import type {
@@ -28,6 +28,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'delete-trade', id: number): void
+  (e: 'edit-trade', id: number): void
   (e: 'delete-cashflow', id: number): void
   (e: 'delete-adjustment', id: number): void
   (e: 'delete-share-adjustment', id: number): void
@@ -175,6 +176,12 @@ useModalBehavior({
                 <span v-if="row.status === 'pending_nav'" class="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] text-amber-600">
                   待确认净值
                 </span>
+                <span
+                  class="rounded-full px-2 py-0.5 text-[11px]"
+                  :class="row.risk_type === 'stable' ? 'bg-emerald-50 text-emerald-600' : 'bg-indigo-50 text-indigo-600'"
+                >
+                  {{ row.risk_type === 'stable' ? '稳健' : '长期' }}
+                </span>
                 <span v-if="row.member_name" class="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-ink-soft">
                   {{ row.member_name }}
                 </span>
@@ -186,15 +193,26 @@ useModalBehavior({
                 <span v-if="row.note"> · {{ row.note }}</span>
               </p>
             </div>
-            <button
-              type="button"
-              class="rounded-lg p-2 text-ink-faint transition-colors hover:bg-red-50 hover:text-ledger-up cursor-pointer"
-              :aria-label="`删除 ${row.trade_date} 的交易`"
-              :data-test="`delete-trade-${row.id}`"
-              @click="emit('delete-trade', row.id)"
-            >
-              <Trash2 class="h-4 w-4" />
-            </button>
+            <div class="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                class="rounded-lg p-2 text-ink-faint transition-colors hover:bg-slate-100 hover:text-ledger-ink cursor-pointer"
+                :aria-label="`编辑 ${row.trade_date} 的交易`"
+                :data-test="`edit-trade-${row.id}`"
+                @click="emit('edit-trade', row.id)"
+              >
+                <Pencil class="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                class="rounded-lg p-2 text-ink-faint transition-colors hover:bg-red-50 hover:text-ledger-up cursor-pointer"
+                :aria-label="`删除 ${row.trade_date} 的交易`"
+                :data-test="`delete-trade-${row.id}`"
+                @click="emit('delete-trade', row.id)"
+              >
+                <Trash2 class="h-4 w-4" />
+              </button>
+            </div>
           </li>
         </ul>
       </div>

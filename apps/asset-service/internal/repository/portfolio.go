@@ -221,6 +221,7 @@ func (r *Repository) UpdateTrade(ctx context.Context, row *domain.LedgerTrade) e
 		Updates(map[string]any{
 			"row_uid":       row.RowUID,
 			"status":        row.Status,
+			"risk_type":     row.RiskType,
 			"shares_cipher": row.SharesCipher,
 			"price_cipher":  row.PriceCipher,
 			"fee_cipher":    row.FeeCipher,

@@ -189,11 +189,20 @@ function handleHeaderAction() {
 }
 
 function openEdit(item: LedgerItem) {
+  if (item.read_only || item.category === 'investment') {
+    router.push('/ledger/returns')
+    return
+  }
   editing.value = item
   formCategory.value = item.category
   formError.value = ''
   formOpen.value = true
   void loadFlowItems()
+}
+
+function goReturns() {
+  formOpen.value = false
+  void router.push('/ledger/returns')
 }
 
 async function submitItem(input: LedgerItemInput) {
@@ -413,6 +422,7 @@ async function confirmRemove() {
             :total-liability-cents="summary?.total_liability_cents ?? 0"
             @edit="openEdit"
             @remove="removeTarget = $event"
+            @go-returns="goReturns"
           />
         </div>
 
@@ -463,6 +473,7 @@ async function confirmRemove() {
       @close="formOpen = false"
       @submit="submitItem"
       @create-member="handleCreateMember"
+      @go-returns="goReturns"
     />
   </div>
 </template>

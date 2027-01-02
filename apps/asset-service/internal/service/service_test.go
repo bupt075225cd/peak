@@ -280,9 +280,9 @@ func TestSummaryMoneyBuckets(t *testing.T) {
 	}
 	create(domain.LedgerCategoryLiquid, "bank_current", domain.LedgerRiskCash, 100)
 	create(domain.LedgerCategoryLiquid, "bank_deposit", domain.LedgerRiskStable, 200)
-	create(domain.LedgerCategoryInvestment, "fund", domain.LedgerRiskLong, 300)
-	// 保险桶由保单每年保费单独汇总；子类为保险的资产仍按风险标签归桶。
-	create(domain.LedgerCategoryInvestment, "insurance", domain.LedgerRiskLong, 400)
+	// 投资理财由收益页自动核算，这里用其他分类的风险标记验证分桶。
+	create(domain.LedgerCategoryReceivable, "loan_out", domain.LedgerRiskLong, 300)
+	create(domain.LedgerCategoryReceivable, "other_receivable", domain.LedgerRiskLong, 400)
 	// 固定类资产不进入四笔钱分桶，但在资产趋势快照中单独成桶。
 	create(domain.LedgerCategoryFixed, "house_self", domain.LedgerRiskFixed, 600)
 	// 未标记风险的其他资产与负债不计入四笔钱。

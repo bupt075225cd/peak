@@ -114,6 +114,18 @@ func (s *Service) SummaryScoped(ctx context.Context, owner string, memberID *uin
 		}
 		views = filtered
 	}
+	var autoFilter *uint64
+	if memberID != nil {
+		autoFilter = memberID
+	} else if onlySelf {
+		zero := uint64(0)
+		autoFilter = &zero
+	}
+	autoItems, err := s.autoInvestmentItems(ctx, s.repo, owner, autoFilter)
+	if err != nil {
+		return nil, err
+	}
+	views = append(views, autoItems...)
 	summary := buildSummary(views)
 	policies, err := s.loadInsurancePolicies(ctx, s.repo, owner)
 	if err != nil {
@@ -252,10 +264,16 @@ func (s *Service) recomputeSnapshot(ctx context.Context, repo *repository.Reposi
 	if err != nil {
 		return err
 	}
+	auto, err := s.autoInvestmentItems(ctx, repo, owner, nil)
+	if err != nil {
+		return err
+	}
+	views = append(views, auto...)
 	summary := buildSummary(views)
+	totalAsset, totalLiability, netAsset := snapshotTotals(summary)
 	payload := SnapshotPayload{
-		TotalAssetCents: summary.TotalAssetCents, TotalLiabilityCents: summary.TotalLiabilityCents,
-		NetAssetCents: summary.NetAssetCents, Breakdown: snapshotBreakdown(summary, views),
+		TotalAssetCents: totalAsset, TotalLiabilityCents: totalLiability,
+		NetAssetCents: netAsset, Breakdown: snapshotBreakdown(summary, views),
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -273,8 +291,35 @@ func (s *Service) recomputeSnapshot(ctx context.Context, repo *repository.Reposi
 	})
 }
 
+// refreshPortfolioSnapshot 在收益页写操作后重算当月快照，
+// 使资产组成/资产趋势中的投资理财与自动核算结果保持一致。
+func (s *Service) refreshPortfolioSnapshot(ctx context.Context, repo *repository.Repository, owner string) error {
+	dek, keyVersion, err := s.dekFor(ctx, repo, owner)
+	if err != nil {
+		return err
+	}
+	return s.recomputeSnapshot(ctx, repo, owner, dek, keyVersion)
+}
+
+// snapshotTotals 把汇总金额收敛到快照可存储的非负口径，保证导出后可再次导入。
+func snapshotTotals(summary *Summary) (totalAsset, totalLiability, netAsset int64) {
+	totalAsset = summary.TotalAssetCents
+	if totalAsset < 0 {
+		totalAsset = 0
+	}
+	totalLiability = summary.TotalLiabilityCents
+	if totalLiability < 0 {
+		totalLiability = 0
+	}
+	if totalLiability > totalAsset {
+		totalLiability = totalAsset
+	}
+	return totalAsset, totalLiability, totalAsset - totalLiability
+}
+
 // snapshotBreakdown 按标记的资产类型分桶生成快照明细；未标记资产归入「其他」，
-// 负债单列，便于总览趋势展示。
+// 负债单列，便于总览趋势展示。账户现金可能为负（未录入期初资金等），快照明细
+// 要求非负，因此先将负桶归零，再从其余正桶中依次扣减，保持分项合计与总资产一致。
 func snapshotBreakdown(summary *Summary, views []ItemView) []SnapshotBreakdown {
 	buckets := map[string]SummaryMoneyBucket{}
 	for _, b := range summary.MoneyBuckets {
@@ -297,8 +342,9 @@ func snapshotBreakdown(summary *Summary, views []ItemView) []SnapshotBreakdown {
 			liabilityCount += g.Count
 		}
 	}
+	totalAsset, totalLiability, _ := snapshotTotals(summary)
 	assetCount := summary.ItemCount - liabilityCount
-	otherAmount := summary.TotalAssetCents - markedAmount
+	otherAmount := totalAsset - markedAmount
 	otherCount := assetCount - markedCount
 	rows := []struct {
 		key    string
@@ -310,8 +356,39 @@ func snapshotBreakdown(summary *Summary, views []ItemView) []SnapshotBreakdown {
 		{domain.LedgerRiskLong, long.AmountCents, long.Count},
 		{domain.LedgerRiskFixed, fixedAmount, fixedCount},
 		{domain.LedgerSnapshotOther, otherAmount, otherCount},
-		{domain.LedgerCategoryLiability, summary.TotalLiabilityCents, liabilityCount},
 	}
+	var assetSum int64
+	for i := range rows {
+		if rows[i].count < 0 {
+			rows[i].count = 0
+		}
+		if rows[i].amount < 0 {
+			rows[i].amount = 0
+		}
+		assetSum += rows[i].amount
+	}
+	for excess := assetSum - totalAsset; excess > 0; {
+		maxIdx := -1
+		for i := range rows {
+			if rows[i].amount > 0 && (maxIdx < 0 || rows[i].amount > rows[maxIdx].amount) {
+				maxIdx = i
+			}
+		}
+		if maxIdx < 0 {
+			break
+		}
+		take := rows[maxIdx].amount
+		if take > excess {
+			take = excess
+		}
+		rows[maxIdx].amount -= take
+		excess -= take
+	}
+	rows = append(rows, struct {
+		key    string
+		amount int64
+		count  int
+	}{domain.LedgerCategoryLiability, totalLiability, liabilityCount})
 	out := make([]SnapshotBreakdown, 0, len(rows))
 	for _, row := range rows {
 		if row.count == 0 && row.amount == 0 {

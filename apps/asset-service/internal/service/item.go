@@ -26,6 +26,8 @@ type ItemView struct {
 	Note        string    `json:"note"`
 	Version     uint32    `json:"version"`
 	UpdatedAt   time.Time `json:"updated_at"`
+	// ReadOnly 为 true 表示自动核算生成的只读条目（投资理财）。
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 // ItemFilter 列表筛选（解密后内存过滤，密文列无法走 SQL LIKE）。
@@ -131,6 +133,9 @@ func (s *Service) UpdateItem(ctx context.Context, owner, traceID string, id uint
 		if row == nil {
 			return notFound()
 		}
+		if row.Category == domain.LedgerCategoryInvestment {
+			return bizerr.New(bizerr.CodeInvalidArgument, "投资理财已由投资收益页自动核算，请前往投资收益页编辑")
+		}
 		if in.Version != 0 && row.Version != in.Version {
 			return bizerr.New(bizerr.CodeConflict, "该记录已被修改，请刷新后重试")
 		}
@@ -232,6 +237,12 @@ func (s *Service) ListItems(ctx context.Context, owner string, f ItemFilter) (*I
 	if err != nil {
 		return nil, err
 	}
+	auto, err := s.autoInvestmentItems(ctx, s.repo, owner, nil)
+	if err != nil {
+		return nil, err
+	}
+	views = append(views, auto...)
+	sortItems(views)
 	keyword := strings.ToLower(strings.TrimSpace(f.Keyword))
 	counts := map[string]int{}
 	filtered := make([]ItemView, 0, len(views))
@@ -292,6 +303,10 @@ func (s *Service) loadItems(ctx context.Context, repo *repository.Repository, ow
 	}
 	out := make([]ItemView, 0, len(rows))
 	for i := range rows {
+		// 投资理财已改为收益页自动核算，历史手工条目不再纳入资产组成。
+		if rows[i].Category == domain.LedgerCategoryInvestment {
+			continue
+		}
 		view, err := s.openItem(dek, &rows[i])
 		if err != nil {
 			return nil, err

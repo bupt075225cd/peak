@@ -27,6 +27,7 @@ type (
 		tradeDate    string
 		direction    string
 		status       string
+		riskType     string
 		sharesScaled int64
 		priceScaled  int64
 		feeCents     int64
@@ -155,6 +156,10 @@ func (s *Service) preparePortfolioImport(
 		if hit := containsDirectIdentifier(note); hit != "" {
 			return bizerr.New(bizerr.CodeInvalidArgument, "请勿填写身份证号、银行卡号或手机号等直接标识信息（"+hit+"）")
 		}
+		riskType, err := parseTradeRisk(v.RiskType)
+		if err != nil {
+			return err
+		}
 		status := strings.TrimSpace(v.Status)
 		price := v.PriceScaled
 		amount := v.AmountCents
@@ -183,7 +188,7 @@ func (s *Service) preparePortfolioImport(
 		}
 		out.trades = append(out.trades, importTrade{
 			oldAssetID: v.AssetID, assetSymbol: symbol, tradeDate: date,
-			direction: direction, status: status, sharesScaled: v.SharesScaled,
+			direction: direction, status: status, riskType: riskType, sharesScaled: v.SharesScaled,
 			priceScaled: price, feeCents: v.FeeCents, amountCents: amount,
 			note: note, oldMemberID: v.MemberID, memberName: memberName,
 		})
@@ -378,6 +383,7 @@ func (s *Service) writeImportedPortfolio(
 		row := &domain.LedgerTrade{
 			OwnerRef: owner, RowUID: rowUID, AssetID: assetID, Symbol: t.assetSymbol,
 			TradeDate: t.tradeDate, Direction: t.direction, Status: t.status,
+			RiskType: normalizedTradeRisk(t.riskType),
 			SharesCipher: sharesCipher, PriceCipher: priceCipher,
 			FeeCipher: feeCipher, AmountCipher: amountCipher, NoteCipher: noteCipher,
 			MemberID: memberID, MemberCipher: memberCipher,

@@ -279,3 +279,80 @@ func TestReturnsMemberFilterParam(t *testing.T) {
 		t.Fatalf("unowned positions = %+v", view.Positions)
 	}
 }
+
+func TestTradeRiskTypeAndEditEndpoints(t *testing.T) {
+	e := setup(t)
+	const uid = 32
+	e.consent(t, uid)
+
+	w, resp := e.call(t, http.MethodPost, "/api/ledger/portfolio/assets", uid, "", map[string]any{"symbol": "600519"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("create asset: %d %s", w.Code, w.Body.String())
+	}
+	var asset struct {
+		ID uint64 `json:"id"`
+	}
+	if err := json.Unmarshal(resp.Data, &asset); err != nil {
+		t.Fatalf("decode asset: %v", err)
+	}
+	if w, _ := e.call(t, http.MethodPost, "/api/ledger/portfolio/trades", uid, "", map[string]any{
+		"asset_id": asset.ID, "trade_date": "2026-01-05", "direction": "buy",
+		"shares_scaled": 1_000_000, "price_scaled": 500_000, "risk_type": "high",
+	}); w.Code != http.StatusBadRequest {
+		t.Fatalf("invalid risk = %d", w.Code)
+	}
+	w, resp = e.call(t, http.MethodPost, "/api/ledger/portfolio/trades", uid, "", map[string]any{
+		"asset_id": asset.ID, "trade_date": "2026-01-05", "direction": "buy",
+		"shares_scaled": 1_000_000, "price_scaled": 500_000, "risk_type": "stable", "note": "首笔",
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("create trade: %d %s", w.Code, w.Body.String())
+	}
+	var created struct {
+		ID          uint64 `json:"id"`
+		Name        string `json:"name"`
+		RiskType    string `json:"risk_type"`
+		AmountCents int64  `json:"amount_cents"`
+	}
+	if err := json.Unmarshal(resp.Data, &created); err != nil || created.RiskType != "stable" ||
+		created.Name != "贵州茅台" || created.AmountCents != 500_000 {
+		t.Fatalf("created = %+v, %v", created, err)
+	}
+	path := "/api/ledger/portfolio/trades/" + strconv.FormatUint(created.ID, 10)
+	w, resp = e.call(t, http.MethodPatch, path, uid, "", map[string]any{
+		"risk_type": "long", "note": "调仓",
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("update trade: %d %s", w.Code, w.Body.String())
+	}
+	var updated struct {
+		RiskType    string `json:"risk_type"`
+		Note        string `json:"note"`
+		AmountCents int64  `json:"amount_cents"`
+	}
+	if err := json.Unmarshal(resp.Data, &updated); err != nil || updated.RiskType != "long" ||
+		updated.Note != "调仓" || updated.AmountCents != 500_000 {
+		t.Fatalf("updated = %+v, %v", updated, err)
+	}
+	if w, _ := e.call(t, http.MethodPatch, path, uid, "", map[string]any{"risk_type": "high"}); w.Code != http.StatusBadRequest {
+		t.Fatalf("bad patch risk = %d", w.Code)
+	}
+	if w, _ := e.call(t, http.MethodPatch, path, uid, "", map[string]any{}); w.Code != http.StatusBadRequest {
+		t.Fatalf("empty patch = %d", w.Code)
+	}
+	if w, resp := e.call(t, http.MethodPatch, "/api/ledger/portfolio/trades/9999", uid, "", map[string]any{"note": "x"}); w.Code != http.StatusNotFound || resp.Code != 1004 {
+		t.Fatalf("missing patch = %d/%d", w.Code, resp.Code)
+	}
+	_, resp = e.call(t, http.MethodGet, "/api/ledger/portfolio/trades", uid, "", nil)
+	var list struct {
+		Items []struct {
+			ID       uint64 `json:"id"`
+			RiskType string `json:"risk_type"`
+			Note     string `json:"note"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(resp.Data, &list); err != nil || len(list.Items) != 1 ||
+		list.Items[0].ID != created.ID || list.Items[0].RiskType != "long" || list.Items[0].Note != "调仓" {
+		t.Fatalf("list = %+v, %v", list, err)
+	}
+}

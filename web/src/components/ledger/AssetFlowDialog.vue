@@ -39,6 +39,7 @@ const emit = defineEmits<{
   (e: 'close'): void
   (e: 'submit', input: LedgerItemInput): void
   (e: 'create-member', name: string): void
+  (e: 'go-returns'): void
 }>()
 
 const categories = computed(() => props.meta?.categories ?? [])
@@ -49,6 +50,7 @@ const activeCategory = computed(
 const quickSubType = computed(() => activeCategory.value?.sub_types[0] ?? null)
 const categoryItems = computed(() => props.items.filter((item) => item.category === activeKey.value))
 const hasItems = computed(() => categoryItems.value.length > 0)
+const isInvestment = computed(() => activeKey.value === 'investment')
 // 已添加条目按成员分组：本人固定在最前，其余按成员列表顺序。
 const memberGroups = computed(() => {
   const groups = new Map<string, { key: string; label: string; items: LedgerItem[] }>()
@@ -234,7 +236,24 @@ useModalBehavior({
         </div>
       </section>
 
-      <div class="mt-6">
+      <!-- 投资理财由收益页自动核算，只读展示并引导前往编辑 -->
+      <div
+        v-if="isInvestment"
+        class="mt-6 rounded-2xl bg-ledger-input px-4 py-4"
+        data-test="asset-flow-investment-guide"
+      >
+        <p class="text-sm text-ink-soft">投资理财已由投资收益页自动核算，请前往投资收益页记录交易、现金与资产库。</p>
+        <button
+          type="button"
+          class="mt-3 w-full rounded-full bg-ledger-ink py-3 text-sm font-medium text-white transition-colors hover:bg-ledger-ink-dark cursor-pointer"
+          data-test="asset-flow-go-returns"
+          @click="emit('go-returns')"
+        >
+          去投资收益页
+        </button>
+      </div>
+
+      <div v-else class="mt-6">
         <p v-if="hasItems" class="text-xs text-ink-faint">继续添加</p>
         <div class="mt-2 space-y-2">
           <button

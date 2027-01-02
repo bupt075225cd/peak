@@ -63,6 +63,21 @@ export function useLedgerItems(initialCategory = '') {
       limit: CLIENT_LIMIT,
     })
     let list = result.items
+    // 服务端单页上限低于 CLIENT_LIMIT，按 total 继续翻页取全量，避免客户端筛选漏项。
+    let offset = list.length
+    let fetchTotal = result.total
+    while (list.length > 0 && offset < fetchTotal) {
+      const next = await listItems({
+        category: category.value || undefined,
+        keyword: keyword.value,
+        offset,
+        limit: CLIENT_LIMIT,
+      })
+      if (next.items.length === 0) break
+      list = list.concat(next.items)
+      offset += next.items.length
+      fetchTotal = next.total
+    }
     if (memberFilter.value === 'self') list = list.filter((item) => !item.member_id)
     else if (memberFilter.value) list = list.filter((item) => String(item.member_id) === memberFilter.value)
     if (sort.value !== 'default') {

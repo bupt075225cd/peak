@@ -32,6 +32,18 @@ const (
 	LedgerMarketOTC = "OTC"
 )
 
+// 交易类型（用于资产组成的稳健/长期分桶）：每笔交易只允许选择其一，默认长期。
+const (
+	LedgerTradeRiskDefault = LedgerRiskLong
+	LedgerTradeRiskStable  = LedgerRiskStable
+	LedgerTradeRiskLong    = LedgerRiskLong
+)
+
+// LedgerTradeRiskValid 判断交易类型枚举是否合法。
+func LedgerTradeRiskValid(risk string) bool {
+	return risk == LedgerTradeRiskStable || risk == LedgerTradeRiskLong
+}
+
 // 交易方向与状态。
 const (
 	LedgerTradeBuy  = "buy"
@@ -130,6 +142,8 @@ type LedgerTrade struct {
 	TradeDate string `gorm:"size:10;index:idx_ledger_trade_owner_date,priority:2" json:"trade_date"`
 	Direction string `gorm:"size:8" json:"direction"`
 	Status    string `gorm:"size:16" json:"status"`
+	// RiskType 交易类型：稳定/长期，仅用于资产组成的四笔钱分桶。
+	RiskType string `gorm:"size:16;not null;default:long" json:"risk_type"`
 
 	SharesCipher []byte `json:"-"`
 	PriceCipher  []byte `json:"-"`

@@ -49,6 +49,7 @@ type TradeRow struct {
 	TradeDate    string
 	Direction    string
 	Status       string
+	RiskType     string
 	KeyVersion   int
 	UpdatedAt    time.Time
 	SharesCipher []byte
@@ -62,15 +63,20 @@ type TradeRow struct {
 
 // Canonical 生成交易流水的规范化字节串。
 func (r TradeRow) Canonical() []byte {
-	return r.canonicalWith(strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10), true)
+	return r.canonicalWith(strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10), true, true)
 }
 
-// legacyCanonical 成员归属上线前的算法：不含成员字段，供旧交易行校验兜底。
-func (r TradeRow) legacyCanonical() []byte {
-	return r.canonicalWith(strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10), false)
+// legacyCanonicalNoMember 成员归属与交易类型上线前的算法，供旧交易行校验兜底。
+func (r TradeRow) legacyCanonicalNoMember() []byte {
+	return r.canonicalWith(strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10), false, false)
 }
 
-func (r TradeRow) canonicalWith(at string, withMember bool) []byte {
+// legacyCanonicalNoRisk 交易类型上线前（已含成员归属）的算法。
+func (r TradeRow) legacyCanonicalNoRisk() []byte {
+	return r.canonicalWith(strconv.FormatInt(RowTime(r.UpdatedAt).UnixNano(), 10), true, false)
+}
+
+func (r TradeRow) canonicalWith(at string, withMember, withRisk bool) []byte {
 	parts := []string{
 		"portfolio_trade",
 		r.OwnerRef,
@@ -91,18 +97,28 @@ func (r TradeRow) canonicalWith(at string, withMember bool) []byte {
 	if withMember {
 		parts = append(parts, strconv.FormatUint(r.MemberID, 10), Digest(r.MemberCipher))
 	}
+	if withRisk {
+		parts = append(parts, r.RiskType)
+	}
 	return Canonical(parts...)
 }
 
-// VerifyTradeMAC 校验交易行 MAC：无成员归属的旧行回退到旧算法。
+// VerifyTradeMAC 校验交易行 MAC：兼容无成员归属/无交易类型的旧算法。
+// 旧算法不含交易类型，仅对默认（long 或空）类型兜底，避免绕过类型字段校验。
 func (k *Keys) VerifyTradeMAC(row TradeRow, mac []byte) bool {
 	if k.VerifyRowMAC(row.Canonical(), mac) {
+		return true
+	}
+	if row.RiskType != "" && row.RiskType != "long" {
+		return false
+	}
+	if k.VerifyRowMAC(row.legacyCanonicalNoRisk(), mac) {
 		return true
 	}
 	if row.MemberID != 0 || len(row.MemberCipher) != 0 {
 		return false
 	}
-	return k.VerifyRowMAC(row.legacyCanonical(), mac)
+	return k.VerifyRowMAC(row.legacyCanonicalNoMember(), mac)
 }
 
 // CashAccountRow 期初现金参与行 MAC 的字段集合。

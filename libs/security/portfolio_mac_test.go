@@ -48,6 +48,11 @@ func TestPortfolioRowCanonicalStableAndSensitive(t *testing.T) {
 	if bytes.Equal(trade.Canonical(), tradeNote.Canonical()) {
 		t.Fatal("note cipher must affect trade canonical")
 	}
+	tradeRisk := trade
+	tradeRisk.RiskType = "stable"
+	if bytes.Equal(trade.Canonical(), tradeRisk.Canonical()) {
+		t.Fatal("risk type must affect trade canonical")
+	}
 	tradeMember := trade
 	tradeMember.MemberID = 3
 	tradeMember.MemberCipher = []byte("member")
@@ -55,12 +60,24 @@ func TestPortfolioRowCanonicalStableAndSensitive(t *testing.T) {
 		t.Fatal("member attribution must affect trade canonical")
 	}
 
-	// 成员归属上线前的旧行（无成员字段）仍可用旧算法校验。
+	// 交易类型上线前（已含成员归属）的旧行仍可用旧算法校验。
 	keys, err := LoadKeys(KeyConfig{AllowDev: true})
 	if err != nil {
 		t.Fatalf("keys: %v", err)
 	}
-	legacyMAC := keys.RowMAC(trade.legacyCanonical())
+	legacyRiskMAC := keys.RowMAC(trade.legacyCanonicalNoRisk())
+	if !keys.VerifyTradeMAC(trade, legacyRiskMAC) {
+		t.Fatal("legacy trade mac without risk must verify default long row")
+	}
+	if keys.VerifyTradeMAC(tradeRisk, legacyRiskMAC) {
+		t.Fatal("legacy mac without risk must not verify stable trade")
+	}
+	if keys.VerifyTradeMAC(tradeMember, legacyRiskMAC) {
+		t.Fatal("legacy mac without risk must not verify row with extra member fields")
+	}
+
+	// 成员归属上线前（无成员、无类型）的旧行仍可用旧算法校验。
+	legacyMAC := keys.RowMAC(trade.legacyCanonicalNoMember())
 	if !keys.VerifyTradeMAC(trade, legacyMAC) {
 		t.Fatal("legacy trade mac must verify")
 	}

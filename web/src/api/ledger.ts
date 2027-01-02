@@ -125,6 +125,8 @@ export interface LedgerItem {
   note: string
   version: number
   updated_at: string
+  /** 自动核算生成的只读条目（投资理财）。 */
+  read_only?: boolean
 }
 
 export interface LedgerSummaryChild {
@@ -666,6 +668,8 @@ export interface PortfolioAssetInput {
 export type TradeDirection = 'buy' | 'sell'
 /** confirmed = 已确认；pending_nav = 场外基金未知价申购，待 T+1 净值确认。 */
 export type TradeStatus = 'confirmed' | 'pending_nav'
+/** 交易类型：用于资产组成的稳健/长期分桶。 */
+export type TradeRiskType = 'long' | 'stable'
 
 /** 交易视图：数量与价格为 1e4 定点整数，金额为分。 */
 export interface LedgerTrade {
@@ -676,6 +680,7 @@ export interface LedgerTrade {
   trade_date: string
   direction: TradeDirection
   status: TradeStatus
+  risk_type: TradeRiskType
   shares_scaled: number
   price_scaled: number
   fee_cents: number
@@ -696,9 +701,16 @@ export interface TradeInput {
   price_scaled?: number
   fee_cents?: number
   note?: string
+  risk_type?: TradeRiskType
   /** 场外基金「按当日净值成交」：价格留空，待确认。 */
   unknown_price?: boolean
   member_id?: number | null
+}
+
+/** 修改交易：只允许调整类型与备注。 */
+export interface TradeUpdateInput {
+  risk_type?: TradeRiskType
+  note?: string
 }
 
 export interface CashAccount {
@@ -794,6 +806,7 @@ export interface ReturnsPosition {
   symbol: string
   name: string
   kind: AssetKind
+  risk_type?: TradeRiskType
   member_id: number | null
   member_name: string
   shares_scaled: number
@@ -957,6 +970,12 @@ export async function confirmTradeNAV(id: number, priceScaled: number): Promise<
   const { data } = await http.post<ApiResponse<LedgerTrade>>(`/ledger/portfolio/trades/${id}/confirm`, {
     price_scaled: priceScaled,
   })
+  return data.data as LedgerTrade
+}
+
+/** 修改交易类型与备注（其余字段不可改）。 */
+export async function updateTrade(id: number, input: TradeUpdateInput): Promise<LedgerTrade> {
+  const { data } = await http.patch<ApiResponse<LedgerTrade>>(`/ledger/portfolio/trades/${id}`, input)
   return data.data as LedgerTrade
 }
 

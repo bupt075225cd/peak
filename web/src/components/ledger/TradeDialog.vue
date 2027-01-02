@@ -5,7 +5,7 @@ import { X } from 'lucide-vue-next'
 import MemberAvatarPicker from './MemberAvatarPicker.vue'
 import { formatCents, parseAmountToCents } from '../../utils/money'
 import { formatScaled, parseScaled, shareUnit, sharesAligned, todayISODate } from '../../utils/returns'
-import type { LedgerMember, LedgerTrade, PortfolioAsset, TradeDirection, TradeInput } from '../../api/ledger'
+import type { LedgerMember, LedgerTrade, PortfolioAsset, TradeDirection, TradeInput, TradeRiskType } from '../../api/ledger'
 
 const props = defineProps<{
   open: boolean
@@ -31,6 +31,7 @@ const sharesInput = ref('')
 const priceInput = ref('')
 const feeInput = ref('')
 const note = ref('')
+const riskType = ref<TradeRiskType>('long')
 const memberId = ref<number | null>(null)
 const unknownPrice = ref(false)
 const localError = ref('')
@@ -92,6 +93,7 @@ watch(
     priceInput.value = ''
     feeInput.value = ''
     note.value = ''
+    riskType.value = 'long'
     memberId.value = null
     unknownPrice.value = false
     localError.value = ''
@@ -156,6 +158,7 @@ function submit() {
     price_scaled: unknownPrice.value ? 0 : priceScaled.value ?? 0,
     fee_cents: feeCents.value ?? 0,
     note: note.value.trim(),
+    risk_type: riskType.value,
     unknown_price: unknownPrice.value,
     member_id: memberId.value,
   })
@@ -234,6 +237,30 @@ useModalBehavior({
           >
             卖出
           </button>
+        </div>
+
+        <div class="mt-4">
+          <span class="text-sm text-ink-soft">交易类型</span>
+          <div class="mt-2 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              class="rounded-xl border py-2.5 text-sm transition-colors cursor-pointer"
+              :class="riskType === 'stable' ? 'border-ledger-ink bg-ledger-ink/5 font-semibold text-ledger-ink' : 'border-slate-200 text-ink-soft'"
+              data-test="trade-risk-stable"
+              @click="riskType = 'stable'"
+            >
+              稳健
+            </button>
+            <button
+              type="button"
+              class="rounded-xl border py-2.5 text-sm transition-colors cursor-pointer"
+              :class="riskType === 'long' ? 'border-ledger-ink bg-ledger-ink/5 font-semibold text-ledger-ink' : 'border-slate-200 text-ink-soft'"
+              data-test="trade-risk-long"
+              @click="riskType = 'long'"
+            >
+              长期
+            </button>
+          </div>
         </div>
 
         <label class="mt-4 block">

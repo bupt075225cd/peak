@@ -17,6 +17,7 @@ import ReturnsRecordList from '../components/ledger/ReturnsRecordList.vue'
 import ReturnsSummary from '../components/ledger/ReturnsSummary.vue'
 import ShareAdjustmentDialog from '../components/ledger/ShareAdjustmentDialog.vue'
 import TradeDialog from '../components/ledger/TradeDialog.vue'
+import TradeEditDialog from '../components/ledger/TradeEditDialog.vue'
 import ValuationDialog from '../components/ledger/ValuationDialog.vue'
 import {
   createAsset,
@@ -44,6 +45,7 @@ import {
   refreshMarketQuotes,
   setCashAccount,
   updateAsset,
+  updateTrade,
   upsertValuation,
   type AdjustReason,
   type AssetKind,
@@ -63,6 +65,7 @@ import {
   type PortfolioAssetInput,
   type ReturnsPosition,
   type TradeInput,
+  type TradeUpdateInput,
 } from '../api/ledger'
 import { useChartFullscreen } from '../composables/useChartFullscreen'
 import { useLedgerMeta } from '../composables/useLedgerMeta'
@@ -90,6 +93,7 @@ const menuOpen = ref(false)
 const refreshing = ref(false)
 
 const tradeOpen = ref(false)
+const editTrade = ref<LedgerTrade | null>(null)
 const flowOpen = ref(false)
 const assetOpen = ref(false)
 const openingOpen = ref(false)
@@ -365,6 +369,23 @@ async function run(action: () => Promise<unknown>, fallback: string) {
 async function submitTrade(input: TradeInput) {
   const ok = await run(() => createTrade(input), '保存交易失败，请稍后重试')
   if (ok) tradeOpen.value = false
+}
+
+function openEditTrade(id: number) {
+  const row = trades.value.find((item) => item.id === id)
+  if (!row) return
+  dialogError.value = ''
+  editTrade.value = row
+}
+
+function closeEditTrade() {
+  editTrade.value = null
+  dialogError.value = ''
+}
+
+async function submitTradeEdit(payload: { id: number; input: TradeUpdateInput }) {
+  const ok = await run(() => updateTrade(payload.id, payload.input), '保存修改失败，请稍后重试')
+  if (ok) editTrade.value = null
 }
 
 // 记一笔时可直接新增成员，随后刷新列表供选择（与添加资产的成员入口一致）。
@@ -799,6 +820,14 @@ async function handleDownload() {
       @create-member="createEntryMember"
       @need-asset="tradeOpen = false; assetOpen = true"
     />
+    <TradeEditDialog
+      :open="!!editTrade"
+      :trade="editTrade"
+      :saving="saving"
+      :error="dialogError"
+      @close="closeEditTrade"
+      @submit="submitTradeEdit"
+    />
     <CashFlowDialog
       :open="flowOpen"
       :members="visibleMembers"
@@ -874,6 +903,7 @@ async function handleDownload() {
       :scope-label="selectedMemberLabel"
       @close="listOpen = false"
       @delete-trade="askRemoveTrade"
+      @edit-trade="openEditTrade"
       @delete-cashflow="askRemoveFlow"
       @delete-adjustment="askRemoveAdjustment"
       @delete-share-adjustment="askRemoveShareAdjustment"

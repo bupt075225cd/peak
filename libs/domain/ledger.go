@@ -368,6 +368,7 @@ func LedgerCategories() []LedgerCategoryMeta {
 				{Key: "bond", Label: "债券", Icon: "Receipt"},
 				{Key: "insurance", Label: "保险", Icon: "Shield"},
 				{Key: "pension", Label: "养老金", Icon: "PiggyBank"},
+				{Key: "account_cash", Label: "账户现金", Icon: "Wallet"},
 				{Key: "investment_custom", Label: "自定义投资理财", Icon: "CircleEllipsis"},
 			},
 		},

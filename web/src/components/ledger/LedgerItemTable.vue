@@ -18,6 +18,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'edit', item: LedgerItem): void
   (e: 'remove', item: LedgerItem): void
+  (e: 'go-returns'): void
 }>()
 
 function subTypeLabel(item: LedgerItem): string {
@@ -140,7 +141,17 @@ function isLiability(item: LedgerItem): boolean {
           </td>
           <td class="whitespace-nowrap px-3 py-3.5 text-xs text-ink-faint">{{ formatDate(item.updated_at) }}</td>
           <td class="px-5 py-3.5">
-            <div class="flex items-center justify-end gap-1">
+            <div v-if="item.read_only" class="flex justify-end">
+              <button
+                type="button"
+                class="whitespace-nowrap rounded-lg px-2 py-1 text-xs text-ledger-invest transition-colors hover:bg-slate-100 cursor-pointer"
+                :data-test="`go-returns-${item.id}`"
+                @click="emit('go-returns')"
+              >
+                去投资收益页
+              </button>
+            </div>
+            <div v-else class="flex items-center justify-end gap-1">
               <button
                 type="button"
                 class="rounded-lg p-1.5 text-ink-faint transition-colors hover:bg-slate-100 hover:text-ledger-ink cursor-pointer"

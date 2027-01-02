@@ -304,6 +304,9 @@ func validateItem(in *ItemInput) error {
 	if !isCategory(in.Category) {
 		return bizerr.New(bizerr.CodeInvalidArgument, "资产分类不合法")
 	}
+	if in.Category == domain.LedgerCategoryInvestment {
+		return bizerr.New(bizerr.CodeInvalidArgument, "投资理财已由投资收益页自动核算，请前往投资收益页记录")
+	}
 	if in.SubType == "" {
 		in.SubType = defaultSubType(in.Category)
 	}

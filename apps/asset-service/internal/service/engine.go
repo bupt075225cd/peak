@@ -16,6 +16,7 @@ type ReturnsPosition struct {
 	Symbol       string  `json:"symbol"`
 	Name         string  `json:"name"`
 	Kind         string  `json:"kind"`
+	RiskType     string  `json:"risk_type"`
 	MemberID     *uint64 `json:"member_id"`
 	MemberName   string  `json:"member_name"`
 	SharesScaled int64   `json:"shares_scaled"`
@@ -79,6 +80,8 @@ type memberHolding struct {
 	id     *uint64
 	name   string
 	shares int64
+	// riskShares 记录按交易类型（长期/稳健）统计的剩余份额，用于资产组成分桶。
+	riskShares map[string]int64
 }
 
 // positionState 单标的持仓、成本与累计收益曲线。
@@ -198,7 +201,7 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 				st.netCashCents -= trade.AmountCents + trade.FeeCents
 				st.shares += trade.SharesScaled
 				st.costCents += trade.AmountCents + trade.FeeCents
-				addMemberShares(st, trade.MemberID, trade.MemberName, trade.SharesScaled)
+				addMemberShares(st, trade.MemberID, trade.MemberName, trade.SharesScaled, normalizedTradeRisk(trade.RiskType))
 				st.lastPrice, st.lastDate = trade.PriceScaled, trade.TradeDate
 				st.priced = false
 				st.tradePriceDate = date
@@ -217,7 +220,7 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 				st.costCents -= reduce
 				st.shares -= trade.SharesScaled
 			}
-			reduceMemberShares(st, trade.MemberID, sold)
+			reduceMemberShares(st, trade.MemberID, sold, normalizedTradeRisk(trade.RiskType))
 			if st.shares <= 0 {
 				st.shares, st.costCents = 0, 0
 			}
@@ -297,6 +300,7 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 		}
 		base := ReturnsPosition{
 			AssetID: asset.ID, Symbol: asset.Symbol, Name: asset.Alias, Kind: asset.Kind,
+			RiskType: domain.LedgerTradeRiskDefault,
 			PriceScaled: st.lastPrice, PriceDate: st.lastDate,
 			StaleDays: staleDays(st.lastDate, lastDate),
 		}
@@ -329,6 +333,7 @@ func computePortfolio(data portfolioData, quotes map[string][]quotePoint, dates 
 			value := sharesValueCents(holding.shares, st.lastPrice)
 			row := base
 			row.MemberID, row.MemberName = holding.id, holding.name
+			row.RiskType = holdingRiskType(holding)
 			row.SharesScaled, row.CostCents = holding.shares, cost
 			row.ValueCents, row.PnLCents = value, value-cost
 			result.positions = append(result.positions, row)
@@ -431,6 +436,7 @@ func scaleMemberShares(st *positionState, numerator, denominator int64) {
 			anchorOld, anchor = holding.shares, key
 		}
 		holding.shares = scaleByRatio(holding.shares, numerator, denominator)
+		scaleHoldingRiskShares(holding, numerator, denominator)
 		sum += holding.shares
 	}
 	if diff := st.shares - sum; diff != 0 && anchor != "" {
@@ -439,6 +445,9 @@ func scaleMemberShares(st *positionState, numerator, denominator int64) {
 		if holding.shares < 0 {
 			holding.shares = 0
 		}
+	}
+	for _, holding := range st.members {
+		reconcileHoldingRiskShares(holding)
 	}
 	for key, holding := range st.members {
 		if holding.shares <= 0 {
@@ -474,7 +483,7 @@ func memberBucketKey(id *uint64) string {
 }
 
 // addMemberShares 记录买入带来的成员份额归属；成员 ID 为空时归入未归属。
-func addMemberShares(st *positionState, memberID *uint64, memberName string, shares int64) {
+func addMemberShares(st *positionState, memberID *uint64, memberName string, shares int64, risk string) {
 	if shares <= 0 {
 		return
 	}
@@ -489,10 +498,17 @@ func addMemberShares(st *positionState, memberID *uint64, memberName string, sha
 			id := *memberID
 			idCopy = &id
 		}
-		holding = &memberHolding{id: idCopy}
+		holding = &memberHolding{id: idCopy, riskShares: map[string]int64{}}
 		st.members[key] = holding
 	}
 	holding.shares += shares
+	if holding.riskShares == nil {
+		holding.riskShares = map[string]int64{}
+	}
+	if !domain.LedgerTradeRiskValid(risk) {
+		risk = domain.LedgerTradeRiskDefault
+	}
+	holding.riskShares[risk] += shares
 	if memberName != "" {
 		holding.name = memberName
 	}
@@ -500,7 +516,7 @@ func addMemberShares(st *positionState, memberID *uint64, memberName string, sha
 
 // reduceMemberShares 卖出时优先扣减卖出成员自己的份额，不足部分按成员键顺序补齐，
 // 保证各成员份额之和始终等于聚合持仓。
-func reduceMemberShares(st *positionState, memberID *uint64, shares int64) {
+func reduceMemberShares(st *positionState, memberID *uint64, shares int64, risk string) {
 	if shares <= 0 || len(st.members) == 0 {
 		return
 	}
@@ -511,6 +527,7 @@ func reduceMemberShares(st *positionState, memberID *uint64, shares int64) {
 			take = remaining
 		}
 		holding.shares -= take
+		reduceHoldingRiskShares(holding, take, risk)
 		remaining -= take
 	}
 	if remaining > 0 {
@@ -529,12 +546,113 @@ func reduceMemberShares(st *positionState, memberID *uint64, shares int64) {
 				take = remaining
 			}
 			holding.shares -= take
+			reduceHoldingRiskShares(holding, take, risk)
 			remaining -= take
 		}
 	}
 	for key, holding := range st.members {
 		if holding.shares <= 0 {
 			delete(st.members, key)
+		}
+	}
+}
+
+// reduceHoldingRiskShares 按卖出交易类型优先扣减，保持各类型份额之和等于剩余份额。
+func reduceHoldingRiskShares(holding *memberHolding, shares int64, risk string) {
+	if shares <= 0 {
+		return
+	}
+	if holding.riskShares == nil {
+		holding.riskShares = map[string]int64{}
+	}
+	if !domain.LedgerTradeRiskValid(risk) {
+		risk = domain.LedgerTradeRiskDefault
+	}
+	remaining := shares
+	order := []string{risk, domain.LedgerTradeRiskLong, domain.LedgerTradeRiskStable}
+	seen := map[string]bool{}
+	for _, key := range order {
+		if seen[key] || remaining <= 0 {
+			continue
+		}
+		seen[key] = true
+		take := holding.riskShares[key]
+		if take > remaining {
+			take = remaining
+		}
+		if take < 0 {
+			take = 0
+		}
+		holding.riskShares[key] -= take
+		remaining -= take
+	}
+	// 极端历史数据下若仍不足，从剩余类型里兜底扣减。
+	for key, value := range holding.riskShares {
+		if remaining <= 0 {
+			break
+		}
+		if value <= 0 {
+			continue
+		}
+		take := value
+		if take > remaining {
+			take = remaining
+		}
+		holding.riskShares[key] -= take
+		remaining -= take
+	}
+}
+
+// holdingRiskType 取该成员持仓中剩余份额更多的交易类型；相同取长期。
+func holdingRiskType(holding *memberHolding) string {
+	if holding == nil || holding.riskShares == nil {
+		return domain.LedgerTradeRiskDefault
+	}
+	if holding.riskShares[domain.LedgerTradeRiskStable] > holding.riskShares[domain.LedgerTradeRiskLong] {
+		return domain.LedgerRiskStable
+	}
+	return domain.LedgerTradeRiskLong
+}
+
+// scaleHoldingRiskShares 在份额合并/拆分时按同一比例折算交易类型份额。
+func scaleHoldingRiskShares(holding *memberHolding, numerator, denominator int64) {
+	if holding == nil || len(holding.riskShares) == 0 {
+		return
+	}
+	for key, value := range holding.riskShares {
+		holding.riskShares[key] = scaleByRatio(value, numerator, denominator)
+	}
+}
+
+// reconcileHoldingRiskShares 把交易类型份额合计对齐到成员最新份额（尾差并入最大桶）。
+func reconcileHoldingRiskShares(holding *memberHolding) {
+	if holding == nil || holding.shares <= 0 {
+		return
+	}
+	if holding.riskShares == nil {
+		holding.riskShares = map[string]int64{}
+	}
+	var sum int64
+	anchor := domain.LedgerTradeRiskDefault
+	var anchorValue int64
+	for key, value := range holding.riskShares {
+		if value < 0 {
+			value = 0
+			holding.riskShares[key] = 0
+		}
+		sum += value
+		if value > anchorValue || (value == anchorValue && key == domain.LedgerTradeRiskDefault) {
+			anchor, anchorValue = key, value
+		}
+	}
+	if anchorValue == 0 && sum == 0 {
+		holding.riskShares[domain.LedgerTradeRiskDefault] = holding.shares
+		return
+	}
+	if diff := holding.shares - sum; diff != 0 {
+		holding.riskShares[anchor] += diff
+		if holding.riskShares[anchor] < 0 {
+			holding.riskShares[anchor] = 0
 		}
 	}
 }

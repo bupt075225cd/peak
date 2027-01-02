@@ -202,7 +202,7 @@ func TestSummaryFilteredByMemberQuery(t *testing.T) {
 
 	e.createItem(t, 9, "共同存款", 600_000)
 	w, _ = e.call(t, http.MethodPost, "/api/ledger/items", 9, "", map[string]any{
-		"name": "配偶基金", "category": "investment", "sub_type": "fund",
+		"name": "配偶存款", "category": "liquid", "sub_type": "bank_current",
 		"amount_cents": 400_000, "member_id": member.ID,
 	})
 	if w.Code != http.StatusOK {
@@ -340,7 +340,7 @@ func TestUpdateVersionConflict(t *testing.T) {
 	id := e.createItem(t, 3, "股票账户", 6_290_000)
 
 	body := map[string]any{
-		"name": "股票账户", "category": "investment", "sub_type": "stock",
+		"name": "股票账户", "category": "liquid", "sub_type": "bank_current",
 		"amount_cents": 9_000_000, "currency": "CNY", "risk_type": "long", "version": 1,
 	}
 	w, _ := e.call(t, http.MethodPut, "/api/ledger/items/"+strconv.FormatUint(id, 10), 3, "", body)
@@ -503,7 +503,7 @@ func TestMembersLifecycle(t *testing.T) {
 	}
 
 	w, _ = e.call(t, http.MethodPost, "/api/ledger/items", 7, "", map[string]any{
-		"name": "共同基金", "category": "investment", "sub_type": "fund",
+		"name": "共同存款", "category": "liquid", "sub_type": "bank_current",
 		"amount_cents": 500_000, "member_id": member.ID,
 	})
 	if w.Code != http.StatusOK {

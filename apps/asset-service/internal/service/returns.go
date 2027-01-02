@@ -218,6 +218,9 @@ func (s *Service) UpsertValuation(ctx context.Context, owner, traceID string, in
 		if err := tx.AppendAudit(ctx, owner, "valuation.upsert", "valuation", date, traceID); err != nil {
 			return err
 		}
+		if err := s.recomputeSnapshot(ctx, tx, owner, dek, keyVersion); err != nil {
+			return err
+		}
 		view = &ValuationView{
 			ID: saved.ID, ValueDate: saved.ValueDate, ValueCents: in.ValueCents,
 			Reason: reason, UpdatedAt: saved.UpdatedAt,
@@ -232,17 +235,21 @@ func (s *Service) UpsertValuation(ctx context.Context, owner, traceID string, in
 
 // ListValuations 返回按业务日升序的校准记录。
 func (s *Service) ListValuations(ctx context.Context, owner string) ([]ValuationView, error) {
-	if err := s.ensureConsent(ctx, s.repo, owner); err != nil {
+	return s.listValuationsWithRepo(ctx, s.repo, owner)
+}
+
+func (s *Service) listValuationsWithRepo(ctx context.Context, repo *repository.Repository, owner string) ([]ValuationView, error) {
+	if err := s.ensureConsent(ctx, repo, owner); err != nil {
 		return nil, err
 	}
-	rows, err := s.repo.ListValuations(ctx, owner)
+	rows, err := repo.ListValuations(ctx, owner)
 	if err != nil {
 		return nil, err
 	}
 	if len(rows) == 0 {
 		return []ValuationView{}, nil
 	}
-	dek, _, err := s.dekFor(ctx, s.repo, owner)
+	dek, _, err := s.dekFor(ctx, repo, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -271,6 +278,9 @@ func (s *Service) DeleteValuation(ctx context.Context, owner, traceID string, id
 			return notFound()
 		}
 		if err := tx.DeleteValuation(ctx, owner, id); err != nil {
+			return err
+		}
+		if err := s.refreshPortfolioSnapshot(ctx, tx, owner); err != nil {
 			return err
 		}
 		return tx.AppendAudit(ctx, owner, "valuation.delete", "valuation", row.ValueDate, traceID)
@@ -377,6 +387,9 @@ func (s *Service) CreateCashFlow(ctx context.Context, owner, traceID string, in 
 		if err := tx.AppendAudit(ctx, owner, "cashflow.create", "cashflow", strconv.FormatUint(row.ID, 10), traceID); err != nil {
 			return err
 		}
+		if err := s.recomputeSnapshot(ctx, tx, owner, dek, keyVersion); err != nil {
+			return err
+		}
 		view = &CashFlowView{
 			ID: row.ID, FlowDate: row.FlowDate, Direction: row.Direction,
 			AmountCents: in.AmountCents, Note: note,
@@ -392,17 +405,21 @@ func (s *Service) CreateCashFlow(ctx context.Context, owner, traceID string, in 
 
 // ListCashFlows 返回按业务日升序的资金流水。
 func (s *Service) ListCashFlows(ctx context.Context, owner string) ([]CashFlowView, error) {
-	if err := s.ensureConsent(ctx, s.repo, owner); err != nil {
+	return s.listCashFlowsWithRepo(ctx, s.repo, owner)
+}
+
+func (s *Service) listCashFlowsWithRepo(ctx context.Context, repo *repository.Repository, owner string) ([]CashFlowView, error) {
+	if err := s.ensureConsent(ctx, repo, owner); err != nil {
 		return nil, err
 	}
-	rows, err := s.repo.ListCashFlows(ctx, owner)
+	rows, err := repo.ListCashFlows(ctx, owner)
 	if err != nil {
 		return nil, err
 	}
 	if len(rows) == 0 {
 		return []CashFlowView{}, nil
 	}
-	dek, _, err := s.dekFor(ctx, s.repo, owner)
+	dek, _, err := s.dekFor(ctx, repo, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -431,6 +448,9 @@ func (s *Service) DeleteCashFlow(ctx context.Context, owner, traceID string, id 
 			return notFound()
 		}
 		if err := tx.DeleteCashFlow(ctx, owner, id); err != nil {
+			return err
+		}
+		if err := s.refreshPortfolioSnapshot(ctx, tx, owner); err != nil {
 			return err
 		}
 		return tx.AppendAudit(ctx, owner, "cashflow.delete", "cashflow", strconv.FormatUint(id, 10), traceID)
@@ -486,34 +506,40 @@ func (s *Service) ReturnsRange(ctx context.Context, owner, from, to string) (*Re
 // memberID 为 nil 表示组合全部记录；指向 0 表示未归属成员，其余为成员 ID。
 // 成员口径下期初现金与组合级手工校准不属于任何成员，因此不参与计算。
 func (s *Service) ReturnsRangeForMember(ctx context.Context, owner, from, to string, memberID *uint64) (*ReturnsView, error) {
-	if err := s.ensureConsent(ctx, s.repo, owner); err != nil {
+	return s.returnsRangeForMemberWithRepo(ctx, s.repo, owner, from, to, memberID, true)
+}
+
+// returnsRangeForMemberWithRepo 使用指定仓储计算收益；fetchQuotes=false 时
+// 不等待/触发行情回补（资产组成汇总与快照在事务内复用，避免阻塞写请求）。
+func (s *Service) returnsRangeForMemberWithRepo(ctx context.Context, repo *repository.Repository, owner, from, to string, memberID *uint64, fetchQuotes bool) (*ReturnsView, error) {
+	if err := s.ensureConsent(ctx, repo, owner); err != nil {
 		return nil, err
 	}
-	assets, err := s.listAssets(ctx, owner, true)
+	assets, err := s.listAssetsWithRepo(ctx, repo, owner, true)
 	if err != nil {
 		return nil, err
 	}
-	trades, err := s.loadTrades(ctx, owner)
+	trades, err := s.loadTradesWithRepo(ctx, repo, owner)
 	if err != nil {
 		return nil, err
 	}
-	flows, err := s.ListCashFlows(ctx, owner)
+	flows, err := s.listCashFlowsWithRepo(ctx, repo, owner)
 	if err != nil {
 		return nil, err
 	}
-	adjusts, err := s.ListCashAdjustments(ctx, owner)
+	adjusts, err := s.listCashAdjustmentsWithRepo(ctx, repo, owner)
 	if err != nil {
 		return nil, err
 	}
-	shareAdjusts, err := s.ListShareAdjustments(ctx, owner)
+	shareAdjusts, err := s.listShareAdjustmentsWithRepo(ctx, repo, owner)
 	if err != nil {
 		return nil, err
 	}
-	opening, err := s.GetCashAccount(ctx, owner)
+	opening, err := s.getCashAccountWithRepo(ctx, repo, owner)
 	if err != nil {
 		return nil, err
 	}
-	overrides, err := s.ListValuations(ctx, owner)
+	overrides, err := s.listValuationsWithRepo(ctx, repo, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -580,8 +606,10 @@ func (s *Service) ReturnsRangeForMember(ctx context.Context, owner, from, to str
 	symbols := tradeSymbols(trades, shareAdjusts)
 	// 行情失败或回补较慢不阻塞：先短暂等待，超时后剩余历史回补转后台，
 	// 本次用已有缓存渲染；MissingDates / MissingRanges 会提示缺口。
-	_ = s.EnsureQuotesForRequest(ctx, symbols, computeFrom, displayTo)
-	quoteRows, err := s.repo.ListQuotes(ctx, symbols, computeFrom, displayTo)
+	if fetchQuotes {
+		_ = s.EnsureQuotesForRequest(ctx, symbols, computeFrom, displayTo)
+	}
+	quoteRows, err := repo.ListQuotes(ctx, symbols, computeFrom, displayTo)
 	if err != nil {
 		return nil, err
 	}

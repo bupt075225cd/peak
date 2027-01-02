@@ -78,8 +78,8 @@ func TestImportReplaceRoundTripAndSnapshots(t *testing.T) {
 	}
 	fixedCashflowNow(svc, "2026-03-15 12:00")
 	if _, err := svc.CreateItem(ctx, owner, "t", ItemInput{
-		Name: "基金", Category: domain.LedgerCategoryInvestment, SubType: "fund",
-		AmountCents: 500_000, Currency: domain.LedgerCurrencyCNY, RiskType: domain.LedgerRiskLong,
+		Name: "自住房", Category: domain.LedgerCategoryFixed, SubType: "house_self",
+		AmountCents: 500_000, Currency: domain.LedgerCurrencyCNY, RiskType: domain.LedgerRiskFixed,
 	}); err != nil {
 		t.Fatalf("create item 2: %v", err)
 	}
@@ -148,20 +148,28 @@ func TestImportReplaceRoundTripAndSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list items: %v", err)
 	}
-	if items.Total != 2 || len(items.Items) != 2 {
-		t.Fatalf("items total = %d", items.Total)
-	}
 	byName := map[string]ItemView{}
+	manualCount := 0
 	for _, it := range items.Items {
 		byName[it.Name] = it
+		if !it.ReadOnly {
+			manualCount++
+		}
+	}
+	if manualCount != 2 || items.Total != 3 {
+		t.Fatalf("items total = %d, manual = %d", items.Total, manualCount)
 	}
 	account, ok := byName["招商银行活期"]
 	if !ok || account.AmountCents != 2_200_000 || account.Note != "工资卡" || account.MemberName != "配偶" {
 		t.Fatalf("restored account item = %+v", account)
 	}
-	fund, ok := byName["基金"]
-	if !ok || fund.AmountCents != 500_000 || fund.MemberID != nil {
-		t.Fatalf("restored fund item = %+v", fund)
+	house, ok := byName["自住房"]
+	if !ok || house.AmountCents != 500_000 || house.MemberID != nil {
+		t.Fatalf("restored house item = %+v", house)
+	}
+	cashRow, ok := byName["账户现金"]
+	if !ok || !cashRow.ReadOnly || cashRow.Category != domain.LedgerCategoryInvestment || cashRow.AmountCents != 800_000 {
+		t.Fatalf("auto cash item = %+v", cashRow)
 	}
 	members, err := svc.ListMembers(ctx, owner)
 	if err != nil || len(members) != 1 || members[0].Name != "配偶" || !members[0].Visible {
@@ -206,8 +214,8 @@ func TestImportReplaceRoundTripAndSnapshots(t *testing.T) {
 	if got := snapByPeriod["2026-01"].Payload.TotalAssetCents; got != 2_200_000 {
 		t.Fatalf("historical snapshot total = %d, want 2200000", got)
 	}
-	if got := snapByPeriod["2026-03"].Payload.TotalAssetCents; got != 2_700_000 {
-		t.Fatalf("current snapshot total = %d, want 2700000", got)
+	if got := snapByPeriod["2026-03"].Payload.TotalAssetCents; got != 3_500_000 {
+		t.Fatalf("current snapshot total = %d, want 3500000", got)
 	}
 
 	logs, err := repo.ListAuditLogs(ctx, owner)
@@ -259,7 +267,7 @@ func TestImportMergeAndDanglingMember(t *testing.T) {
 		t.Fatalf("merge result = %+v", result)
 	}
 	items, err := svc.ListItems(ctx, owner1, ItemFilter{})
-	if err != nil || items.Total != 2 {
+	if err != nil || items.Total != 3 {
 		t.Fatalf("merged items = %+v, %v", items, err)
 	}
 	members, err := svc.ListMembers(ctx, owner1)
@@ -300,7 +308,7 @@ func TestImportMergeAndDanglingMember(t *testing.T) {
 		t.Fatalf("replace import: %v", err)
 	}
 	items, err = svc.ListItems(ctx, owner1, ItemFilter{})
-	if err != nil || items.Total != 2 {
+	if err != nil || items.Total != 3 {
 		t.Fatalf("replaced items = %+v, %v", items, err)
 	}
 	var dangling *ItemView
@@ -326,7 +334,7 @@ func TestImportMergeAndDanglingMember(t *testing.T) {
 		t.Fatalf("merge over item limit err = %v", err)
 	}
 	items, err = svc.ListItems(ctx, owner1, ItemFilter{})
-	if err != nil || items.Total != 3 {
+	if err != nil || items.Total != 4 {
 		t.Fatalf("items after rejected merge = %+v, %v", items, err)
 	}
 }
@@ -462,9 +470,18 @@ func TestImportValidationCases(t *testing.T) {
 	}
 	svc.opts.MaxReturnRecords = 5000
 
-	// 失败导入不得破坏现有数据。
+	// 失败导入不得破坏现有数据（含收益页自动核算的账户现金只读条目）。
 	items, err := svc.ListItems(ctx, owner, ItemFilter{})
-	if err != nil || items.Total != 1 || items.Items[0].Name != "招商银行活期" {
+	if err != nil || items.Total != 2 {
+		t.Fatalf("existing data after invalid imports = %+v, %v", items, err)
+	}
+	foundAccount := false
+	for _, item := range items.Items {
+		if !item.ReadOnly && item.Name == "招商银行活期" {
+			foundAccount = true
+		}
+	}
+	if !foundAccount {
 		t.Fatalf("existing data after invalid imports = %+v, %v", items, err)
 	}
 }
@@ -485,8 +502,8 @@ func TestImportFullRestoreIncludesPortfolioAndHistoricalSnapshots(t *testing.T) 
 		t.Fatalf("member: %v", err)
 	}
 	if _, err := svc.CreateItem(ctx, owner, "t", ItemInput{
-		Name: "基金", Category: domain.LedgerCategoryInvestment, SubType: "fund",
-		AmountCents: 500_000, Currency: domain.LedgerCurrencyCNY, RiskType: domain.LedgerRiskLong,
+		Name: "自住房", Category: domain.LedgerCategoryFixed, SubType: "house_self",
+		AmountCents: 500_000, Currency: domain.LedgerCurrencyCNY, RiskType: domain.LedgerRiskFixed,
 		MemberID: &member.ID,
 	}); err != nil {
 		t.Fatalf("create current item: %v", err)
@@ -632,7 +649,18 @@ func TestImportFullRestoreIncludesPortfolioAndHistoricalSnapshots(t *testing.T) 
 	}
 
 	items, err := svc.ListItems(ctx, owner, ItemFilter{})
-	if err != nil || items.Total != 2 {
+	if err != nil || items.Total != 4 {
+		t.Fatalf("items after import = %+v, %v", items, err)
+	}
+	manualCount, autoCount := 0, 0
+	for _, item := range items.Items {
+		if item.ReadOnly {
+			autoCount++
+		} else {
+			manualCount++
+		}
+	}
+	if manualCount != 2 || autoCount != 2 {
 		t.Fatalf("items after import = %+v, %v", items, err)
 	}
 	members, err := svc.ListMembers(ctx, owner)
@@ -742,7 +770,7 @@ func TestImportFullRestoreIncludesPortfolioAndHistoricalSnapshots(t *testing.T) 
 	for _, snap := range snapsAll {
 		snapByPeriod[snap.Period] = snap
 	}
-	if got := snapByPeriod["2026-03"].Payload.TotalAssetCents; got != 1_500_000 {
+	if got := snapByPeriod["2026-03"].Payload.TotalAssetCents; got != 3_559_700 {
 		t.Fatalf("recomputed current snapshot total = %d", got)
 	}
 
@@ -1213,5 +1241,42 @@ func TestExportEnvelopeAndImportPassphrase(t *testing.T) {
 	// 弱口令导出直接拒绝。
 	if _, _, err := svc.Export(ctx, owner, "t", "short"); bizerr.CodeOf(err) != bizerr.CodeInvalidArgument {
 		t.Fatalf("weak passphrase export err = %v", err)
+	}
+}
+
+func TestImportSkipsLegacyInvestmentItems(t *testing.T) {
+	svc, _ := newService(t)
+	ctx, owner := consented(t, svc)
+	if _, err := svc.CreateItem(ctx, owner, "t", validInput()); err != nil {
+		t.Fatalf("create item: %v", err)
+	}
+	raw, _, err := svc.Export(ctx, owner, "t", testExportPassphrase)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	raw = decryptedExport(t, raw)
+	var payload ExportPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	payload.Items = append(payload.Items, ItemView{
+		ID: 88, Name: "旧基金", Category: domain.LedgerCategoryInvestment, SubType: "fund",
+		AmountCents: 500_000, Currency: domain.LedgerCurrencyCNY,
+		RiskType: domain.LedgerRiskLong, Version: 1,
+	})
+	edited, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	result, err := svc.Import(ctx, owner, "t", edited, ImportModeReplace, testExportPassphrase)
+	if err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	if result.Items != 1 {
+		t.Fatalf("imported items = %d, want 1", result.Items)
+	}
+	items, err := svc.ListItems(ctx, owner, ItemFilter{})
+	if err != nil || items.Total != 1 || len(items.Items) != 1 || items.Items[0].Name != "招商银行活期" {
+		t.Fatalf("items after import = %+v, %v", items, err)
 	}
 }

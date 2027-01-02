@@ -154,6 +154,7 @@ function buildRouter() {
       { path: '/ledger/items', name: 'ledger-items', component: LedgerItems },
       { path: '/ledger', name: 'ledger-dashboard', component: { template: '<div />' } },
       { path: '/ledger/update', name: 'ledger-update', component: { template: '<div />' } },
+      { path: '/ledger/returns', name: 'ledger-returns', component: { template: '<div />' } },
     ],
   })
 }
@@ -228,6 +229,117 @@ describe('LedgerItems.vue 明细', () => {
     await button.trigger('click')
     await flushPromises()
     expect((wrapper.vm as unknown as { $route: { path: string } }).$route.path).toBe('/ledger/update')
+  })
+
+  it('投资理财自动条目只读并引导去收益页', async () => {
+    getMeta.mockResolvedValue({
+      ...meta,
+      categories: [
+        ...meta.categories,
+        {
+          key: 'investment',
+          label: '投资理财',
+          kind: 'asset',
+          color: '#A9A3D4',
+          sub_types: [
+            { key: 'stock', label: '股票', icon: 'TrendingUp', is_fixed: false },
+            { key: 'account_cash', label: '账户现金', icon: 'Wallet', is_fixed: false },
+          ],
+        },
+      ],
+      risk_types: [
+        ...meta.risk_types,
+        { key: 'stable', label: '稳健' },
+        { key: 'long', label: '长期' },
+      ],
+    })
+    const autoItem = {
+      ...item,
+      id: 1_000_000_000_000_001,
+      name: '贵州茅台',
+      category: 'investment',
+      sub_type: 'stock',
+      amount_cents: 500_000,
+      risk_type: 'stable',
+      read_only: true,
+      version: 0,
+    }
+    listItems.mockResolvedValue({
+      items: [item, autoItem],
+      total: 2,
+      sum_cents: 1_500_000,
+      category_counts: { liquid: 1, investment: 1 },
+    })
+    getSummary.mockResolvedValue({
+      ...summary,
+      groups: [
+        ...summary.groups,
+        {
+          category: 'investment',
+          label: '投资理财',
+          kind: 'asset',
+          color: '#A9A3D4',
+          amount_cents: 500_000,
+          count: 1,
+          children: [],
+        },
+      ],
+      item_count: 3,
+    })
+    const wrapper = await mountView()
+    const row = wrapper.find(`[data-test="item-row-${autoItem.id}"]`)
+    expect(row.exists()).toBe(true)
+    expect(row.text()).toContain('贵州茅台')
+    expect(row.text()).toContain('稳健')
+    expect(wrapper.find(`[data-test="edit-${autoItem.id}"]`).exists()).toBe(false)
+    expect(wrapper.find(`[data-test="remove-${autoItem.id}"]`).exists()).toBe(false)
+
+    await wrapper.find(`[data-test="go-returns-${autoItem.id}"]`).trigger('click')
+    await flushPromises()
+    expect((wrapper.vm as unknown as { $route: { path: string } }).$route.path).toBe('/ledger/returns')
+  })
+
+  it('添加资产弹窗中投资理财显示只读引导', async () => {
+    getMeta.mockResolvedValue({
+      ...meta,
+      categories: [
+        ...meta.categories,
+        {
+          key: 'investment',
+          label: '投资理财',
+          kind: 'asset',
+          color: '#A9A3D4',
+          sub_types: [{ key: 'fund', label: '基金', icon: 'LineChart', is_fixed: false }],
+        },
+      ],
+    })
+    getSummary.mockResolvedValue({
+      ...summary,
+      groups: meta.categories.map((category) => ({
+        category: category.key,
+        label: category.label,
+        kind: category.kind,
+        color: category.color,
+        amount_cents: 0,
+        count: 0,
+        children: [],
+      })),
+      total_asset_cents: 0,
+      total_liability_cents: 0,
+      net_asset_cents: 0,
+      item_count: 0,
+    })
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="add-item"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="update-step-investment"]').trigger('click')
+
+    expect(wrapper.find('[data-test="asset-flow-investment-guide"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="asset-flow-more"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="asset-flow-quick-add"]').exists()).toBe(false)
+    await wrapper.find('[data-test="asset-flow-go-returns"]').trigger('click')
+    await flushPromises()
+    expect((wrapper.vm as unknown as { $route: { path: string } }).$route.path).toBe('/ledger/returns')
   })
 
   it('还没有资产时右上角显示「添加资产」，分类与子类在弹窗内选择', async () => {
@@ -372,6 +484,21 @@ describe('LedgerItems.vue 明细', () => {
     expect(listItems).toHaveBeenCalledWith(expect.objectContaining({ offset: 0, limit: 500 }))
     expect(wrapper.find('[data-test="item-row-1"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="items-sum"]').text()).toBe('6,000.00')
+  })
+
+  it('成员筛选客户端模式按 total 翻页取回全量，避免服务端单页上限漏项', async () => {
+    const wrapper = await mountView()
+    listItems.mockClear()
+    const spouseItem = { ...item, id: 2, name: '配偶车产', member_id: 3, member_name: '配偶' }
+    listItems
+      .mockResolvedValueOnce(listResult({ items: [item], total: 2, category_counts: { liquid: 1, fixed: 1 } }))
+      .mockResolvedValueOnce(listResult({ items: [spouseItem], total: 2, category_counts: { liquid: 1, fixed: 1 } }))
+    await wrapper.find('[data-test="items-member-3"]').trigger('click')
+    await flushPromises()
+    expect(listItems).toHaveBeenNthCalledWith(1, expect.objectContaining({ offset: 0, limit: 500 }))
+    expect(listItems).toHaveBeenNthCalledWith(2, expect.objectContaining({ offset: 1, limit: 500 }))
+    expect(wrapper.find('[data-test="item-row-1"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="item-row-2"]').exists()).toBe(true)
   })
 
   it('删除需二次确认，确认后调用删除接口', async () => {
