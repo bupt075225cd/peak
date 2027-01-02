@@ -40,6 +40,8 @@ interface SankeyNode {
   depth?: number
   // 上侧指标方框节点：display 含 rich 标记，tooltip 需要走独立分支。
   boxed?: boolean
+  // 资不抵债缺口分支：金额模式带负号，tooltip 说明差额来源。
+  deficit?: boolean
   // 与同列前一个节点紧挨（不插入间隔占位），用于负债出口竖条与净资产带的衔接。
   tight?: boolean
   itemStyle: {
@@ -82,6 +84,7 @@ const COLORS = {
   totalBar: '#7A85C9',
   debt: '#B9B4C7',
   debtExit: '#8E89A6',
+  deficit: '#D95C4A',
   liquid: '#E9A66B',
   fixed: '#9DBCC4',
   investment: '#A9A3D4',
@@ -148,7 +151,8 @@ const link = (source: string, target: string, value: number, color: string, opac
  * 左侧是资金的两个来源——负债（逐项展开，在上）与净资产（在下）。负债带右端
  * 有自己的深灰紫竖条（负债出口）；净资产不带竖条，但流带在同列收口，右缘与
  * 负债出口竖条的右缘垂直对齐。出口列与总资产列之间留一段窄空白，再经透明衔接段
- * 接入总资产。总资产 = 净资产 + 负债，金额由页面上方的方框展示，节点本身不带
+ * 接入总资产。总资产 = 净资产 + 负债（净资产为负时拆为「总资产 + 资不抵债缺口」，
+ * 负债仍按完整金额守恒），金额由页面上方的方框展示，节点本身不带
  * 文字。分类列把占比最大的分类放在中间；相邻分类之间一律插入透明间隔占位，
  * 于是每条第一级流带都被一道白色缝隙隔开、各自像撕下来的一条（带子两端落点不同，
  * 自然带一点倾斜）。负债标签统一带负号（金额模式）；总量在总资产处守恒。
@@ -160,7 +164,7 @@ export function buildSankeyOption(view: LedgerSummaryView, mode: CompositionMode
   const net = view.netAssetCents
   const denom = Math.max(totalAsset, 1)
 
-  type NodeKind = 'net' | 'debt' | 'asset'
+  type NodeKind = 'net' | 'debt' | 'asset' | 'deficit'
 
   const assetGroups = view.groups.filter((g) => g.kind === 'asset' && g.amount_cents > 0)
   const debtItems: { name: string; value: number }[] = []
@@ -174,6 +178,11 @@ export function buildSankeyOption(view: LedgerSummaryView, mode: CompositionMode
     }
   }
   const totalDebt = debtItems.reduce((sum, item) => sum + item.value, 0)
+  // 负债大于资产时，超出部分不再硬塞入总资产节点，而是拆为「资不抵债缺口」，
+  // 保持 负债 = 总资产 + 缺口 的流量守恒，避免总资产节点被按负债规模拉高。
+  const deficit = Math.max(totalDebt - totalAsset, 0)
+  const debtToTotal = totalDebt - deficit
+  const netAsset = deficit > 0 ? 0 : net
 
   // 分类列的视觉顺序：占比最大的分类挪到中间，其余保持原顺序。
   const groupOrder = [...assetGroups]
@@ -193,10 +202,10 @@ export function buildSankeyOption(view: LedgerSummaryView, mode: CompositionMode
     if (mode === 'hidden') return name
     if (mode === 'ratio') {
       if (kind === 'net') return name
-      const base = kind === 'debt' ? Math.max(totalDebt, 1) : denom
+      const base = kind === 'debt' || kind === 'deficit' ? Math.max(totalDebt, 1) : denom
       return `${name}  ${formatPercent(share(value, base))}`
     }
-    return `${name}  ${kind === 'debt' ? '-' : ''}${formatWan(value)}`
+    return `${name}  ${kind === 'debt' || kind === 'deficit' ? '-' : ''}${formatWan(value)}`
   }
 
   // 明细列中占比极小的节点（如 5.6 万的货币基金）在比例模式下会被压成一条线，
@@ -210,15 +219,16 @@ export function buildSankeyOption(view: LedgerSummaryView, mode: CompositionMode
     color: string,
     position: LabelPosition,
     kind: NodeKind,
-    opts: { noLabel?: boolean; depth?: number; barWidth?: number; tight?: boolean } = {},
+    opts: { noLabel?: boolean; depth?: number; barWidth?: number; tight?: boolean; displayName?: string } = {},
   ) => {
     // 竖条比基准宽时，用同色阴影向右补出厚度（阴影不改变纵向范围）。
     const extra = barExtra(opts.barWidth ?? NODE_WIDTH)
     nodes.push({
       name,
-      display: opts.noLabel ? '' : label(name, value, kind),
+      display: opts.noLabel ? '' : label(opts.displayName ?? name, value, kind),
       value,
-      negative: kind === 'debt',
+      negative: kind === 'debt' || kind === 'deficit',
+      ...(kind === 'deficit' ? { deficit: true } : {}),
       ...(opts.depth !== undefined ? { depth: opts.depth } : {}),
       ...(opts.tight ? { tight: true } : {}),
       // 不加描边：白描边会在流带与竖条的接缝处留出一道白线（参考稿里两者是
@@ -237,7 +247,7 @@ export function buildSankeyOption(view: LedgerSummaryView, mode: CompositionMode
   for (const item of debtItems) {
     addNode(item.name, item.value, COLORS.debt, 'left', 'debt', { depth: 0, barWidth: BAR_WIDTH.source })
   }
-  if (net > 0) addNode('净资产', net, COLORS.net, 'left', 'net', { depth: 0, barWidth: BAR_WIDTH.source })
+  if (netAsset > 0) addNode('净资产', netAsset, COLORS.net, 'left', 'net', { depth: 0, barWidth: BAR_WIDTH.source })
 
   // 上侧指标方框（负债/总资产）：作为对应节点的顶部标签渲染，天然与竖条
   // 垂直居中对齐。金额模式显示两行（名称 + 万，负债负号）；比例/隐藏模式
@@ -296,27 +306,30 @@ export function buildSankeyOption(view: LedgerSummaryView, mode: CompositionMode
     nodes.push(exitNode)
     for (const item of debtItems) links.push(link(item.name, DEBT_EXIT, item.value, COLORS.debt))
   }
-  if (net > 0) {
+  if (netAsset > 0) {
     // 出口节点与负债出口竖条同列、紧接其下缘（tight，不插间隔占位），并落在与
     // 净资产带相同的纵向区间。用带子的同色同透明度绘制：流带在节点左缘收口，
     // 节点再向右延续一个竖条宽度，右缘正好与负债出口竖条的右缘对齐。
     const exitNode: SankeyNode = {
       name: NET_EXIT,
       display: '',
-      value: net,
+      value: netAsset,
       depth: EXIT_DEPTH,
       tight: true,
       itemStyle: { color: COLORS.net, borderColor: 'transparent', borderWidth: 0, opacity: LINK_OPACITY },
       label: { position: 'left' },
     }
     nodes.push(exitNode)
-    links.push(link('净资产', NET_EXIT, net, COLORS.net))
+    links.push(link('净资产', NET_EXIT, netAsset, COLORS.net))
   }
 
   // 列三（中）：总资产节点（参考稿大块左缘的窄竖条），是左右两侧的枢纽。
   // 出口列与总资产列之间留一段窄空白：负债出口 / 净资产出口 → 总资产的衔接段
   // 只承担数据守恒，透明不渲染；总资产竖条与右侧大块之间则无缝紧贴。
   const TOTAL = '总资产'
+  const DEFICIT_START = '资不抵债缺口'
+  const DEFICIT_MID = '资不抵债缺口流转'
+  const DEFICIT_END = '资不抵债缺口末端'
   if (totalAsset > 0) {
     nodes.push({
       name: TOTAL,
@@ -345,10 +358,20 @@ export function buildSankeyOption(view: LedgerSummaryView, mode: CompositionMode
         rich: boxRich('#4C5BB4'),
       },
     })
-    if (totalDebt > 0) {
-      links.push(link(DEBT_EXIT, TOTAL, totalDebt, COLORS.debtExit, 0))
+    if (debtToTotal > 0) {
+      links.push(link(DEBT_EXIT, TOTAL, debtToTotal, COLORS.debtExit, 0))
     }
-    if (net > 0) links.push(link(NET_EXIT, TOTAL, net, COLORS.net, 0))
+    if (netAsset > 0) links.push(link(NET_EXIT, TOTAL, netAsset, COLORS.net, 0))
+  }
+  if (deficit > 0 && totalDebt > 0) {
+    // 负债超出总资产的部分作为独立缺口分支：从负债合计划出，避免总资产节点
+    // 实际流入大于自身金额导致 ECharts 拉伸节点、压扁右侧资产列。
+    addNode(DEFICIT_START, deficit, COLORS.deficit, 'left', 'deficit', {
+      depth: COLUMN_STEP,
+      barWidth: BAR_WIDTH.total,
+      noLabel: true,
+    })
+    links.push(link(DEBT_EXIT, DEFICIT_START, deficit, COLORS.deficit))
   }
 
   // 列四：资产分类；列五：明细（只保留金额最大的 3 项，其余合并为「其他」）。
@@ -383,6 +406,23 @@ export function buildSankeyOption(view: LedgerSummaryView, mode: CompositionMode
       links.push(link(group.label, restName, restValue, color))
     }
   })
+
+  // 资不抵债缺口沿分类列、明细列延续到最右侧，填满原本会空出的高度，
+  // 让缺口在视觉上成为一条独立警示分支，而不是把右侧资产明细压叠在顶部。
+  if (deficit > 0 && totalDebt > 0) {
+    addNode(DEFICIT_MID, deficit, COLORS.deficit, 'left', 'deficit', {
+      depth: COLUMN_STEP * 2,
+      barWidth: BAR_WIDTH.group,
+      noLabel: true,
+    })
+    addNode(DEFICIT_END, deficit, COLORS.deficit, 'right', 'deficit', {
+      depth: COLUMN_STEP * 3,
+      barWidth: BAR_WIDTH.detail,
+      displayName: DEFICIT_START,
+    })
+    links.push(link(DEFICIT_START, DEFICIT_MID, deficit, COLORS.deficit))
+    links.push(link(DEFICIT_MID, DEFICIT_END, deficit, COLORS.deficit))
+  }
 
   // 来源 → 分类：按各分类在总资产中的占比分摊，最后一项吃下舍入余量，
   // 保证每条来源的流出之和恰好等于它的金额、每个分类的流入之和等于该分类金额。
@@ -452,15 +492,18 @@ export function buildSankeyOption(view: LedgerSummaryView, mode: CompositionMode
       formatter: (params: unknown) => {
         const data = params as {
           dataType?: string
-          data?: { display?: string; value?: number; boxed?: boolean }
+          data?: { display?: string; value?: number; boxed?: boolean; deficit?: boolean }
           name?: string
         }
-        if (mode === 'hidden') return data.name ?? ''
         if (data.dataType === 'edge') return `${formatCents(data.data?.value ?? 0)} 元`
+        if (mode === 'hidden') return data.data?.deficit ? '资不抵债缺口' : data.name ?? ''
         // 指标方框节点的 display 含 rich 标记，tooltip 用纯文本。
         if (data.data?.boxed) return `${data.name ?? ''}  ${formatCents(data.data?.value ?? 0)} 元`
-        // 不可见节点（净资产出口 / 负债占位）只用于布局，不弹提示。
+        // 不可见节点（净资产出口 / 缺口流转 / 负债占位）只用于布局，不弹提示。
         if (data.data?.display === '') return ''
+        if (data.data?.deficit) {
+          return `资不抵债缺口  ${formatCents(data.data.value ?? 0)} 元（总负债 - 总资产）`
+        }
         return data.data?.display || data.name || ''
       },
     },

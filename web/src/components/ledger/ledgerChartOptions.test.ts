@@ -54,6 +54,19 @@ function view(amounts: number[], debts: number[] = []): LedgerSummaryView {
   }
 }
 
+/** 真实口径视图：总资产 = 资产合计，净资产 = 总资产 - 总负债（可为负）。 */
+function balanceView(amounts: number[], debts: number[]): LedgerSummaryView {
+  const base = view(amounts, debts)
+  const totalAsset = amounts.reduce((a, b) => a + b, 0)
+  const totalLiability = debts.reduce((a, b) => a + b, 0)
+  return {
+    ...base,
+    totalAssetCents: totalAsset,
+    totalLiabilityCents: totalLiability,
+    netAssetCents: totalAsset - totalLiability,
+  }
+}
+
 /** 多分类视图：每个分类只有一个明细，金额即分类金额。 */
 function multiView(amounts: [LedgerCategory, string, string, number][]): LedgerSummaryView {
   const groups = amounts.map(([category, label, color, amount_cents]) => ({
@@ -420,6 +433,86 @@ describe('buildSankeyOption', () => {
     // 总资产出流等于自身金额，分类流入之和等于分类金额。
     expect(outflow('总资产')).toBe(30_000_000)
     expect(series.links.filter((l) => l.target === '流动资金').reduce((s, l) => s + l.value, 0)).toBe(30_000_000)
+  })
+
+  it('资不抵债时从负债拆出缺口分支，总资产保持资产规模且各列守恒', () => {
+    // 总资产 10 万、总负债 30 万 → 资不抵债缺口 20 万。
+    const option = buildSankeyOption(balanceView([10_000_000], [20_000_000, 10_000_000]), 'amount')
+    const series = sankey(option)
+    const names = series.data.map((n) => n.name)
+    const outflow = (source: string) =>
+      series.links.filter((l) => l.source === source).reduce((sum, l) => sum + l.value, 0)
+    const inflow = (target: string) =>
+      series.links.filter((l) => l.target === target).reduce((sum, l) => sum + l.value, 0)
+
+    // 负净资产不再生成净资产来源，改为独立缺口分支。
+    expect(names).not.toContain('净资产')
+    expect(names).not.toContain('净资产出口')
+    expect(names).toContain('资不抵债缺口')
+    expect(names).toContain('资不抵债缺口流转')
+    expect(names).toContain('资不抵债缺口末端')
+    expect(series.data.find((n) => n.name === '总资产')!.value).toBe(10_000_000)
+
+    // 负债仍按完整金额守恒：10 万进入总资产，20 万进入资不抵债缺口。
+    expect(inflow('负债合计')).toBe(30_000_000)
+    expect(outflow('负债合计')).toBe(30_000_000)
+    expect(inflow('总资产')).toBe(10_000_000)
+    expect(outflow('总资产')).toBe(10_000_000)
+    expect(series.links.filter((l) => l.target === '流动资金').reduce((s, l) => s + l.value, 0)).toBe(10_000_000)
+    expect(series.links).toContainEqual({
+      source: '负债合计',
+      target: '总资产',
+      value: 10_000_000,
+      lineStyle: { color: '#8E89A6', opacity: 0 },
+    })
+    expect(series.links).toContainEqual(
+      expect.objectContaining({
+        source: '负债合计',
+        target: '资不抵债缺口',
+        value: 20_000_000,
+        lineStyle: { color: '#D95C4A', opacity: 0.45 },
+      }),
+    )
+    expect(inflow('资不抵债缺口')).toBe(20_000_000)
+    expect(outflow('资不抵债缺口')).toBe(20_000_000)
+    expect(inflow('资不抵债缺口流转')).toBe(20_000_000)
+    expect(outflow('资不抵债缺口流转')).toBe(20_000_000)
+    expect(inflow('资不抵债缺口末端')).toBe(20_000_000)
+
+    // 缺口分支位列总资产列、分类列、明细列最下方，与右列明细共同占满高度。
+    const depthOf = (name: string) => series.data.find((n) => n.name === name)!.depth ?? 0
+    expect(depthOf('资不抵债缺口')).toBeCloseTo(4 / 3, 5)
+    expect(depthOf('资不抵债缺口流转')).toBeCloseTo(8 / 3, 5)
+    expect(depthOf('资不抵债缺口末端')).toBe(4)
+    expect(names.indexOf('资不抵债缺口')).toBeGreaterThan(names.indexOf('总资产'))
+    expect(names.indexOf('资不抵债缺口流转')).toBeGreaterThan(names.indexOf('流动资金'))
+    expect(names.indexOf('资不抵债缺口末端')).toBeGreaterThan(names.indexOf('子类0'))
+  })
+
+  it('资不抵债缺口按模式展示负号金额、负债占比或纯名称', () => {
+    const v = balanceView([10_000_000], [30_000_000])
+    const amountOption = buildSankeyOption(v, 'amount')
+    const amount = sankey(amountOption)
+    const deficit = amount.data.find((n) => n.name === '资不抵债缺口末端')!
+    expect(deficit.display).toBe('资不抵债缺口  -20.00万')
+    expect(deficit.label?.position).toBe('right')
+    expect(deficit.itemStyle?.color).toBe('#D95C4A')
+    expect(amount.data.find((n) => n.name === '资不抵债缺口')!.display).toBe('')
+    expect(amount.data.find((n) => n.name === '资不抵债缺口流转')!.display).toBe('')
+
+    const tip = (amountOption.tooltip as { formatter: (params: unknown) => string }).formatter
+    expect(tip({ dataType: 'node', data: deficit })).toBe('资不抵债缺口  200,000.00 元（总负债 - 总资产）')
+
+    const ratio = sankey(buildSankeyOption(v, 'ratio'))
+    expect(ratio.data.find((n) => n.name === '资不抵债缺口末端')!.display).toBe('资不抵债缺口  66.67%')
+
+    const hiddenOption = buildSankeyOption(v, 'hidden')
+    const hidden = sankey(hiddenOption)
+    expect(hidden.data.find((n) => n.name === '资不抵债缺口末端')!.display).toBe('资不抵债缺口')
+    const hiddenTip = (hiddenOption.tooltip as { formatter: (params: unknown) => string }).formatter
+    expect(hiddenTip({ dataType: 'node', data: hidden.data.find((n) => n.name === '资不抵债缺口末端')! })).toBe(
+      '资不抵债缺口',
+    )
   })
 
   it('不绘制占比过小的明细标签，避免文字压叠', () => {
